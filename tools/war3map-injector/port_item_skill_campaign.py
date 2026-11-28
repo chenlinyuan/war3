@@ -24,13 +24,16 @@ from PIL import Image, ImageOps
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 DOCTOR = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
+RECOVER = ROOT / "tools" / "recover"
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(DOCTOR))
+sys.path.insert(0, str(RECOVER))
 
 import add_warglaive_lt30 as WGL  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import merge_w3obj as M  # noqa: E402
+import mpq_listfile as LISTFILE  # noqa: E402
 import official_campaign_metadata as OFFICIAL  # noqa: E402
 import port_wings as P  # noqa: E402
 import port_lua_campaign_systems as LUA_PORT  # noqa: E402
@@ -69,11 +72,14 @@ FR_DIR = ROOT / "scripts" / "frostmourne"
 WING_CONFIG = "wings_config_forsaken_301"
 
 WEAPON_ITEM_IDS = {"I105", "I106"}
+WARGLAIVE_ITEM_ABILITIES = "A110,A111,A112"
 SOURCE_WEAPON_ABILITY_IDS = {
     "A105", "A106", "A107", "A108", "A109",
     "A110", "A111", "A113", "A116", "A170",
 }
-WEAPON_ABILITY_IDS = SOURCE_WEAPON_ABILITY_IDS | {"A117", "A118", "A171"}
+WEAPON_ABILITY_IDS = SOURCE_WEAPON_ABILITY_IDS | {
+    "A112", "A114", "A117", "A118", "A171",
+}
 ITEM_NAMES = {
     "I103": "魔神之握",
     "I105": "霜之哀伤",
@@ -129,23 +135,32 @@ SILENT_HIT_IMPACT_PATH = (
     r"war3campImported\DemonBoltImpactSilent.mdx"
 )
 WARGLAIVE_ITEM_TOOLTIP = (
-    "|cffff8c00神器|r|n|n"
-    "+15 敏捷|n"
-    "攻击速度 +100%。|n"
-    "|cff5ddf26顺劈：你的近战基础攻击会造成顺劈效果，"
-    "将造成伤害的 15% 转嫁给附近敌方单位。|r|n"
-    "|cff5ddf26邪魂淬炼：基础攻击有 2% 几率永久提升 1 点敏捷。"
+    "|cffff8c00\u795e\u5668|r|n|n"
+    "+15 \u654f\u6377|n"
+    "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
+    "|cff5ddf26" + WGL.JUDGMENT_NAME + "\uff1a"
+    + WGL.JUDGMENT_DESCRIPTION + "|r|n"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709"
+    " 2% \u51e0\u7387\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002"
     "|r|n"
-    "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r|n|n"
-    "|cffffcc00这是卡多雷强大而可怖的恶魔猎手的标志性武器。"
-    "刃锋经过邪能锻造，至今仍燃烧着永不熄灭的邪焰。|r"
+    "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
+    "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r|n|n"
+    "|cffffcc00\u8fd9\u662f\u5361\u591a\u96f7\u5f3a\u5927\u800c\u53ef\u6016"
+    "\u7684\u6076\u9b54\u730e\u624b\u7684\u6807\u5fd7\u6027\u6b66\u5668\u3002"
+    "\u5203\u950b\u7ecf\u8fc7\u90aa\u80fd\u953b\u9020\uff0c\u81f3\u4eca"
+    "\u4ecd\u71c3\u70e7\u7740\u6c38\u4e0d\u7184\u706d\u7684\u90aa\u7130\u3002"
+    "|r"
 )
 WARGLAIVE_ITEM_DESCRIPTION = (
-    "敏捷 +15。|n"
-    "攻击速度 +100%。|n"
-    "|cff5ddf26顺劈：近战基础攻击会把 15% 伤害转嫁给附近敌人。|r|n"
-    "|cff5ddf26邪魂淬炼：基础攻击有 2% 概率永久提升 1 点敏捷。|r|n"
-    "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r"
+    "\u654f\u6377 +15\u3002|n"
+    "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
+    "|cff5ddf26" + WGL.JUDGMENT_NAME + "\uff1a"
+    + WGL.JUDGMENT_DESCRIPTION + "|r|n"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709"
+    " 2% \u6982\u7387\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002"
+    "|r|n"
+    "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
+    "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r"
 )
 WARGLAIVE_CHARGE_DESCRIPTION = (
     "向目标方向雷霆冲锋，对沿途命中的敌人造成 3×敏捷 的伤害。|n"
@@ -449,18 +464,40 @@ def configure_equipment_ownership(
     """Select one skill owner per item, never both."""
     item_path = object_dir / "merged.w3t"
     ability_path = object_dir / "merged.w3a"
+    _item_version, item_entries = read_objects_from_path(
+        item_path, "w3t"
+    )
+    existing_items = {
+        entry[2].replace("\0", "")
+        for entry in item_entries
+    }
     if item_active:
         item_fields = {
             "I103": ("A100,A101,A102,W091", "A100"),
             "I105": ("A105,A106,A108,A109", "A105"),
-            "I106": ("A113,A110,A111,Aclq", "A113"),
+            "I106": (
+                "A113," + WARGLAIVE_ITEM_ABILITIES,
+                "A113",
+            ),
         }
+        if "I107" in existing_items:
+            item_fields.update({
+                "I107": ("A18C,A180,A182,A18F", "A18C"),
+                "I108": ("A183,A184,A185,A18F", ""),
+                "I109": ("A187,A188,A189,A18F", ""),
+            })
     else:
         item_fields = {
             "I103": ("A101,A102,W091", ""),
             "I105": ("A106,A108,A109", ""),
-            "I106": ("A110,A111,Aclq", ""),
+            "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
+        if "I107" in existing_items:
+            item_fields.update({
+                "I107": ("A180,A182,A18F", ""),
+                "I108": ("A183,A184,A185,A18F", ""),
+                "I109": ("A187,A188,A189,A18F", ""),
+            })
     for ident, (abilities, cooldown) in item_fields.items():
         set_object_mod_value(
             item_path, "w3t", ident, "iabi", 0, 0, abilities
@@ -478,9 +515,24 @@ def configure_equipment_ownership(
             set_object_mod_value(
                 item_path, "w3t", ident, "iusa", 0, 0, 0
             )
-    for ident in ("A100", "A105", "A113"):
+    _ability_version, ability_entries = read_objects_from_path(
+        ability_path, "w3a"
+    )
+    existing_abilities = {
+        entry[2].replace("\0", "")
+        for entry in ability_entries
+    }
+    for ident in ("A100", "A105", "A113", "A18C"):
+        if ident not in existing_abilities:
+            continue
         set_object_mod_value(
-            ability_path, "w3a", ident, "aite", 0, 0, 0
+            ability_path,
+            "w3a",
+            ident,
+            "aite",
+            0,
+            0,
+            1 if item_active and ident in ("A100", "A105", "A113", "A18C") else 0,
         )
         set_object_mod_value(
             ability_path, "w3a", ident, "abpx", 0, 0, 2
@@ -491,8 +543,12 @@ def configure_equipment_ownership(
     for ident in (
         "A101", "A102", "W091",
         "A106", "A108", "A109",
-        "A110", "A111",
+        "A110", "A111", "A112",
+        "A180", "A182", "A183", "A184", "A185",
+        "A187", "A188", "A189", "A18A",
     ):
+        if ident not in existing_abilities:
+            continue
         set_object_mod_value(
             ability_path, "w3a", ident, "aite", 0, 0, 1
         )
@@ -581,69 +637,79 @@ def prepare_jass_command_scripts(
     shutil.copytree(frostmourne_dir, frost_target)
     shutil.copytree(warglaive_dir, warglaive_target)
 
-    replacements = (
-        (
-            wing_target / "f.j",
-            "WG_ITEM_ACTIVE",
-            "WG_HAND_ITEM",
-        ),
-        (
-            frost_target / "f.j",
-            "FR_ITEM_ACTIVE",
-            "FR_ITEM_ID",
-        ),
-    )
-    for path, flag, item_id in replacements:
+    def strip_equipment_loop(
+        path: Path,
+        counter: str,
+        item_var: str,
+    ) -> None:
         text = path.read_text(encoding="utf-8")
-        branch = (
-            "    if %s then\n"
-            "        set it = BlzUnitItemInEquipmentSlot"
-            "(u, ConvertLoadoutSlot(8))\n"
-            "        if it != null and GetItemTypeId(it) == %s then\n"
-            "            return it\n"
-            "        endif\n"
-            "        return null\n"
-            "    endif\n"
-        ) % (flag, item_id)
-        if text.count(branch) != 1:
+        pattern = re.compile(
+            r"(?ms)^    set %s = 0\n"
+            r"    loop\n"
+            r"        exitwhen %s >= 9\n"
+            r"        set %s = BlzUnitItemInEquipmentSlot"
+            r"\(u, ConvertLoadoutSlot\(%s\)\)\n"
+            r".*?^    endloop\n"
+            % (counter, counter, item_var, counter)
+        )
+        total = 0
+        while True:
+            text, count = pattern.subn("", text)
+            total += count
+            if count == 0:
+                break
+        if total < 1:
             raise SystemExit(
-                "%s: command-card equipment branch is not unique" % path
-            )
-        text = text.replace(branch, "", 1)
-        if (
-            "BlzUnitItemInEquipmentSlot" in text
-            or "ConvertLoadoutSlot" in text
-        ):
-            raise SystemExit(
-                "%s: Reforged loadout native remains in command mode" % path
+                "%s: equipment-slot scan was not found" % path
             )
         path.write_text(text, encoding="utf-8")
 
-    wing_script = (wing_target / "f.j").read_text(encoding="utf-8")
-    finger_item_branch = (
-        "    if WG_ITEM_ACTIVE then\n"
-        "        set it = WG_GetHandItem(u)\n"
-        "        if it != null then\n"
-        "            if BlzGetItemAbility(it, WG_FINGER_ABILITY) != null then\n"
-        "                call BlzSetAbilityRealLevelField"
-        "(BlzGetItemAbility(it, WG_FINGER_ABILITY), "
-        "ConvertAbilityRealLevelField('acdn'), 1, "
-        "WG_FingerCooldown(u))\n"
-        "                call BlzSetAbilityIntegerLevelField"
-        "(BlzGetItemAbility(it, WG_FINGER_ABILITY), "
-        "ConvertAbilityIntegerLevelField('amcs'), 1, "
-        "WG_FingerMana(u))\n"
-        "            endif\n"
-        "        endif\n"
-        "        set it = null\n"
-        "        return\n"
-        "    endif\n"
+    strip_equipment_loop(wing_target / "f.j", "slot", "it")
+    strip_equipment_loop(wing_target / "f.j", "i", "current")
+    strip_equipment_loop(frost_target / "f.j", "slot", "it")
+    strip_equipment_loop(warglaive_target / "f.j", "slot", "it")
+    wing_path = wing_target / "f.j"
+    wing_script = wing_path.read_text(encoding="utf-8")
+    direct_pattern = re.compile(
+        r"(?ms)^    set i = 0\n"
+        r"    loop\n"
+        r"        exitwhen i >= 9\n"
+        r"        if BlzUnitItemInEquipmentSlot"
+        r"\(u, ConvertLoadoutSlot\(i\)\) == it then\n"
+        r".*?^    endloop\n"
     )
-    if wing_script.count(finger_item_branch) != 1:
+    wing_script, count = direct_pattern.subn("", wing_script)
+    if count != 1:
+        raise SystemExit(
+            "%s: direct equipment-slot scan was not found" % wing_path
+        )
+    wing_path.write_text(wing_script, encoding="utf-8")
+
+    wing_script = (wing_target / "f.j").read_text(encoding="utf-8")
+    finger_start = wing_script.find(
+        "function WG_FingerSync takes unit u returns nothing"
+    )
+    finger_item_start = wing_script.find(
+        "    if WG_ITEM_ACTIVE then\n",
+        finger_start,
+    )
+    finger_item_end = wing_script.find(
+        "        return\n    endif\n",
+        finger_item_start,
+    )
+    if (
+        finger_start < 0
+        or finger_item_start < 0
+        or finger_item_end < 0
+    ):
         raise SystemExit(
             "wings/f.j: item-owned Death Finger branch is not unique"
         )
-    wing_script = wing_script.replace(finger_item_branch, "", 1)
+    finger_item_end += len("        return\n    endif\n")
+    wing_script = (
+        wing_script[:finger_item_start]
+        + wing_script[finger_item_end:]
+    )
     if "BlzGetItemAbility" in wing_script:
         raise SystemExit(
             "wings/f.j: item ability API remains in command mode"
@@ -652,39 +718,6 @@ def prepare_jass_command_scripts(
 
     warglaive_script = (warglaive_target / "f.j").read_text(
         encoding="utf-8"
-    )
-    has_item_start = warglaive_script.find(
-        "function WGL_HasWarglaive takes unit u returns boolean"
-    )
-    has_item_end = warglaive_script.find(
-        "function WGL_CooldownClockTick", has_item_start
-    )
-    if has_item_start < 0 or has_item_end < 0:
-        raise SystemExit("warglaive/f.j: ownership function not found")
-    warglaive_script = (
-        warglaive_script[:has_item_start]
-        + "function WGL_HasWarglaive takes unit u returns boolean\n"
-        + "    if u == null or GetUnitTypeId(u) == 0 then\n"
-        + "        return false\n"
-        + "    endif\n"
-        + "    return UnitHasItemOfTypeBJ(u, 'I106')\n"
-        + "endfunction\n\n"
-        + warglaive_script[has_item_end:]
-    )
-    warglaive_active_branch = (
-        "    if WGL_ITEM_ACTIVE then\n"
-        "        if GetUnitAbilityLevel(u, 'A116') > 0 then\n"
-        "            call UnitRemoveAbility(u, 'A116')\n"
-        "        endif\n"
-        "        return\n"
-        "    endif\n"
-    )
-    if warglaive_script.count(warglaive_active_branch) != 1:
-        raise SystemExit(
-            "warglaive/f.j: item-owned sync branch is not unique"
-        )
-    warglaive_script = warglaive_script.replace(
-        warglaive_active_branch, "", 1
     )
     if (
         "BlzUnitItemInEquipmentSlot" in warglaive_script
@@ -926,7 +959,32 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
     env["IB_FINGER_ABILITY"] = "A100"
     run([sys.executable, HERE / "build_fj.py"], env=env)
 
+    globals_path = out_dir / "g.j"
+    globals_text = globals_path.read_text(
+        encoding="utf-8",
+        errors="surrogateescape",
+    )
+    static_global = "boolean ALAS_SHOW_STATIC_MESSAGES = false"
+    if static_global not in globals_text:
+        globals_text += "\n" + static_global + "\n"
+        globals_path.write_text(
+            globals_text,
+            encoding="utf-8",
+            errors="surrogateescape",
+        )
+
     text = (out_dir / "f.j").read_text(encoding="utf-8", errors="surrogateescape")
+    static_message = (
+        "\nfunction ALAS_StaticMessage takes player p, string msg "
+        "returns nothing\n"
+        '    call Preload("[ALAS-STATIC] " + msg)\n'
+        "    if ALAS_SHOW_STATIC_MESSAGES then\n"
+        "        call DisplayTimedTextToPlayer(p, 0, 0, 15.0, msg)\n"
+        "    endif\n"
+        "endfunction\n"
+    )
+    if "function ALAS_StaticMessage takes" not in text:
+        text += static_message
     alias_pattern = re.compile(
         r"(?m)^([ \t]*)if name == ib_addName or IB_StrEqCI\("
         r"IB_IdStr\(ib_itemList\[ib_addIdx\]\), ib_addName\) then$"
@@ -1081,8 +1139,6 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
         "                endif\n"
         "            endif\n"
     )
-    if text.count(item_match_anchor) != 1:
-        raise SystemExit("item browser search-result anchor not found")
     item_match = (
         "            if ib_itemCustom[ib_searchIdx] == 1 then\n"
         "                set ib_searchCusN = ib_searchCusN + 1\n"
@@ -1096,7 +1152,14 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
         "                endif\n"
         "            endif\n"
     )
-    text = text.replace(item_match_anchor, item_match, 1)
+    paged_result_marker = (
+        'call DisplayTextToPlayer(ib_searchPlayer, 0, 0, '
+        '"|cff00ff00自定义|r " + name)'
+    )
+    if text.count(item_match_anchor) == 1:
+        text = text.replace(item_match_anchor, item_match, 1)
+    elif paged_result_marker not in text:
+        raise SystemExit("item browser search-result anchor not found")
 
     search_found_anchor = (
         '        if ib_searchFound == 0 then\n'
@@ -1111,8 +1174,6 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
         "            endif\n"
         "        endif\n"
     )
-    if text.count(search_found_anchor) != 1:
-        raise SystemExit("item browser search-summary anchor not found")
     search_found = (
         '        if ib_searchFound == 0 then\n'
         '            call IB_Message(ib_searchPlayer, "未找到：" + ib_searchKey)\n'
@@ -1120,11 +1181,19 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
         '            call DisplayTextToPlayer(ib_searchPlayer, 0, 0, "|cff00ff00[装备]|r 找到 " + I2S(ib_searchFound) + " 件（原版" + I2S(ib_searchStdN) + " / 自定义" + I2S(ib_searchCusN) + "）")\n'
         "        endif\n"
     )
-    text = text.replace(search_found_anchor, search_found, 1)
+    if text.count(search_found_anchor) == 1:
+        text = text.replace(search_found_anchor, search_found, 1)
+    elif "set stdPages = (ib_searchStdN + ib_searchPageSize - 1) / ib_searchPageSize" not in text:
+        raise SystemExit("item browser search-summary anchor not found")
 
     search_start_anchor = (
         '    call IB_Message(p, "搜索 \\"" + keyword + "\\" ...")\n'
     )
+    if text.count(search_start_anchor) != 1 and "set stdPages = (ib_searchStdN + ib_searchPageSize - 1) / ib_searchPageSize" in text:
+        search_start_anchor = (
+            '    call IB_Message(p, "\u641c\u7d22 \\"" + keyword + "\\" '
+            '\u7b2c " + I2S(page) + " \u9875...")\n'
+        )
     if text.count(search_start_anchor) != 1:
         raise SystemExit("item browser search-start anchor not found")
     text = text.replace(
@@ -1143,7 +1212,11 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
         1,
     )
 
-    (out_dir / "f.j").write_text(text, encoding="utf-8", errors="surrogateescape")
+    (out_dir / "f.j").write_text(
+        text,
+        encoding="utf-8",
+        errors="surrogateescape",
+    )
     return out_dir
 
 
@@ -1310,6 +1383,20 @@ def add_custom_ability(
     path.write_bytes(OBJ.write_objects_bytes(version, output, True))
 
 
+def replace_original_ability(
+    path: Path,
+    ident: str,
+    mods: list[tuple],
+) -> None:
+    version, entries = read_objects_from_path(path, "w3a")
+    output = [
+        entry for entry in entries
+        if entry[2].replace("\0", "") != ident
+    ]
+    output.insert(0, (0, ident, ident, tuple(mods)))
+    path.write_bytes(OBJ.write_objects_bytes(version, output, True))
+
+
 def remove_custom_ability(path: Path, ident: str) -> None:
     version, entries = read_objects_from_path(path, "w3a")
     output = [
@@ -1329,7 +1416,7 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
             "utip": "埃辛诺斯战刃",
             "utub": WARGLAIVE_ITEM_TOOLTIP,
             "ides": WARGLAIVE_ITEM_DESCRIPTION,
-            "iabi": "A110,A111,Aclq",
+            "iabi": WARGLAIVE_ITEM_ABILITIES,
             "icid": "",
             "iico": DEMON_WARGLAIVE_ICON,
             "ifil": "Chest_Legendary.mdx",
@@ -1340,8 +1427,12 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
             ability_mod(field, value_type, value, level, column)
             for field, value_type, level, column, value in raw_mods
         ]
-        add_custom_ability(sources["w3a"], ident, base_id, converted)
-    remove_custom_ability(sources["w3a"], "A112")
+        if base_id == ident:
+            continue
+        else:
+            add_custom_ability(
+                sources["w3a"], ident, base_id, converted
+            )
     replace_object_mod_values(
         sources["w3a"],
         "w3a",
@@ -1379,7 +1470,7 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
     )
     item_fields = {mod[0]: mod[4] for mod in item[3]}
     expected_item = {
-        "iabi": "A110,A111,Aclq",
+        "iabi": WARGLAIVE_ITEM_ABILITIES,
         "icid": "",
         "iico": DEMON_WARGLAIVE_ICON,
         "ifil": "Chest_Legendary.mdx",
@@ -1392,7 +1483,74 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
                 "I106.%s mismatch: %r" %
                 (field_id, actual)
             )
+    for forbidden in ("顺劈", "圣光", "圣殿", "神圣", "高阶圣殿"):
+        for field_id, value in (
+            ("utub", WARGLAIVE_ITEM_TOOLTIP),
+            ("ides", WARGLAIVE_ITEM_DESCRIPTION),
+        ):
+            if forbidden in value:
+                raise SystemExit(
+                    "I106.%s still contains %s" % (field_id, forbidden)
+                )
     _version, ability_entries = read_objects_from_path(sources["w3a"], "w3a")
+    judgment = next(
+        (
+            entry for entry in ability_entries
+            if entry[2].replace("\0", "") == "A112"
+        ),
+        None,
+    )
+    if judgment is None or judgment[1].replace("\0", "") != "AHTj":
+        raise SystemExit("A112 must use the native Aoas trigger as its base")
+    judgment_fields = {mod[0]: mod[4] for mod in judgment[3]}
+    for field_id, expected in {
+        "opp1": b"A114",
+        "oap1": WGL.JUDGMENT_NORMAL_CHANCE,
+        "oap2": WGL.JUDGMENT_HERO_CHANCE,
+        "oap3": WGL.JUDGMENT_BACKUP_CHANCE,
+        "oap4": WGL.JUDGMENT_CRITICAL_CHANCE,
+        "aite": 1,
+    }.items():
+        if judgment_fields.get(field_id) != expected:
+            raise SystemExit(
+                "A112.%s is %r, expected %r"
+                % (field_id, judgment_fields.get(field_id), expected)
+            )
+    judgment_wave = next(
+        (
+            entry for entry in ability_entries
+            if entry[2].replace("\0", "") == "A114"
+        ),
+        None,
+    )
+    if judgment_wave is None or judgment_wave[1].replace("\0", "") != "AHTs":
+        raise SystemExit("A114 must be an exact AHTs clone")
+    judgment_wave_fields = {
+        mod[0]: mod[4] for mod in judgment_wave[3]
+    }
+    if (
+        abs(
+            float(judgment_wave_fields.get("Osh1", -1.0))
+            - WGL.JUDGMENT_WAVE_DAMAGE
+        )
+        > 0.0001
+    ):
+        raise SystemExit(
+            "A114.Osh1 is %r, expected %r"
+            % (
+                judgment_wave_fields.get("Osh1"),
+                WGL.JUDGMENT_WAVE_DAMAGE,
+            )
+        )
+    forbidden_wave_fields = set(judgment_wave_fields) & {
+        "Osh2", "Osh3", "Osh4", "aare", "aran",
+        "acdn", "amcs", "aani", "atar", "aite", "aher",
+    }
+    if forbidden_wave_fields:
+        raise SystemExit(
+            "A114 overrides gameplay fields: "
+            + ", ".join(sorted(forbidden_wave_fields))
+        )
     charge = next(
         entry for entry in ability_entries
         if entry[2].replace("\0", "") == "A113"
@@ -1803,8 +1961,8 @@ TimerStart(__alasInitTimer, 0.20, false, function()
     TriggerRegisterPlayerChatEvent(__alasQtTrigger, Player(__alasQtPlayer), "QT", true)
   end
   TriggerAddAction(__alasQtTrigger, __alasOnQtCommand)
-  DisplayTextToPlayer(Player(0), 0, 0, "输入 qt 开全图")
-  DisplayTextToPlayer(Player(0), 0, 0, "|cff00ff00[物品/技能/翅膀]|r 已加载")
+  ALAS_StaticMessage(Player(0), "输入 qt 开全图")
+  ALAS_StaticMessage(Player(0), "|cff00ff00[物品/技能/翅膀]|r 已加载")
 end)
 end
 """
@@ -1935,13 +2093,22 @@ def validate_managed_chapter_objects(
         expected_items = {
             "I103": ("A100,A101,A102,W091", "A100"),
             "I105": ("A105,A106,A108,A109", "A105"),
-            "I106": ("A113,A110,A111,Aclq", "A113"),
+            "I106": (
+                "A113," + WARGLAIVE_ITEM_ABILITIES,
+                "A113",
+            ),
         }
+        if "I107" in items:
+            expected_items.update({
+                "I107": ("A18C,A180,A182,A18F", "A18C"),
+                "I108": ("A183,A184,A185,A18F", ""),
+                "I109": ("A187,A188,A189,A18F", ""),
+            })
     else:
         expected_items = {
             "I103": ("A101,A102,W091", ""),
             "I105": ("A106,A108,A109", ""),
-            "I106": ("A110,A111,Aclq", ""),
+            "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
     for ident, (ability_list, cooldown_id) in expected_items.items():
         if ident not in items:
@@ -1987,7 +2154,7 @@ def validate_managed_chapter_objects(
         raise SystemExit("A105 native War Stomp stun must remain zero")
     if a105_fields.get("abuf") != b"":
         raise SystemExit("A105 must clear the native War Stomp buff")
-    expected_aite = 0
+    expected_aite = 1 if item_active else 0
     for ident in ("A100", "A105", "A113"):
         fields = {
             mod[0]: mod[4] for mod in abilities[ident][1]
@@ -2033,8 +2200,86 @@ def validate_managed_chapter_objects(
             raise SystemExit(
                 "I106." + field_id + " lost the fixed +100% attack speed"
             )
+        if "邪刃裁决" not in text or "邪焰裂波" not in text:
+            raise SystemExit(
+                "I106." + field_id + " lost the judgment effect"
+            )
+        if any(
+            token in text
+            for token in ("顺劈", "圣光", "圣殿", "神圣", "高阶圣殿")
+        ):
+            raise SystemExit(
+                "I106." + field_id + " still uses old cleave/temple text"
+            )
         if "不设上限" in text:
             raise SystemExit("I106." + field_id + " still says 不设上限")
+    for ident, base_id, expected in (
+        (
+            "A112",
+            "AHTj",
+            {
+                "opp1": "A114",
+                "oap1": str(WGL.JUDGMENT_NORMAL_CHANCE),
+                "oap2": str(WGL.JUDGMENT_HERO_CHANCE),
+                "oap3": str(WGL.JUDGMENT_BACKUP_CHANCE),
+                "oap4": str(WGL.JUDGMENT_CRITICAL_CHANCE),
+                "aite": "1",
+            },
+        ),
+        (
+            "A114",
+            "AHTs",
+            {},
+        ),
+    ):
+        if ident not in abilities:
+            raise SystemExit("missing managed ability " + ident)
+        if abilities[ident][0] != base_id:
+            raise SystemExit(
+                "%s base is %s, expected %s"
+                % (ident, abilities[ident][0], base_id)
+            )
+        fields = {
+            mod[0]: decode_value(mod[4]) for mod in abilities[ident][1]
+        }
+        for field_id, wanted in expected.items():
+            actual = fields.get(field_id)
+            if actual != wanted:
+                try:
+                    matches = abs(float(actual) - float(wanted)) < 0.0001
+                except (TypeError, ValueError):
+                    matches = False
+                if not matches:
+                    raise SystemExit(
+                        "%s.%s is %r, expected %r"
+                        % (ident, field_id, actual, wanted)
+                    )
+    a114_fields = {
+        mod[0]: mod[4] for mod in abilities["A114"][1]
+    }
+    try:
+        a114_damage = float(decode_value(a114_fields.get("Osh1", b"")))
+    except (TypeError, ValueError):
+        a114_damage = -1.0
+    if abs(a114_damage - WGL.JUDGMENT_WAVE_DAMAGE) > 0.0001:
+        raise SystemExit(
+            "A114.Osh1 is %r, expected %r"
+            % (a114_damage, WGL.JUDGMENT_WAVE_DAMAGE)
+        )
+    a114_gameplay_overrides = set(a114_fields) & {
+        "Osh2", "Osh3", "Osh4", "aare", "aran",
+        "acdn", "amcs", "aani", "atar", "aite", "aher",
+    }
+    if a114_gameplay_overrides:
+        raise SystemExit(
+            "A114 overrides gameplay fields: "
+            + ", ".join(sorted(a114_gameplay_overrides))
+        )
+    for native_id in ("AHTj", "AHTs"):
+        if native_id in abilities:
+            raise SystemExit(
+                "native %s must remain inherited from game data" % native_id
+            )
     for ident in ("A100", "A105", "A113"):
         fields = {mod[0]: mod[4] for mod in abilities[ident][1]}
         if fields.get("abpx") != 2 or fields.get("abpy") != 1:
@@ -2047,6 +2292,7 @@ def inject_chapter(
     module: bytes,
     object_files: dict[str, bytes],
     assets: list[tuple[Path, str]],
+    extra_files: dict[str, bytes] | None = None,
 ) -> None:
     archive = W.MPQArchive(str(source))
     try:
@@ -2071,6 +2317,11 @@ def inject_chapter(
             path = temp / internal
             path.write_bytes(data)
             args += ["--file", str(path) + "=" + internal]
+        for internal, data in (extra_files or {}).items():
+            path = temp / ("extra-" + internal.replace("\\", "_"))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            args += ["--file", str(path) + "=" + internal]
         for source_path, internal in assets:
             args += [
                 "--file", str(source_path) + "=" + internal,
@@ -2085,6 +2336,10 @@ def inject_chapter(
         for internal, expected in object_files.items():
             if check.read_file(internal) != expected:
                 raise SystemExit("object read-back mismatch: %s:%s" %
+                                 (output.name, internal))
+        for internal, expected in (extra_files or {}).items():
+            if check.read_file(internal) != expected:
+                raise SystemExit("extra file read-back mismatch: %s:%s" %
                                  (output.name, internal))
         for source_path, internal in assets:
             if check.read_file(internal) != source_path.read_bytes():
@@ -2232,16 +2487,129 @@ def validate_chapter(
         archive.close()
 
 
+def prepare_integrated_backpack(
+    base: Path,
+    work: Path,
+    panels: tuple[str, ...],
+    universal_talents: bool,
+) -> tuple[Path, bytes, Path]:
+    import apply_new_backpack as BACKPACK
+
+    root = work / "new-backpack"
+    root.mkdir(parents=True, exist_ok=True)
+    item_path = root / "B30B.w3t"
+    item_path.write_bytes(BACKPACK.backpack_entry(panels))
+    runtime = BACKPACK.lua_runtime(universal_talents)
+    campaign_item = base / "war3campaign.w3t"
+    campaign_output = BACKPACK.merge_item_data(
+        campaign_item if campaign_item.is_file() else None,
+        root / "campaign",
+    )
+    return item_path, runtime.encode("utf-8"), campaign_output
+
+
+def prepare_integrated_info(
+    chapter: Path,
+    work: Path,
+    enabled: bool,
+) -> Path | None:
+    if not enabled:
+        return None
+    import apply_reforged_migration as MIGRATION
+
+    archive = W.MPQArchive(str(chapter))
+    try:
+        original = archive.read_file("war3map.w3i")
+    finally:
+        archive.close()
+    if not original:
+        raise SystemExit(chapter.name + ": missing war3map.w3i")
+    updated, status = MIGRATION.migrated_map_info(
+        original,
+        chapter.name,
+    )
+    print(
+        "reforged map-info %s: %s" % (chapter.name, status),
+        flush=True,
+    )
+    if updated == original:
+        return None
+    target = work / "new-backpack" / "w3i" / (
+        chapter.stem + ".w3i"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(updated)
+    return target
+
+
+def compact_staged_chapter(chapter: Path, work: Path) -> None:
+    import compact_campaign as COMPACT
+
+    target = work / "release-compaction" / (
+        chapter.stem + chapter.suffix
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    report = COMPACT.compact_chapter(chapter, target)
+    if report["state"] == "failed":
+        raise SystemExit(
+            "%s: pre-pack compaction failed: %s"
+            % (chapter.name, report.get("error", "unknown"))
+        )
+    os.replace(target, chapter)
+
+
 def pack_campaign(
     source: Path,
     output: Path,
     staged: list[tuple[str, Path]],
     preserved: dict[str, bytes],
+    extra_files: list[tuple[Path, str]] | None = None,
 ) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, output)
     with tempfile.TemporaryDirectory() as temp_name:
         temp = Path(temp_name)
+        original_archive = W.MPQArchive(str(source))
+        try:
+            listfile_outputs = list(staged)
+            listfile_outputs.extend(
+                (name, None)
+                for name in preserved
+            )
+            for index, (name, local_path) in enumerate(listfile_outputs):
+                original = original_archive.read_file(name)
+                if original is None:
+                    raise SystemExit(
+                        "cannot read source chapter: " + name
+                    )
+                source_map = temp / (
+                    "%03d-source%s"
+                    % (index, Path(name).suffix or ".w3x")
+                )
+                source_map.write_bytes(original)
+                target_map = (
+                    Path(local_path)
+                    if local_path is not None
+                    else temp / (
+                        "%03d-target%s"
+                        % (index, Path(name).suffix or ".w3x")
+                    )
+                )
+                if local_path is None:
+                    target_map.write_bytes(preserved[name])
+                try:
+                    LISTFILE.preserve_or_sync_listfile(
+                        source_map,
+                        target_map,
+                    )
+                except LISTFILE.ListfileError as exc:
+                    raise SystemExit(
+                        "%s listfile: %s" % (name, exc)
+                    ) from exc
+                if local_path is None:
+                    preserved[name] = target_map.read_bytes()
+        finally:
+            original_archive.close()
         args: list[object] = [
             sys.executable, HERE / "inject_native.py", output,
             "--no-backup",
@@ -2252,26 +2620,38 @@ def pack_campaign(
             path = temp / ("%03d-%s" % (index, Path(name).name))
             path.write_bytes(data)
             args += ["--file", str(path) + "=" + name, "--store", name]
+        for path, internal in extra_files or []:
+            args += ["--file", str(path) + "=" + internal]
         run(args)
 
     original_archive = W.MPQArchive(str(source))
     output_archive = W.MPQArchive(str(output))
     replaced = {name for name, _path in staged}
+    extra_expected = {
+        internal: path.read_bytes()
+        for path, internal in (extra_files or [])
+    }
     preserved_expected = {
         name: data for name, data in preserved.items()
     }
     try:
         source_names = sorted(original_archive.listfile)
         output_names = sorted(output_archive.listfile)
-        if source_names != output_names:
+        expected_names = set(source_names) | set(extra_expected)
+        if set(output_names) != expected_names:
             raise SystemExit("campaign entry list changed")
-        for name in source_names:
+        for name in sorted(expected_names):
             source_data = original_archive.read_file(name)
             output_data = output_archive.read_file(name)
             if name in replaced:
                 expected = dict(staged)[name].read_bytes()
                 if output_data != expected:
                     raise SystemExit("campaign read-back mismatch: " + name)
+            elif name in extra_expected:
+                if output_data != extra_expected[name]:
+                    raise SystemExit(
+                        "campaign root read-back mismatch: " + name
+                    )
             elif name in preserved_expected:
                 if output_data != preserved_expected[name]:
                     raise SystemExit(
@@ -2297,6 +2677,14 @@ def main() -> int:
     parser.add_argument("--extra-object", action="append", default=[])
     parser.add_argument("--extra-lua-script-manifest", type=Path)
     parser.add_argument("--preserve-source", type=Path)
+    parser.add_argument("--reforged-data", action="store_true")
+    parser.add_argument("--new-backpack", action="store_true")
+    parser.add_argument(
+        "--new-backpack-panels",
+        default="inventory,equipment,stats,talents",
+    )
+    parser.add_argument("--universal-talents", action="store_true")
+    parser.add_argument("--deep-compact", action="store_true")
     parser.add_argument(
         "--include-cinematic-chapters",
         action="store_true",
@@ -2321,6 +2709,11 @@ def main() -> int:
     if not base.is_dir():
         raise SystemExit("extract the campaign first with port_wings_campaign.py extract")
     work.mkdir(parents=True, exist_ok=True)
+    import apply_new_backpack as BACKPACK
+
+    backpack_panels = BACKPACK.parse_panels(
+        args.new_backpack_panels
+    )
 
     wing_sources = prepare_wings(work, args.config)
     weapon_sources = extract_object_sources(work)
@@ -2343,6 +2736,20 @@ def main() -> int:
         campaign_loot = WILD_DROPS.load_campaign_manifest(
             args.campaign_loot_manifest.resolve()
         )
+    backpack_item: Path | None = None
+    backpack_runtime = b""
+    campaign_backpack_object: Path | None = None
+    if args.new_backpack:
+        (
+            backpack_item,
+            backpack_runtime,
+            campaign_backpack_object,
+        ) = prepare_integrated_backpack(
+            base,
+            work,
+            backpack_panels,
+            args.universal_talents,
+        )
     sources = {
         "w3a": [
             wing_sources["hand_w3a"],
@@ -2359,6 +2766,8 @@ def main() -> int:
     }
     for extension, paths in extra_objects.items():
         sources[extension].extend(paths)
+    if backpack_item is not None:
+        sources["w3t"].append(backpack_item)
     if campaign_loot is not None:
         for extension, path in campaign_loot.object_sources.items():
             sources[extension].append(path)
@@ -2480,6 +2889,11 @@ def main() -> int:
             % (chapter_key, "item-owned" if item_active else "command-card"),
             flush=True,
         )
+        chapter_info = prepare_integrated_info(
+            chapter,
+            work,
+            bool(args.reforged_data or args.new_backpack),
+        )
         object_dir = work / "_obj_item_skill_301" / chapter.stem
         merged = merge_chapter_objects(
             chapter, object_dir, sources, asset_names, item_active
@@ -2522,12 +2936,18 @@ def main() -> int:
                     "%s: universal talent Lua init is not guarded"
                     % chapter.name
                 )
+        if backpack_runtime:
+            module += b"\n" + backpack_runtime
+        extra_files: dict[str, bytes] = {}
+        if chapter_info is not None:
+            extra_files["war3map.w3i"] = chapter_info.read_bytes()
         inject_chapter(
             chapter,
             target,
             module,
             merged,
             chapter_assets,
+            extra_files,
         )
         validate_chapter(
             target,
@@ -2535,6 +2955,14 @@ def main() -> int:
             item_active,
             campaign_loot=loot_profile is not None,
         )
+        if args.new_backpack:
+            BACKPACK.verify_map(
+                target,
+                backpack_panels,
+                args.universal_talents,
+            )
+        if args.deep_compact:
+            compact_staged_chapter(target, work)
         staged.append((chapter_key, target))
 
     preserved: dict[str, bytes] = {}
@@ -2550,9 +2978,9 @@ def main() -> int:
                 preserved[key] = data
         finally:
             preserve_archive.close()
-    pack_campaign(source, output, staged, preserved)
     import fix_alas_campaign_names as NAMES
-    archive = W.MPQArchive(str(output))
+
+    archive = W.MPQArchive(str(source))
     try:
         old_w3f = archive.read_file("war3campaign.w3f") or b""
     finally:
@@ -2561,11 +2989,24 @@ def main() -> int:
     metadata = OFFICIAL.patch_w3f_bytes(
         NAMES.make_w3f(old_w3f, display_name)
     )
-    NAMES.patch_with_mpq(
+    title_path = work / "campaign-root" / "war3campaign.w3f"
+    title_path.parent.mkdir(parents=True, exist_ok=True)
+    title_path.write_bytes(metadata)
+    root_files: list[tuple[Path, str]] = [
+        (title_path, "war3campaign.w3f"),
+    ]
+    if campaign_backpack_object is not None:
+        root_files.append(
+            (campaign_backpack_object, "war3campaign.w3t")
+        )
+    pack_campaign(
+        source,
         output,
-        metadata,
-        work / "recover" / "alas_campaign_names_20261030",
+        staged,
+        preserved,
+        root_files,
     )
+    NAMES.patch_hm3w(output, display_name)
     CAMP.verify_campaign_chapters(
         preserve_source,
         output,

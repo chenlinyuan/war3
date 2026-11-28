@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,6 +15,37 @@ import wild_equipment_drops as WED  # noqa: E402
 
 
 class HeroDropTuningTests(unittest.TestCase):
+    def test_campaign_root_assets_satisfy_chapter_drop_audit(self) -> None:
+        class FakeArchive:
+            def __init__(self, files: dict[str, bytes]) -> None:
+                self.files = files
+
+            def read_file(self, internal: str) -> bytes | None:
+                return self.files.get(internal)
+
+        with tempfile.TemporaryDirectory() as temp_name:
+            asset = Path(temp_name) / "item.mdx"
+            asset.write_bytes(b"shared model")
+            assets = ((asset, r"objects\items\item.mdx"),)
+            chapter = FakeArchive({})
+            campaign = FakeArchive(
+                {r"objects\items\item.mdx": b"shared model"}
+            )
+            WED._verify_asset_files(
+                chapter,
+                assets,
+                "chapter",
+                campaign,
+            )
+            campaign.files[r"objects\items\item.mdx"] = b"wrong model"
+            with self.assertRaisesRegex(ValueError, "mismatched"):
+                WED._verify_asset_files(
+                    chapter,
+                    assets,
+                    "chapter",
+                    campaign,
+                )
+
     def test_stage_boundaries(self) -> None:
         self.assertEqual(WED.hero_drop_stage(0), 0)
         self.assertEqual(WED.hero_drop_stage(31), 0)
@@ -33,7 +65,6 @@ class HeroDropTuningTests(unittest.TestCase):
     def test_boss_uses_next_stage_weights(self) -> None:
         first = WED.hero_drop_tuning(0)
         self.assertEqual(first.stage, 0)
-        self.assertEqual(first.chance, 40)
         self.assertEqual(first.weights, WED.HERO_DROP_WEIGHTS[0])
         self.assertEqual(
             first.boss_weights,
@@ -42,13 +73,29 @@ class HeroDropTuningTests(unittest.TestCase):
 
         final = WED.hero_drop_tuning(100)
         self.assertEqual(final.stage, 3)
-        self.assertEqual(final.chance, 70)
         self.assertEqual(final.boss_weights, final.weights)
 
     def test_boss_level_uses_upper_quarter(self) -> None:
         self.assertEqual(WED.hero_boss_level(20), 15)
         self.assertEqual(WED.hero_boss_level(10), 8)
         self.assertEqual(WED.hero_boss_level(1), 1)
+
+    def test_neutral_quality_ladder_uses_approved_thresholds(self) -> None:
+        self.assertEqual(
+            WED.NEUTRAL_QUALITY_THRESHOLDS,
+            (
+                (0, 0, 1, 3, 5),
+                (0, 1, 3, 7, 12),
+                (0, 2, 6, 13, 22),
+                (1, 5, 12, 23, 35),
+                (4, 12, 20, 30, 40),
+            ),
+        )
+        script = WED._neutral_quality_ladder_functions()
+        self.assertIn("function WED_NeutralQuality", script)
+        self.assertIn("if roll <= 4 then", script)
+        self.assertIn("elseif roll <= 40 then", script)
+        self.assertIn("return 0", script)
 
     def test_weighted_script_uses_one_roll_ladder(self) -> None:
         tuning = WED.hero_drop_tuning(0)
@@ -62,7 +109,7 @@ class HeroDropTuningTests(unittest.TestCase):
         )
         self.assertEqual(script.count("GetRandomInt"), 1)
 
-    def test_generated_campaign_hero_path_has_no_extra_orange_roll(
+    def test_generated_campaign_enemy_hero_first_kill_is_guaranteed(
         self,
     ) -> None:
         tuning = WED.hero_drop_tuning(0)
@@ -76,8 +123,6 @@ class HeroDropTuningTests(unittest.TestCase):
             chapter_hero_level_cap=20,
             chapter_progress=0,
             drop_stage=tuning.stage,
-            hero_drop_chance=tuning.chance,
-            hero_drop_limit=WED.HERO_DROP_LIMIT,
             hero_boss_level=15,
             hero_weights=tuning.weights,
             hero_boss_weights=tuning.boss_weights,
@@ -90,14 +135,115 @@ class HeroDropTuningTests(unittest.TestCase):
         }
         script = WED._campaign_script_functions(pools, profile)
         self.assertNotIn("WED_HeroOrangeChance", script)
-        self.assertIn(
-            "GetRandomInt(1, 100) <= WED_HERO_DROP_CHANCE",
-            script,
-        )
-        self.assertIn("WED_HERO_DROP_COUNT < WED_HERO_DROP_LIMIT", script)
+        self.assertIn("reason=hero_first_kill", script)
+        self.assertIn("chance=100 roll=0 result=drop", script)
+        self.assertNotIn("WED_HERO_DROP_CHANCE", script)
+        self.assertNotIn("WED_HERO_DROP_LIMIT", script)
+        self.assertNotIn("WED_HERO_DROP_COUNT", script)
+        self.assertNotIn("reason=hero_chance", script)
+        self.assertNotIn("reason=chapter_limit", script)
         self.assertIn(
             "GetUnitLevel(victim) >= WED_HERO_BOSS_LEVEL",
             script,
+        )
+
+    def test_campaign_neutral_death_is_registered_once(self) -> None:
+        tuning = WED.hero_drop_tuning(0)
+        profile = WED.CampaignDropProfile(
+            chapter="chapter.w3x",
+            chapter_index=1,
+            chapter_count=16,
+            level_cap=20,
+            hero_level_cap=20,
+            chapter_level_cap=10,
+            chapter_hero_level_cap=20,
+            chapter_progress=0,
+            drop_stage=tuning.stage,
+            hero_boss_level=15,
+            hero_weights=tuning.weights,
+            hero_boss_weights=tuning.boss_weights,
+            counts={},
+            script_dir=Path("."),
+        )
+        pools = {
+            name: ["A001"]
+            for name in WED.POOL_NAMES
+        }
+        script = WED._campaign_script_functions(pools, profile)
+        loop_start = script.index("function WED_Init takes")
+        loop_end = script.index("endfunction", loop_start)
+        init = script[loop_start:loop_end]
+        registration = (
+            "call TriggerRegisterPlayerUnitEvent(WED_DROP_TRIGGER, "
+            "Player(PLAYER_NEUTRAL_AGGRESSIVE), "
+            "EVENT_PLAYER_UNIT_DEATH, null)"
+        )
+        self.assertEqual(script.count(registration), 1)
+        self.assertIn(
+            "if index != PLAYER_NEUTRAL_AGGRESSIVE then",
+            init,
+        )
+
+    def test_campaign_drop_log_records_reason_and_item(self) -> None:
+        tuning = WED.hero_drop_tuning(0)
+        profile = WED.CampaignDropProfile(
+            chapter="chapter.w3x",
+            chapter_index=6,
+            chapter_count=11,
+            level_cap=10,
+            hero_level_cap=10,
+            chapter_level_cap=11,
+            chapter_hero_level_cap=9,
+            chapter_progress=50,
+            drop_stage=tuning.stage,
+            hero_boss_level=8,
+            hero_weights=tuning.weights,
+            hero_boss_weights=tuning.boss_weights,
+            counts={},
+            script_dir=Path("."),
+        )
+        pools = {
+            name: ["A001"]
+            for name in WED.POOL_NAMES
+        }
+        script = WED._campaign_script_functions(pools, profile)
+        counts = {name: 1 for name in WED.POOL_NAMES}
+        globals_script = WED._pool_globals(counts, 10, profile)
+
+        self.assertIn('WED_LOG_FILE = "ALAS-DropLog-6.txt"', globals_script)
+        self.assertIn("integer WED_LOG_SIZE = 2048", globals_script)
+        self.assertIn("event=ROLL source=neutral", script)
+        self.assertIn("event=ROLL source=enemy_hero", script)
+        self.assertIn("event=SKIP source=enemy_hero", script)
+        self.assertIn("reason=quality_ladder", script)
+        self.assertIn("reason=hero_first_kill", script)
+        self.assertIn("reason=duplicate_type", script)
+        self.assertIn("quality=none", script)
+        self.assertIn("event=DROP source=", script)
+        self.assertIn("itemId=", script)
+        self.assertIn("created=", script)
+        self.assertIn("PreloadGenEnd(WED_LOG_FILE)", script)
+        self.assertIn("originalMapDrops=not_attributed", script)
+        self.assertIn("oneItemPerKill=true", script)
+        self.assertIn("heroFirstKill=true", script)
+        self.assertNotIn("event=ROLL source=neutral_orange", script)
+        self.assertNotIn("reason=elite_guaranteed", script)
+
+        neutral_start = script.index(
+            "elseif victimOwner == Player(PLAYER_NEUTRAL_AGGRESSIVE)"
+        )
+        neutral_end = script.index(
+            "set victim = null",
+            neutral_start,
+        )
+        neutral = script[neutral_start:neutral_end]
+        self.assertEqual(neutral.count("set roll = GetRandomInt(1, 100)"), 1)
+        self.assertEqual(
+            neutral.count(
+                'call WED_CreateCampaignDrop(dropTier, x, y, '
+                '"neutral", "quality_ladder"'
+            ),
+            1,
         )
 
     def test_generated_drops_use_the_item_native_ground_model(self) -> None:
@@ -111,6 +257,25 @@ class HeroDropTuningTests(unittest.TestCase):
         self.assertNotIn("AddSpecialEffect", script)
         self.assertNotIn("ItemRarityTG5.pkfx", script)
         self.assertNotIn("WED_LOOT_BEAM_TIMER", script)
+        self.assertNotIn("PreloadGenEnd", script)
+        self.assertNotIn("WED_LOG_FILE", script)
+
+    def test_drop_enablement_notice_is_log_only(self) -> None:
+        source = (
+            INJECTOR / "wild_equipment_drops.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertNotIn(
+            "DisplayTextToPlayer(GetLocalPlayer(), 0, 0, "
+            '"|cff32cd32[野怪掉落]',
+            source,
+        )
+        self.assertNotIn(
+            "DisplayTextToPlayer(GetLocalPlayer(), 0, 0, "
+            '"|cff32cd32[战役掉落]',
+            source,
+        )
+        self.assertIn("event=INIT version=drop-log-v3", source)
 
 
 if __name__ == "__main__":

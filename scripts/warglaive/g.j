@@ -1,9 +1,12 @@
 
     boolean WGL_ITEM_ACTIVE = false
     boolean WGL_INITED = false
+    boolean WGL_APPLYING_JUDGMENT_DAMAGE = false
     trigger WGL_CAST_TRIGGER = null
     trigger WGL_ORDER_TRIGGER = null
     trigger WGL_GROWTH_TRIGGER = null
+    trigger WGL_LEVEL_TRIGGER = null
+    trigger WGL_JUDGMENT_TRIGGER = null
     hashtable WGL_FX_HT = null
     hashtable WGL_CHARGE_HT = null
     hashtable WGL_CASTER_HT = null
@@ -12,6 +15,9 @@
     hashtable WGL_COOLDOWN_HT = null
     hashtable WGL_GROWTH_HT = null
     hashtable WGL_DEFERRED_HT = null
+    hashtable WGL_JUDGMENT_HT = null
+    hashtable WGL_JUDGMENT_CAST_HT = null
+    hashtable WGL_CAST_REGISTER_HT = null
     timer WGL_COOLDOWN_CLOCK = null
     integer WGL_GROWTH_CHANCE_PERCENT = 2
     real WGL_GROWTH_ATTACK_GUARD = 0.12
@@ -24,3 +30,8 @@
     real WGL_CHARGE_COOLDOWN = 16.0
     real WGL_STACK_DURATION = 7.0
     integer WGL_STACK_MAX = 20
+    real WGL_JUDGMENT_BASE_DAMAGE = 100.0
+    real WGL_JUDGMENT_AGI_MULT = 1.0
+    real WGL_JUDGMENT_DAMAGE_WINDOW = 1.0
+    real WGL_JUDGMENT_PATH_LENGTH = 900.0
+    real WGL_JUDGMENT_PATH_RADIUS = 300.0

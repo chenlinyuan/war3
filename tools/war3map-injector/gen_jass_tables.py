@@ -107,6 +107,7 @@ def body_g_hand():
             # 2026-10-15 死亡之指改成按智力计算的混沌伤害：
             "// --- 死亡之指（阿克蒙德之手的主动）---",
             "integer WG_FINGER_ABILITY = " + q(CFG.HAND["finger"]),
+            "integer WG_SEALED_FINGER_ABILITY = 'A18C'",
             "// 对英雄/非英雄的伤害倍率（非英雄=翻倍）",
             "real WG_FINGER_HERO_MULT = " + num(C.get("finger_dmg_hero_mult", 25.0)),
             "real WG_FINGER_OTHER_MULT = " + num(C.get("finger_dmg_other_mult", 50.0)),

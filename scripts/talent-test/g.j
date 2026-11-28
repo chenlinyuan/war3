@@ -2,6 +2,7 @@ group TT_SCAN_GROUP = null
 region TT_REGION = null
 rect TT_RECT = null
 trigger TT_ENTER_TRIGGER = null
+trigger TT_SELECT_TRIGGER = null
 trigger TT_TRAIN_TRIGGER = null
 trigger TT_SELL_TRIGGER = null
 trigger TT_DAMAGE_TRIGGER = null
@@ -10,6 +11,7 @@ trigger TT_SKILL_TRIGGER = null
 trigger TT_PANEL_TRIGGER = null
 trigger TT_DEATH_TRIGGER = null
 trigger TT_REVIVE_TRIGGER = null
+trigger TT_ARTIFACT_USE_TRIGGER = null
 trigger TT_DH_ORDER_TRIGGER = null
 trigger TT_DH_MB_CAST_TRIGGER = null
 trigger TT_DH_MB_EFFECT_TRIGGER = null
@@ -21,6 +23,7 @@ group TT_DH_GROUP = null
 boolean TT_INITED = false
 boolean TT_START_READY = false
 boolean TT_MELEE_HERO_TALENTS = false
+boolean TT_ARTIFACT_CONTRACT = false
 boolean TT_REPLACEMENT_ACTIVE = false
 boolean TT_REPLACEMENT_WAS_SELECTED = false
 unit TT_REPLACEMENT_OLD = null
@@ -33,7 +36,6 @@ unit array TT_HEROES
 boolean array TT_RANGED_HERO
 unit array TT_INCIN_TARGET
 integer array TT_INCIN_STACKS
-integer array TT_INCIN_LEVEL
 real array TT_INCIN_EXPIRE
 integer array TT_BARRAGE_GROUP_CACHE
 integer array TT_BARRAGE_CURRENT
@@ -49,6 +51,7 @@ integer array TT_TALENT_MASTER_LEVEL
 integer array TT_AWARDED_MASK
 integer array TT_UNSPENT_POINTS
 integer array TT_SELECTED_TIER_COUNT
+boolean array TT_RECONCILE_HEALTHY
 boolean array TT_CAMPAIGN_NATIVE_PRESERVED
 boolean array TT_CAMPAIGN_SNAPSHOT_PENDING
 boolean array TT_CAMPAIGN_NATIVE_POINTS_PENDING
@@ -71,6 +74,9 @@ integer array TT_POINT_GRANT_FAILED_LEVEL
 integer array TT_POINT_VERIFY_POINTS
 integer array TT_POINT_VERIFY_Q
 item array TT_POINT_TOME_ITEMS
+item TT_ARTIFACT_FOUND = null
+integer TT_ARTIFACT_CONTAINER = 0
+integer TT_ARTIFACT_SLOT = 0
 boolean array TT_CAMPAIGN_UI_REBUILD_PENDING
 unit array TT_DH_MB_TARGET
 real array TT_DH_MB_TARGET_MANA
@@ -109,6 +115,10 @@ integer TT_LOG_SIZE = 1024
 integer TT_LOG_COUNT = 0
 integer TT_LOG_NEXT = 0
 integer TT_LOG_SEQ = 0
+boolean TT_LOG_DIRTY = false
+real TT_LOG_LAST_WRITE = 0.0
 string array TT_LOG_LINES
 string TT_LOG_FILE = "ALAS-TalentLog.txt"
 timer TT_LOG_CLOCK = null
+integer TT_BACKPACK_LOG_SEQ = 0
+string TT_BACKPACK_LOG_FILE = "ALAS-BackpackDecision.txt"

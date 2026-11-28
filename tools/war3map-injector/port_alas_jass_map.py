@@ -16,6 +16,9 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 import alas_item_rules as ITEM_RULES  # noqa: E402
+import apply_new_backpack as BACKPACK  # noqa: E402
+import apply_reforged_migration as MIGRATION  # noqa: E402
+import campaign_tech_compat as TECH_COMPAT  # noqa: E402
 import merge_w3obj as M  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
 import port_weapon_campaign as WPN  # noqa: E402
@@ -77,6 +80,82 @@ def target_object_files(source: Path) -> dict[str, bytes]:
         }
     finally:
         archive.close()
+
+
+def prepare_backpack_bundle(
+    work: Path,
+    panels: tuple[str, ...],
+    universal_talents: bool,
+) -> tuple[Path, Path]:
+    root = work / "new-backpack"
+    root.mkdir(parents=True, exist_ok=True)
+    item_path = root / "B30B.w3t"
+    item_path.write_bytes(BACKPACK.backpack_entry(panels))
+    module = BACKPACK.prepare_jass_module(root, universal_talents)
+    return item_path, module
+
+
+def prepare_reforged_info(
+    source: Path,
+    work: Path,
+    enabled: bool,
+) -> Path | None:
+    if not enabled:
+        return None
+    archive = W.MPQArchive(str(source))
+    try:
+        original = archive.read_file("war3map.w3i")
+    finally:
+        archive.close()
+    if not original:
+        raise SystemExit("map is missing war3map.w3i")
+    updated, status = MIGRATION.migrated_map_info(
+        original,
+        source.name,
+    )
+    print("reforged map-info: " + status, flush=True)
+    if updated == original:
+        return None
+    path = work / "new-backpack" / "war3map.w3i"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(updated)
+    return path
+
+
+def parse_extra_assets(
+    specs: list[str],
+) -> list[tuple[Path, str]]:
+    assets: list[tuple[Path, str]] = []
+    for spec in specs:
+        local_text, separator, internal = spec.partition("=")
+        if not separator or not internal:
+            raise SystemExit("--extra-asset must be LOCAL=INTERNAL")
+        local = Path(local_text).resolve()
+        if not local.is_file():
+            raise SystemExit("extra asset file missing: " + str(local))
+        assets.append((local, internal.replace("/", "\\")))
+    return assets
+
+
+def missing_extra_assets(
+    source: Path,
+    assets: list[tuple[Path, str]],
+) -> list[tuple[Path, str]]:
+    archive = W.MPQArchive(str(source))
+    selected: list[tuple[Path, str]] = []
+    try:
+        for local, internal in assets:
+            existing = archive.read_file(internal)
+            if not existing:
+                selected.append((local, internal))
+            elif existing != local.read_bytes():
+                print(
+                    "preserves map-local asset variant: " + internal,
+                    flush=True,
+                )
+    finally:
+        archive.close()
+    return selected
 
 
 def merge_objects(
@@ -166,6 +245,11 @@ def build_lua_map(
     object_source: Path,
     extra_scripts: list[str],
     extra_objects: list[str],
+    extra_assets: list[tuple[Path, str]],
+    new_backpack: bool,
+    backpack_panels: tuple[str, ...],
+    universal_talents: bool,
+    reforged_data: bool,
 ) -> int:
     if output.suffix.lower() != source.suffix.lower():
         raise SystemExit("output extension must match the source map")
@@ -180,6 +264,23 @@ def build_lua_map(
     env["ALAS_REPORT_DIR"] = str(work / "inject-report")
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
+    backpack_module: Path | None = None
+    extra_files: dict[str, bytes] = {}
+    if new_backpack:
+        backpack_item, backpack_module = prepare_backpack_bundle(
+            work,
+            backpack_panels,
+            universal_talents,
+        )
+        extra_objects = list(extra_objects) + [
+            "w3t=" + str(backpack_item)
+        ]
+        extra_scripts = list(extra_scripts) + [str(backpack_module)]
+    info_path = prepare_reforged_info(
+        source,
+        work,
+        bool(new_backpack or reforged_data),
+    )
 
     wing_sources = ITEM.prepare_wings(work, config_name)
     weapon_sources = WPN.build_sources(
@@ -231,6 +332,7 @@ def build_lua_map(
         expected_objects["w3a"],
     )
     assets = ITEM.make_assets(work)
+    assets.extend(missing_extra_assets(source, extra_assets))
     asset_names = [internal for _path, internal in assets]
     item_active = ITEM.selected_equipment_mode() == "item"
     merged = ITEM.merge_chapter_objects(
@@ -264,12 +366,27 @@ def build_lua_map(
                 raise SystemExit("wild drop Lua init is missing")
             if b'__alasRunInit("WED", WED_Init)' not in module:
                 raise SystemExit("wild drop Lua init is not guarded")
-    ITEM.inject_chapter(source, output, module, merged, assets)
+    if info_path is not None:
+        extra_files["war3map.w3i"] = info_path.read_bytes()
+    ITEM.inject_chapter(
+        source,
+        output,
+        module,
+        merged,
+        assets,
+        extra_files,
+    )
     ITEM.validate_chapter(
         output,
         expected_objects,
         item_active,
     )
+    if new_backpack:
+        BACKPACK.verify_map(
+            output,
+            backpack_panels,
+            universal_talents,
+        )
     title = "alas " + (
         output.stem[4:].lstrip()
         if output.stem.lower().startswith("alas")
@@ -302,6 +419,9 @@ def build(args: argparse.Namespace) -> int:
         raise SystemExit("work directory must be empty")
     if not source.is_file() or not object_source.is_file():
         raise SystemExit("source map or weapon object source missing")
+    backpack_panels = BACKPACK.parse_panels(
+        args.new_backpack_panels
+    )
 
     archive = W.MPQArchive(str(source))
     try:
@@ -321,6 +441,11 @@ def build(args: argparse.Namespace) -> int:
             object_source,
             args.extra_script,
             args.extra_object,
+            parse_extra_assets(args.extra_asset),
+            args.new_backpack,
+            backpack_panels,
+            args.universal_talents,
+            args.reforged_data,
         )
     if not jass:
         raise SystemExit("map has no war3map.j")
@@ -328,6 +453,19 @@ def build(args: argparse.Namespace) -> int:
         raise SystemExit("source map already contains the ALAS runtime")
 
     work.mkdir(parents=True, exist_ok=True)
+    backpack_module: Path | None = None
+    backpack_item: Path | None = None
+    if args.new_backpack:
+        backpack_item, backpack_module = prepare_backpack_bundle(
+            work,
+            backpack_panels,
+            args.universal_talents,
+        )
+    info_path = prepare_reforged_info(
+        source,
+        work,
+        bool(args.new_backpack or args.reforged_data),
+    )
     base_script: Path | None = None
     if args.suppress_source_backpack_auto:
         source_call = b"call UnitAddItemByIdSwapped('B30B', u)"
@@ -395,7 +533,18 @@ def build(args: argparse.Namespace) -> int:
         )
     )
     startup = ITEM.prepare_alas_startup(work)
+    tech_compat = TECH_COMPAT.prepare_bundle(work)
+    if TECH_COMPAT.needs_robs_compat(source):
+        print("legacy Robs dependency detected", flush=True)
+    else:
+        print("legacy Robs compatibility grant enabled", flush=True)
     assets = ITEM.make_assets(work)
+    assets.extend(
+        missing_extra_assets(
+            source,
+            parse_extra_assets(args.extra_asset),
+        )
+    )
     extra_sources: dict[str, list[Path]] = {}
     for spec in args.extra_object:
         extension, separator, source_text = spec.partition("=")
@@ -407,6 +556,8 @@ def build(args: argparse.Namespace) -> int:
         if not path.is_file():
             raise SystemExit("extra object file missing: " + str(path))
         extra_sources.setdefault(extension, []).append(path)
+    if backpack_item is not None:
+        extra_sources.setdefault("w3t", []).append(backpack_item)
     objects = merge_objects(
         source, work, wing_sources, weapon_sources, extra_sources
     )
@@ -430,7 +581,10 @@ def build(args: argparse.Namespace) -> int:
         equipment_frostmourne,
         equipment_warglaive,
         startup,
+        tech_compat,
     ]
+    if backpack_module is not None:
+        script_dirs.append(backpack_module)
     script_dirs.extend(Path(path).resolve() for path in args.extra_script)
     P.check_script_clash(str(source), [str(path) for path in script_dirs])
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -452,7 +606,15 @@ def build(args: argparse.Namespace) -> int:
             "--file", "%s=%s" % (local, internal),
             "--store", internal,
         ]
+    if info_path is not None:
+        inject += ["--file", "%s=war3map.w3i" % info_path]
     run(inject, env)
+    if args.new_backpack:
+        BACKPACK.verify_map(
+            output,
+            backpack_panels,
+            args.universal_talents,
+        )
 
     title = "alas " + (
         output.stem[4:].lstrip()
@@ -482,6 +644,14 @@ def main() -> int:
     )
     parser.add_argument("--extra-script", action="append", default=[])
     parser.add_argument("--extra-object", action="append", default=[])
+    parser.add_argument("--extra-asset", action="append", default=[])
+    parser.add_argument("--reforged-data", action="store_true")
+    parser.add_argument("--new-backpack", action="store_true")
+    parser.add_argument(
+        "--new-backpack-panels",
+        default="inventory,equipment,stats,talents",
+    )
+    parser.add_argument("--universal-talents", action="store_true")
     parser.add_argument("--backpack-talent", action="store_true")
     parser.add_argument("--backpack-talent-id", default="ATal")
     parser.add_argument("--suppress-source-backpack-auto", action="store_true")

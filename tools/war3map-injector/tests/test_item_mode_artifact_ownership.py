@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _script(relative: str) -> str:
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+def _function(text: str, name: str) -> str:
+    start = text.index("function " + name + " takes")
+    end = text.index("endfunction", start) + len("endfunction")
+    return text[start:end]
+
+
+class ItemModeArtifactOwnershipTests(unittest.TestCase):
+    def test_warglaive_item_mode_requires_equipment_slot(self) -> None:
+        script = _script("scripts/warglaive/f.j")
+        has_item = _function(script, "WGL_UnitHasItem")
+        sync = _function(script, "WGL_SyncUnit")
+
+        self.assertIn(
+            "if WGL_ITEM_ACTIVE then\n"
+            "        return WGL_HasEquippedItem(u, itemId)",
+            has_item,
+        )
+        self.assertIn(
+            "BlzUnitItemInEquipmentSlot",
+            _function(script, "WGL_HasEquippedItem"),
+        )
+        item_branch = sync[
+            sync.index("if WGL_ITEM_ACTIVE then") :
+            sync.index("return\n    endif", sync.index("WGL_ITEM_ACTIVE"))
+        ]
+        self.assertIn("UnitRemoveAbility(u, 'A113')", item_branch)
+        self.assertIn("UnitRemoveAbility(u, 'A114')", item_branch)
+        self.assertIn("UnitRemoveAbility(u, 'A186')", item_branch)
+        self.assertLess(
+            sync.index("if WGL_ITEM_ACTIVE then"),
+            sync.index("set hasFull = WGL_HasFullWarglaive(u)"),
+        )
+        self.assertNotIn(
+            "call UnitAddAbility(u, 'A113')",
+            sync[: sync.index("if WGL_ITEM_ACTIVE then")],
+        )
+
+    def test_frostmourne_item_mode_requires_equipment_slot(self) -> None:
+        script = _script("scripts/frostmourne/f.j")
+        get_item = _function(script, "FR_GetItemOfType")
+        equipped = _function(script, "FR_GetEquippedItemOfType")
+
+        self.assertIn(
+            "if FR_ITEM_ACTIVE then\n"
+            "        return FR_GetEquippedItemOfType(u, itemId)",
+            get_item,
+        )
+        self.assertIn("BlzUnitItemInEquipmentSlot", equipped)
+
+    def test_archimonde_hand_item_mode_requires_equipment_slot(self) -> None:
+        script = _script("scripts/wings/f.j")
+        get_hand = _function(script, "WG_GetHandItem")
+        has_sealed = _function(script, "WG_HasSealedHandItem")
+
+        self.assertIn(
+            "if WG_ITEM_ACTIVE then\n"
+            "        set it = WG_GetEquippedItemOfType(u, WG_HAND_ITEM)",
+            get_hand,
+        )
+        self.assertIn(
+            "return WG_GetEquippedItemOfType(u, 'I107')",
+            get_hand,
+        )
+        self.assertIn(
+            "set it = WG_GetEquippedItemOfType(u, 'I107')",
+            has_sealed,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

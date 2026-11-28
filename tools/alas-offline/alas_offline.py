@@ -14,6 +14,8 @@ from pathlib import Path
 from offline_core import (
     EQUIPMENT_MODE_CHOICES,
     EQUIPMENT_MODE_DEFAULT,
+    TALENT_TREE_CHOICES,
+    TALENT_TREE_DEFAULT,
     OfflineBuilder,
     OfflineToolError,
     analyze_source,
@@ -30,6 +32,13 @@ EQUIPMENT_MODE_COMMAND_LABEL = "command（普通背包 + 英雄技能）"
 EQUIPMENT_MODE_LABELS = {
     "item": EQUIPMENT_MODE_ITEM_LABEL,
     "command": EQUIPMENT_MODE_COMMAND_LABEL,
+}
+TALENT_TREE_LABELS = {
+    "classic": "经典天赋树",
+    "sealed-artifact-contract": "神器契约树",
+}
+TALENT_TREE_LABEL_TO_VALUE = {
+    label: value for value, label in TALENT_TREE_LABELS.items()
 }
 
 
@@ -89,7 +98,20 @@ def run_cli(argv: list[str]) -> int:
     parser.add_argument("--source", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--no-doctor", action="store_true")
+    doctor_group = parser.add_mutually_exclusive_group()
+    doctor_group.add_argument(
+        "--doctor",
+        dest="doctor",
+        action="store_true",
+        help="执行 Map Doctor 深度检查（默认关闭）",
+    )
+    doctor_group.add_argument(
+        "--no-doctor",
+        dest="doctor",
+        action="store_false",
+        help="跳过 Map Doctor 深度检查",
+    )
+    parser.set_defaults(doctor=False)
     parser.add_argument(
         "--no-repair-saves",
         action="store_true",
@@ -103,7 +125,18 @@ def run_cli(argv: list[str]) -> int:
     parser.add_argument(
         "--no-compact",
         action="store_true",
-        help="关闭深度无损压缩；默认开启逐章重压缩、去重和空洞清理",
+        help=(
+            "同时关闭章节基础压缩和最终深度压缩；"
+            "仅在需要最大化排查速度时使用"
+        ),
+    )
+    parser.add_argument(
+        "--deep-compact",
+        action="store_true",
+        help=(
+            "enable slow final lossless compaction; disabled by default "
+            "for fast iteration"
+        ),
     )
     parser.add_argument(
         "--reforged-migrate",
@@ -146,9 +179,26 @@ def run_cli(argv: list[str]) -> int:
         help="启用六层通用天赋树（Reforged JASS/Lua 地图与战役）",
     )
     parser.add_argument(
+        "--talent-tree",
+        choices=TALENT_TREE_CHOICES,
+        default=TALENT_TREE_DEFAULT,
+        help=(
+            "universal talent tree layout: classic or "
+            "sealed-artifact-contract"
+        ),
+    )
+    parser.add_argument(
         "--melee-hero-talents",
         action="store_true",
         help="为对战英雄启用专属天赋树（当前支持恶魔猎手前四层）",
+    )
+    parser.add_argument(
+        "--engineering-terminal",
+        action="store_true",
+        help=(
+            "为 JASS 地图或战役应用工程枢纽科技升级；"
+            "默认关闭，未勾选时不注入任何工程科技代码"
+        ),
     )
     parser.add_argument(
         "--wild-equipment-drops",
@@ -211,6 +261,9 @@ def run_cli(argv: list[str]) -> int:
             safe_console_log,
             target_client=args.target_client,
             compact_archive=not args.no_compact,
+            deep_compact=(
+                args.deep_compact and not args.no_compact
+            ),
             reforged_migrate=args.reforged_migrate,
             equipment_mode=args.equipment_mode,
             remove_source_backpack_switch=(
@@ -224,6 +277,8 @@ def run_cli(argv: list[str]) -> int:
             ),
             universal_talents=args.universal_talents,
             melee_hero_talents=args.melee_hero_talents,
+            talent_tree=args.talent_tree,
+            engineering_terminal=args.engineering_terminal,
             wild_equipment_drops=args.wild_equipment_drops,
             campaign_equipment_drops=args.campaign_equipment_drops,
             follow_game_graphics=args.follow_graphics,
@@ -236,7 +291,7 @@ def run_cli(argv: list[str]) -> int:
             args.source,
             args.output,
             overwrite=args.overwrite,
-            doctor=not args.no_doctor,
+            doctor=args.doctor,
         )
     except Exception as exc:  # noqa: BLE001
         message = "错误: " + str(exc) + "\n\n" + traceback.format_exc()
@@ -334,8 +389,9 @@ class OfflineApp:
             value="重制版模式：注入完整 ALAS 装备系统，并使用 3.0 物品目录。"
         )
         self.overwrite_var = tk.BooleanVar(value=False)
-        self.doctor_var = tk.BooleanVar(value=True)
+        self.doctor_var = tk.BooleanVar(value=False)
         self.compact_var = tk.BooleanVar(value=True)
+        self.deep_compact_var = tk.BooleanVar(value=False)
         self.repair_saves_var = tk.BooleanVar(value=True)
         self.reforged_migrate_var = tk.BooleanVar(value=False)
         self.reforged_migrate_hint_var = tk.StringVar(
@@ -356,9 +412,16 @@ class OfflineApp:
             value="新背包系统：请先预检查源文件。"
         )
         self.universal_talents_var = tk.BooleanVar(value=False)
+        self.talent_tree_var = tk.StringVar(
+            value=TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
+        )
         self.melee_hero_talents_var = tk.BooleanVar(value=False)
+        self.engineering_terminal_var = tk.BooleanVar(value=False)
         self.universal_talents_hint_var = tk.StringVar(
             value="通用天赋树：请先预检 JASS/Lua 地图或战役。"
+        )
+        self.engineering_terminal_hint_var = tk.StringVar(
+            value="工程科技升级：默认关闭；支持 JASS 地图和战役章节。"
         )
         self.wild_equipment_drops_var = tk.BooleanVar(value=False)
         self.wild_equipment_drops_hint_var = tk.StringVar(
@@ -418,14 +481,20 @@ class OfflineApp:
         ).pack(side="left")
         ttk.Checkbutton(
             row1,
-            text="执行 Map Doctor 深度检查",
+            text="执行 Map Doctor 深度检查（可选）",
             variable=self.doctor_var,
         ).pack(side="left", padx=20)
         ttk.Checkbutton(
             row1,
-            text="无损压缩（推荐）",
+            text="基础压缩（推荐）",
             variable=self.compact_var,
         ).pack(side="left")
+        self.deep_compact_check = ttk.Checkbutton(
+            row1,
+            text="\u6df1\u5ea6\u538b\u7f29\uff08\u53d1\u5e03\u7248\uff0c\u8f83\u6162\uff09",
+            variable=self.deep_compact_var,
+        )
+        self.deep_compact_check.pack(side="left", padx=(12, 0))
         ttk.Checkbutton(
             row1,
             text=(
@@ -522,6 +591,17 @@ class OfflineApp:
             state="disabled",
         )
         self.universal_talents_check.pack(side="left")
+        ttk.Label(talent_row, text="方案：").pack(
+            side="left", padx=(10, 0)
+        )
+        self.talent_tree_combo = ttk.Combobox(
+            talent_row,
+            textvariable=self.talent_tree_var,
+            values=tuple(TALENT_TREE_LABELS.values()),
+            state="disabled",
+            width=20,
+        )
+        self.talent_tree_combo.pack(side="left", padx=(10, 0))
         self.universal_talents_hint_label = ttk.Label(
             talent_row,
             textvariable=self.universal_talents_hint_var,
@@ -571,6 +651,19 @@ class OfflineApp:
         self.campaign_equipment_drops_hint_label.pack(
             side="left", padx=(14, 0)
         )
+        engineering_row = ttk.Frame(options)
+        engineering_row.pack(fill="x", pady=(4, 0))
+        self.engineering_terminal_check = ttk.Checkbutton(
+            engineering_row,
+            text="工程科技升级（JASS 地图/战役，默认关闭）",
+            variable=self.engineering_terminal_var,
+        )
+        self.engineering_terminal_check.pack(side="left")
+        ttk.Label(
+            engineering_row,
+            textvariable=self.engineering_terminal_hint_var,
+            foreground="#666666",
+        ).pack(side="left", padx=(14, 0))
         self.source_var.trace_add("write", self.on_source_path_changed)
         self.update_new_backpack_capability(None)
 
@@ -682,15 +775,18 @@ class OfflineApp:
             self.campaign_equipment_drops_var.set(False)
             self.follow_graphics_var.set(False)
             self.compact_var.set(False)
+            self.deep_compact_var.set(False)
             self.include_cinematic_chapters_var.set(False)
             self.target_hint_var.set(
                 "经典版模式：仅支持单张 JASS 地图，注入 1.27 物品/技能浏览器。"
             )
             for widget in (
+                self.deep_compact_check,
                 self.reforged_migrate_check,
                 self.new_backpack_check,
                 self.remove_source_backpack_check,
                 self.universal_talents_check,
+                self.talent_tree_combo,
                 self.melee_hero_talents_check,
                 self.wild_equipment_drops_check,
                 self.campaign_equipment_drops_check,
@@ -711,6 +807,8 @@ class OfflineApp:
                 "经典版不支持战役装备掉落。"
             )
             return
+        self.deep_compact_check.configure(state="normal")
+        self.compact_var.set(True)
         self.target_hint_var.set(
             "重制版模式：注入完整 ALAS 装备系统，并使用 3.0 物品目录。"
         )
@@ -775,6 +873,9 @@ class OfflineApp:
             self.new_backpack_talents_var.set(True)
         else:
             self.melee_hero_talents_var.set(False)
+            self.talent_tree_var.set(
+                TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
+            )
         if (
             self.universal_talents_var.get()
             and info is not None
@@ -935,6 +1036,21 @@ class OfflineApp:
             state="normal" if supported else "disabled"
         )
         melee_supported = supported and self.universal_talents_var.get()
+        talent_tree_combo = getattr(
+            self, "talent_tree_combo", None
+        )
+        if talent_tree_combo is not None:
+            talent_tree_combo.configure(
+                state="readonly" if melee_supported else "disabled"
+            )
+        if not melee_supported:
+            talent_tree_var = getattr(
+                self, "talent_tree_var", None
+            )
+            if talent_tree_var is not None:
+                talent_tree_var.set(
+                    TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
+                )
         if not melee_supported:
             self.melee_hero_talents_var.set(False)
         self.melee_hero_talents_check.configure(
@@ -1185,6 +1301,7 @@ class OfflineApp:
                 self.put_log,
                 target_client=target_client,
                 compact_archive=self.compact_var.get(),
+                deep_compact=self.deep_compact_var.get(),
                 reforged_migrate=self.reforged_migrate_var.get(),
                 equipment_mode=self.equipment_mode_var.get().split(
                     "（", 1
@@ -1195,8 +1312,15 @@ class OfflineApp:
                 new_backpack=new_backpack,
                 new_backpack_panels=tuple(new_backpack_panels),
                 universal_talents=self.universal_talents_var.get(),
+                talent_tree=TALENT_TREE_LABEL_TO_VALUE.get(
+                    self.talent_tree_var.get(),
+                    TALENT_TREE_DEFAULT,
+                ),
                 melee_hero_talents=(
                     self.melee_hero_talents_var.get()
+                ),
+                engineering_terminal=(
+                    self.engineering_terminal_var.get()
                 ),
                 wild_equipment_drops=self.wild_equipment_drops_var.get(),
                 campaign_equipment_drops=(
@@ -1272,7 +1396,10 @@ class OfflineApp:
                 self.status_var.set(status)
                 self.set_busy(False)
             elif kind == "done":
-                self.status_var.set("构建及审计完成")
+                self.status_var.set(
+                    "构建及审计完成（%.1f 秒）"
+                    % float(getattr(payload, "elapsed_seconds", 0.0))
+                )
                 self.set_busy(False)
                 self.last_output = Path(payload.output)
                 warning = ""
@@ -1287,6 +1414,8 @@ class OfflineApp:
                     + payload.output
                     + "\n\nSHA-256：\n"
                     + payload.output_sha256
+                    + "\n\n构建耗时：%.1f 秒"
+                    % float(getattr(payload, "elapsed_seconds", 0.0))
                     + "\n\n"
                     + save_repair_summary(payload.save_repair)
                     + warning,

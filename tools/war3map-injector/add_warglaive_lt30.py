@@ -6,6 +6,8 @@ build_lost_temple_30.py.  This patch adds:
 
 * item I106, based on gcel;
 * A110 (+15 agility) and A111 (+100% attack speed) as item passives;
+* an independent A112 based on the native Aoas trigger, pointing at A114,
+  an exact AHTs clone with only display text changed;
 * a damage-event growth passive with a 1% chance to permanently grant
   1 agility without a cap;
 * A113, a one-level Channel ability added/removed by equipment sync;
@@ -64,25 +66,63 @@ CHARGE_ABILITY_ID = "A113"
 STACK_ATTACK_ID = "A117"
 STACK_STATUS_ID = "A118"
 STACK_BUFF_ID = "B64B"
+JUDGMENT_ATTACK_ID = "A112"
+JUDGMENT_WAVE_ID = "A114"
+JUDGMENT_NORMAL_CHANCE = 30
+JUDGMENT_HERO_CHANCE = 45
+JUDGMENT_BACKUP_CHANCE = 30
+JUDGMENT_CRITICAL_CHANCE = 45
+JUDGMENT_BASE_DAMAGE = 100.0
+JUDGMENT_WAVE_DAMAGE = 0.0
 
 ITEM_ID = "I106"
 AGILITY_ID = "A110"
 SPEED_ID = "A111"
 SPELLBOOK_ID = "A116"
+ITEM_ABILITY_LIST = ",".join(
+    (AGILITY_ID, SPEED_ID, JUDGMENT_ATTACK_ID)
+)
 
 ITEM_NAME = "\u57c3\u8f9b\u8bfa\u65af\u6218\u5203"
 ATTACK_SPEED_BONUS = 1.0
 ATTACK_SPEED_DESCRIPTION = (
     "\u653b\u51fb\u901f\u5ea6 +100%\u3002"
 )
+JUDGMENT_NAME = "\u90aa\u5203\u88c1\u51b3"
+JUDGMENT_WAVE_NAME = "\u90aa\u7130\u88c2\u6ce2"
+JUDGMENT_DESCRIPTION = (
+    "\u666e\u901a\u653b\u51fb\u6709 "
+    + str(JUDGMENT_NORMAL_CHANCE)
+    + "% \u6982\u7387\u89e6\u53d1\uff1b\u653b\u51fb\u82f1\u96c4\u65f6 "
+    + str(JUDGMENT_HERO_CHANCE)
+    + "%\uff0c\u66b4\u51fb\u65f6 "
+    + str(JUDGMENT_CRITICAL_CHANCE)
+    + "%\u3002"
+    "\u91ca\u653e\u4e00\u9053"
+    "\u90aa\u7130\u88c2\u6ce2\uff0c\u5bf9\u8def\u5f84\u4e0a\u7684"
+    "\u6240\u6709\u654c\u4eba\u9020\u6210 100 \u70b9\u57fa\u7840\u4f24\u5bb3\uff0c"
+    "\u5e76\u989d\u5916\u9020\u6210\u7b49\u540c\u4e8e\u654f\u6377 100% "
+    "\u7684\u4f24\u5bb3\u3002"
+)
 ITEM_TOOLTIP = (
     "|cffff8c00\u795e\u5668|r|n|n"
     "+15 \u654f\u6377|n"
     "|cff5ddf26" + ATTACK_SPEED_DESCRIPTION + "|r|n"
-    "|cff5ddf26\u957f\u5203\u98ce\u66b4\uff1a\u8fd1\u6218\u57fa\u7840\u653b\u51fb\u9020\u6210 15% \u987a\u5288\u4f24\u5bb3\u3002|r|n"
+    "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
+    + "|r|n"
     "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709 2% \u51e0\u7387"
     "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
     "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r"
+)
+ITEM_DESCRIPTION = (
+    "\u654f\u6377 +15\u3002|n"
+    "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
+    "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
+    + "|r|n"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709"
+    " 2% \u6982\u7387\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
+    "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
+    "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r"
 )
 CHARGE_NAME = "雷霆冲锋"
 CHARGE_ICON_PATH = (
@@ -136,6 +176,35 @@ def warglaive_attack_speed_mods():
 
 
 def warglaive_ability_specs():
+    judgment_attack_mods = [
+        mod("anam", JUDGMENT_NAME),
+        mod("ansf", "(\u57c3\u8f9b\u8bfa\u65af)"),
+        mod("aart", ICON_PATH),
+        mod("arar", ICON_PATH),
+        mod("atp1", JUDGMENT_NAME, level=1),
+        mod("aub1", JUDGMENT_DESCRIPTION, level=1),
+        mod("alev", 1),
+        mod("aite", 1),
+        mod("aher", 0),
+        mod("ahky", ""),
+        mod("arhk", ""),
+        mod("opp1", JUDGMENT_WAVE_ID, level=1, column=1),
+        mod("opp2", 100, level=1, column=2),
+        mod("opp3", 1, level=1, column=3),
+        mod("oap1", JUDGMENT_NORMAL_CHANCE, level=1, column=4),
+        mod("oap2", JUDGMENT_HERO_CHANCE, level=1, column=5),
+        mod("oap3", JUDGMENT_BACKUP_CHANCE, level=1, column=6),
+        mod("oap4", JUDGMENT_CRITICAL_CHANCE, level=1, column=7),
+    ]
+    judgment_wave_mods = [
+        mod("anam", JUDGMENT_WAVE_NAME),
+        mod("ansf", "(\u57c3\u8f9b\u8bfa\u65af)"),
+        mod("aart", ICON_PATH),
+        mod("arar", ICON_PATH),
+        mod("atp1", JUDGMENT_WAVE_NAME, level=1),
+        mod("aub1", JUDGMENT_DESCRIPTION, level=1),
+        mod("Osh1", JUDGMENT_WAVE_DAMAGE, level=1, column=1),
+    ]
     charge_mods = [
         mod("anam", CHARGE_NAME),
         mod("ansf", "(埃辛诺斯)"),
@@ -201,6 +270,8 @@ def warglaive_ability_specs():
         mod("abuf", STACK_BUFF_ID, level=1),
     ]
     return (
+        ("AHTj", JUDGMENT_ATTACK_ID, judgment_attack_mods),
+        ("AHTs", JUDGMENT_WAVE_ID, judgment_wave_mods),
         ("ANcl", CHARGE_ABILITY_ID, charge_mods),
         ("AIat", STACK_ATTACK_ID, attack_mods),
         ("AOae", STACK_STATUS_ID, status_mods),
@@ -553,9 +624,12 @@ endfunction
 WGL_V3_GLOBALS = """
     boolean WGL_INITED = false
     boolean WGL_ITEM_ACTIVE = false
+    boolean WGL_APPLYING_JUDGMENT_DAMAGE = false
     trigger WGL_CAST_TRIGGER = null
     trigger WGL_ORDER_TRIGGER = null
     trigger WGL_GROWTH_TRIGGER = null
+    trigger WGL_LEVEL_TRIGGER = null
+    trigger WGL_JUDGMENT_TRIGGER = null
     hashtable WGL_FX_HT = null
     hashtable WGL_CHARGE_HT = null
     hashtable WGL_CASTER_HT = null
@@ -564,6 +638,9 @@ WGL_V3_GLOBALS = """
     hashtable WGL_COOLDOWN_HT = null
     hashtable WGL_GROWTH_HT = null
     hashtable WGL_DEFERRED_HT = null
+    hashtable WGL_JUDGMENT_HT = null
+    hashtable WGL_JUDGMENT_CAST_HT = null
+    hashtable WGL_CAST_REGISTER_HT = null
     timer WGL_COOLDOWN_CLOCK = null
     integer WGL_GROWTH_CHANCE_PERCENT = 2
     real WGL_GROWTH_ATTACK_GUARD = 0.12
@@ -576,6 +653,11 @@ WGL_V3_GLOBALS = """
     real WGL_CHARGE_COOLDOWN = 16.0
     real WGL_STACK_DURATION = 7.0
     integer WGL_STACK_MAX = 20
+    real WGL_JUDGMENT_BASE_DAMAGE = 100.0
+    real WGL_JUDGMENT_AGI_MULT = 1.0
+    real WGL_JUDGMENT_DAMAGE_WINDOW = 1.0
+    real WGL_JUDGMENT_PATH_LENGTH = 900.0
+    real WGL_JUDGMENT_PATH_RADIUS = 300.0
 """
 
 
@@ -607,6 +689,108 @@ endfunction
 function WGL_CooldownClockTick takes nothing returns nothing
 endfunction
 
+function WGL_JudgmentExpire takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer castId = GetHandleId(t)
+    local unit u = LoadUnitHandle(WGL_JUDGMENT_CAST_HT, castId, 0)
+    local group targets = LoadGroupHandle(WGL_JUDGMENT_CAST_HT, castId, 1)
+    local unit target
+    local integer casterId = LoadInteger(WGL_JUDGMENT_CAST_HT, castId, 2)
+    local integer hits
+    if casterId != 0 and targets != null then
+        loop
+            set target = FirstOfGroup(targets)
+            exitwhen target == null
+            call GroupRemoveUnit(targets, target)
+            set hits = LoadInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(target))
+            if hits <= 1 then
+                call RemoveSavedInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(target))
+            else
+                call SaveInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(target), hits - 1)
+            endif
+            set target = null
+        endloop
+    endif
+    if targets != null then
+        call DestroyGroup(targets)
+    endif
+    call FlushChildHashtable(WGL_JUDGMENT_CAST_HT, castId)
+    call DestroyTimer(t)
+    set targets = null
+    set u = null
+    set t = null
+endfunction
+
+function WGL_RegisterJudgmentTargets takes unit u, unit spellTarget, real targetX, real targetY returns integer
+    local timer t = CreateTimer()
+    local integer castId = GetHandleId(t)
+    local integer hits
+    local integer count = 0
+    local group scan = CreateGroup()
+    local group targets = CreateGroup()
+    local unit target
+    local player owner = GetOwningPlayer(u)
+    local real startX = GetUnitX(u)
+    local real startY = GetUnitY(u)
+    local real dx = targetX - startX
+    local real dy = targetY - startY
+    local real distance = SquareRoot(dx * dx + dy * dy)
+    local real dirX
+    local real dirY
+    local real relX
+    local real relY
+    local real forward
+    local real lateral
+    if distance < 1.0 then
+        set dirX = Cos(GetUnitFacing(u) * bj_DEGTORAD)
+        set dirY = Sin(GetUnitFacing(u) * bj_DEGTORAD)
+    else
+        set dirX = dx / distance
+        set dirY = dy / distance
+    endif
+    call GroupEnumUnitsInRange(scan, startX, startY, WGL_JUDGMENT_PATH_LENGTH + WGL_JUDGMENT_PATH_RADIUS, null)
+    loop
+        set target = FirstOfGroup(scan)
+        exitwhen target == null
+        call GroupRemoveUnit(scan, target)
+        if target != u and GetWidgetLife(target) > 0.405 and IsUnitEnemy(target, owner) and not IsUnitType(target, UNIT_TYPE_FLYING) then
+            set relX = GetUnitX(target) - startX
+            set relY = GetUnitY(target) - startY
+            set forward = relX * dirX + relY * dirY
+            set lateral = RAbsBJ(relX * dirY - relY * dirX)
+            if forward >= -64.0 and forward <= WGL_JUDGMENT_PATH_LENGTH and lateral <= WGL_JUDGMENT_PATH_RADIUS then
+                call GroupAddUnit(targets, target)
+                set hits = LoadInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(target))
+                call SaveInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(target), hits + 1)
+                set count = count + 1
+            endif
+        endif
+        set target = null
+    endloop
+    if spellTarget != null and GetWidgetLife(spellTarget) > 0.405 and IsUnitEnemy(spellTarget, owner) and not IsUnitInGroup(spellTarget, targets) then
+        call GroupAddUnit(targets, spellTarget)
+        set hits = LoadInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(spellTarget))
+        call SaveInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(spellTarget), hits + 1)
+        set count = count + 1
+    endif
+    if count > 0 then
+        call SaveUnitHandle(WGL_JUDGMENT_CAST_HT, castId, 0, u)
+        call SaveGroupHandle(WGL_JUDGMENT_CAST_HT, castId, 1, targets)
+        call SaveInteger(WGL_JUDGMENT_CAST_HT, castId, 2, GetHandleId(u))
+        call TimerStart(t, WGL_JUDGMENT_DAMAGE_WINDOW, false, function WGL_JudgmentExpire)
+        set targets = null
+    else
+        call DestroyGroup(targets)
+        call DestroyTimer(t)
+        set targets = null
+    endif
+    call DestroyGroup(scan)
+    set scan = null
+    set owner = null
+    set t = null
+    return count
+endfunction
+
 function WGL_SyncUnit takes unit u returns nothing
     local integer unitId
     local real cooldownRemaining
@@ -621,9 +805,16 @@ function WGL_SyncUnit takes unit u returns nothing
         if GetUnitAbilityLevel(u, 'A116') > 0 then
             call UnitRemoveAbility(u, 'A116')
         endif
-        return
     endif
     if WGL_HasWarglaive(u) then
+        if GetUnitAbilityLevel(u, 'A114') == 0 then
+            call UnitAddAbility(u, 'A114')
+            call UnitMakeAbilityPermanent(u, true, 'A114')
+        endif
+        call BlzUnitHideAbility(u, 'A114', true)
+        if GetUnitAbilityLevel(u, 'A114') != 1 then
+            call SetUnitAbilityLevel(u, 'A114', 1)
+        endif
         if GetUnitAbilityLevel(u, 'A113') == 0 then
             call UnitAddAbility(u, 'A113')
             call UnitMakeAbilityPermanent(u, true, 'A113')
@@ -635,15 +826,22 @@ function WGL_SyncUnit takes unit u returns nothing
             endif
             call FlushChildHashtable(WGL_COOLDOWN_HT, unitId)
         endif
-    elseif GetUnitAbilityLevel(u, 'A113') > 0 then
-        set unitId = GetHandleId(u)
-        set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, 'A113')
-        if cooldownRemaining > 0.0 then
-            call SaveReal(WGL_COOLDOWN_HT, unitId, 0, TimerGetElapsed(WGL_COOLDOWN_CLOCK) + cooldownRemaining)
-        else
-            call FlushChildHashtable(WGL_COOLDOWN_HT, unitId)
+    else
+        call FlushChildHashtable(WGL_JUDGMENT_HT, GetHandleId(u))
+        if GetUnitAbilityLevel(u, 'A114') > 0 then
+            call UnitMakeAbilityPermanent(u, false, 'A114')
+            call UnitRemoveAbility(u, 'A114')
         endif
-        call UnitRemoveAbility(u, 'A113')
+        if GetUnitAbilityLevel(u, 'A113') > 0 then
+            set unitId = GetHandleId(u)
+            set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, 'A113')
+            if cooldownRemaining > 0.0 then
+                call SaveReal(WGL_COOLDOWN_HT, unitId, 0, TimerGetElapsed(WGL_COOLDOWN_CLOCK) + cooldownRemaining)
+            else
+                call FlushChildHashtable(WGL_COOLDOWN_HT, unitId)
+            endif
+            call UnitRemoveAbility(u, 'A113')
+        endif
     endif
 endfunction
 
@@ -706,47 +904,86 @@ function WGL_OnGrowthAttack takes nothing returns nothing
     local unit attacker = GetEventDamageSource()
     local unit victim = GetTriggerUnit()
     local integer unitId
+    local integer agility
+    local integer judgmentHits
+    local boolean hasWarglaive
+    local boolean eventIsAttack
+    local boolean targetIsEnemy
+    local real eventDamage
+    local real judgmentDamage
+    local real targetLife
     local real now
+    if WGL_APPLYING_JUDGMENT_DAMAGE then
+        set attacker = null
+        set victim = null
+        return
+    endif
     if attacker == null or GetUnitTypeId(attacker) == 0 then
         set attacker = null
         set victim = null
         return
     endif
-    if not IsUnitType(attacker, UNIT_TYPE_HERO) or not WGL_HasWarglaive(attacker) then
+    set hasWarglaive = false
+    if IsUnitType(attacker, UNIT_TYPE_HERO) then
+        set hasWarglaive = WGL_HasWarglaive(attacker)
+    endif
+    if victim == null or GetUnitTypeId(victim) == 0 then
         set attacker = null
         set victim = null
         return
     endif
-    if victim == null or GetUnitTypeId(victim) == 0 or GetWidgetLife(victim) <= 0.405 then
-        set attacker = null
-        set victim = null
-        return
-    endif
-    if not IsUnitEnemy(victim, GetOwningPlayer(attacker)) or IsUnitType(victim, UNIT_TYPE_STRUCTURE) or IsUnitType(victim, UNIT_TYPE_MECHANICAL) then
-        set attacker = null
-        set victim = null
-        return
-    endif
-    if not BlzGetEventIsAttack() then
-        set attacker = null
-        set victim = null
-        return
-    endif
+    set agility = GetHeroAgi(attacker, true)
+    set eventIsAttack = BlzGetEventIsAttack()
+    set eventDamage = GetEventDamage()
+    set targetLife = GetWidgetLife(victim)
+    set targetIsEnemy = IsUnitEnemy(victim, GetOwningPlayer(attacker))
     set unitId = GetHandleId(attacker)
     set now = TimerGetElapsed(WGL_COOLDOWN_CLOCK)
+    set judgmentHits = LoadInteger(WGL_JUDGMENT_HT, unitId, GetHandleId(victim))
+    set judgmentDamage = 0.0
+    if hasWarglaive and targetIsEnemy and not eventIsAttack and eventDamage >= 0.0 and judgmentHits > 0 then
+        set judgmentDamage = WGL_JUDGMENT_BASE_DAMAGE + I2R(agility) * WGL_JUDGMENT_AGI_MULT
+        if judgmentHits == 1 then
+            call RemoveSavedInteger(WGL_JUDGMENT_HT, unitId, GetHandleId(victim))
+        else
+            call SaveInteger(WGL_JUDGMENT_HT, unitId, GetHandleId(victim), judgmentHits - 1)
+        endif
+        set WGL_APPLYING_JUDGMENT_DAMAGE = true
+        call UnitDamageTarget(attacker, victim, judgmentDamage, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
+        set WGL_APPLYING_JUDGMENT_DAMAGE = false
+    endif
+    if not IsUnitType(attacker, UNIT_TYPE_HERO) or not hasWarglaive then
+        set attacker = null
+        set victim = null
+        return
+    endif
+    if targetLife <= 0.405 then
+        set attacker = null
+        set victim = null
+        return
+    endif
+    if not targetIsEnemy then
+        set attacker = null
+        set victim = null
+        return
+    endif
+    if not eventIsAttack then
+        set attacker = null
+        set victim = null
+        return
+    endif
     if now < LoadReal(WGL_GROWTH_HT, unitId, 0) then
         set attacker = null
         set victim = null
         return
     endif
     call SaveReal(WGL_GROWTH_HT, unitId, 0, now + WGL_GROWTH_ATTACK_GUARD)
-    if GetRandomInt(1, 100) > WGL_GROWTH_CHANCE_PERCENT then
-        set attacker = null
-        set victim = null
-        return
+    if not IsUnitType(victim, UNIT_TYPE_STRUCTURE) and not IsUnitType(victim, UNIT_TYPE_MECHANICAL) then
+        if GetRandomInt(1, 100) <= WGL_GROWTH_CHANCE_PERCENT then
+            call SetHeroAgi(attacker, GetHeroAgi(attacker, false) + 1, true)
+            call WGL_ShowGrowthText(attacker)
+        endif
     endif
-    call SetHeroAgi(attacker, GetHeroAgi(attacker, false) + 1, true)
-    call WGL_ShowGrowthText(attacker)
     set attacker = null
     set victim = null
 endfunction
@@ -1052,7 +1289,7 @@ function WGL_OnItemEvent takes nothing returns nothing
         return
     endif
     if GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == 'I106' then
-        if not WGL_ITEM_ACTIVE and GetUnitAbilityLevel(u, 'A113') > 0 then
+        if GetUnitAbilityLevel(u, 'A113') > 0 then
             set unitId = GetHandleId(u)
             set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, 'A113')
             if cooldownRemaining > 0.0 then
@@ -1072,6 +1309,57 @@ function WGL_OnItemEvent takes nothing returns nothing
     set u = null
 endfunction
 
+function WGL_OnHeroLevel takes nothing returns nothing
+    local unit u = GetLevelingUnit()
+    if u != null and GetUnitTypeId(u) != 0 then
+        call WGL_SyncUnit(u)
+        call WGL_ScheduleSync(u)
+    endif
+    set u = null
+endfunction
+
+function WGL_OnJudgmentSpell takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local unit target = GetSpellTargetUnit()
+    local integer spellId = GetSpellAbilityId()
+    local integer targetCount = 0
+    local integer priorCount = 0
+    local boolean hasWarglaive = false
+    local real targetX = GetSpellTargetX()
+    local real targetY = GetSpellTargetY()
+    local real priorAt = 0.0
+    local real now = TimerGetElapsed(WGL_COOLDOWN_CLOCK)
+    if spellId != 'A114' and spellId != 'AHTs' then
+        set target = null
+        set u = null
+        return
+    endif
+    if u != null and WGL_HasWarglaive(u) then
+        set hasWarglaive = true
+    endif
+    if target != null and GetUnitTypeId(target) != 0 then
+        set targetX = GetUnitX(target)
+        set targetY = GetUnitY(target)
+    endif
+    if hasWarglaive and GetTriggerEventId() == EVENT_PLAYER_UNIT_SPELL_CAST then
+        set targetCount = WGL_RegisterJudgmentTargets(u, target, targetX, targetY)
+        call SaveInteger(WGL_CAST_REGISTER_HT, GetHandleId(u), 0, targetCount)
+        call SaveReal(WGL_CAST_REGISTER_HT, GetHandleId(u), 1, now)
+    endif
+    if hasWarglaive and GetTriggerEventId() == EVENT_PLAYER_UNIT_SPELL_EFFECT then
+        set priorCount = LoadInteger(WGL_CAST_REGISTER_HT, GetHandleId(u), 0)
+        set priorAt = LoadReal(WGL_CAST_REGISTER_HT, GetHandleId(u), 1)
+        if priorCount <= 0 or now - priorAt > 0.25 then
+            set targetCount = WGL_RegisterJudgmentTargets(u, target, targetX, targetY)
+        else
+            set targetCount = priorCount
+        endif
+        call FlushChildHashtable(WGL_CAST_REGISTER_HT, GetHandleId(u))
+    endif
+    set target = null
+    set u = null
+endfunction
+
 function WGL_Init takes nothing returns nothing
     local group initial
     local trigger itemTrigger
@@ -1087,6 +1375,9 @@ function WGL_Init takes nothing returns nothing
     set WGL_COOLDOWN_HT = InitHashtable()
     set WGL_GROWTH_HT = InitHashtable()
     set WGL_DEFERRED_HT = InitHashtable()
+    set WGL_JUDGMENT_HT = InitHashtable()
+    set WGL_JUDGMENT_CAST_HT = InitHashtable()
+    set WGL_CAST_REGISTER_HT = InitHashtable()
     set WGL_COOLDOWN_CLOCK = CreateTimer()
     call TimerStart(WGL_COOLDOWN_CLOCK, 8640000.0, false, function WGL_CooldownClockTick)
     set itemTrigger = CreateTrigger()
@@ -1105,6 +1396,13 @@ function WGL_Init takes nothing returns nothing
     set WGL_GROWTH_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(WGL_GROWTH_TRIGGER, EVENT_PLAYER_UNIT_DAMAGED)
     call TriggerAddAction(WGL_GROWTH_TRIGGER, function WGL_OnGrowthAttack)
+    set WGL_LEVEL_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(WGL_LEVEL_TRIGGER, EVENT_PLAYER_HERO_LEVEL)
+    call TriggerAddAction(WGL_LEVEL_TRIGGER, function WGL_OnHeroLevel)
+    set WGL_JUDGMENT_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(WGL_JUDGMENT_TRIGGER, EVENT_PLAYER_UNIT_SPELL_CAST)
+    call TriggerRegisterAnyUnitEventBJ(WGL_JUDGMENT_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)
+    call TriggerAddAction(WGL_JUDGMENT_TRIGGER, function WGL_OnJudgmentSpell)
     set initial = CreateGroup()
     call GroupEnumUnitsInRect(initial, bj_mapInitialPlayableArea, null)
     call ForGroup(initial, function WGL_SyncInitialUnit)
@@ -1146,6 +1444,8 @@ def patch_objects(map_path):
         AGILITY_ID,
         SPEED_ID,
         SPELLBOOK_ID,
+        JUDGMENT_ATTACK_ID,
+        JUDGMENT_WAVE_ID,
         CHARGE_ABILITY_ID,
         STACK_ATTACK_ID,
         STACK_STATUS_ID,
@@ -1190,9 +1490,12 @@ def patch_objects(map_path):
     ]
 
     for base_id, ident, ability_mods in warglaive_ability_specs():
-        customs["w3a"] = upsert(
-            customs["w3a"], base_id, ident, ability_mods
-        )
+        if base_id == ident:
+            continue
+        else:
+            customs["w3a"] = upsert(
+                customs["w3a"], base_id, ident, ability_mods
+            )
 
     customs["w3h"] = [
         entry for entry in customs["w3h"]
@@ -1212,7 +1515,8 @@ def patch_objects(map_path):
         mod("unam", "|cffff8c00" + ITEM_NAME + "|r"),
         mod("utip", ITEM_NAME),
         mod("utub", ITEM_TOOLTIP),
-        mod("iabi", ",".join((AGILITY_ID, SPEED_ID, "Aclq"))),
+        mod("ides", ITEM_DESCRIPTION),
+        mod("iabi", ITEM_ABILITY_LIST),
         mod("icid", ""),
         mod("iico", ICON_PATH),
         mod("icla", "Artifact"),
@@ -1318,12 +1622,15 @@ def patch_script(data):
         + newline
     )
     protect_line = (
-        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then"
+        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then"
     )
     old_protect_lines = (
         b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A116' then",
         b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then",
         b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A115' then",
+        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then",
+        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then",
+        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then",
     )
     if data.count(protect_line) == 1:
         pass
@@ -1414,11 +1721,12 @@ def assert_patched(archive):
     item = next(entry for entry in checks["w3t"] if entry["new"] == ITEM_ID)
     item_fields = {entry[0]: entry[4] for entry in item["mods"]}
     expected_item = {
-        "iabi": "A110,A111,Aclq",
+        "iabi": ITEM_ABILITY_LIST,
         "iico": ICON_PATH,
         "icid": "",
         "icla": "Artifact",
         "ilev": 8,
+        "ides": ITEM_DESCRIPTION,
         "idro": 1,
         "ipaw": 0,
     }
@@ -1426,8 +1734,10 @@ def assert_patched(archive):
         if item_fields.get(field) != expected:
             raise RuntimeError("%s.%s is %r, expected %r" %
                                (ITEM_ID, field, item_fields.get(field), expected))
-    if item_fields["iabi"].split(",") != ["A110", "A111", "Aclq"]:
-        raise RuntimeError("item must expose agility, fixed speed, and cleave")
+    if item_fields["iabi"] != ITEM_ABILITY_LIST:
+        raise RuntimeError(
+            "item must expose agility, fixed speed, and judgment"
+        )
     item_tooltip = item_fields["utub"]
     for required in ("2%", "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377"):
         if required not in item_tooltip:
@@ -1487,8 +1797,60 @@ def assert_patched(archive):
     if ATTACK_SPEED_DESCRIPTION not in speed_fields.get("aub1", ""):
         raise RuntimeError("%s tooltip lacks dynamic attack speed" % SPEED_ID)
 
-    if "A112" in by_id:
-        raise RuntimeError("obsolete corruption orb A112 remains")
+    judgment = by_id.get(JUDGMENT_ATTACK_ID)
+    if judgment is None or judgment["old"] != "AHTj":
+        raise RuntimeError("A112 must use the native Aoas trigger as its base")
+    judgment_fields = {item[0]: item[4] for item in judgment["mods"]}
+    expected_judgment = {
+        "opp1": JUDGMENT_WAVE_ID,
+        "opp2": 100,
+        "opp3": 1,
+        "oap1": JUDGMENT_NORMAL_CHANCE,
+        "oap2": JUDGMENT_HERO_CHANCE,
+        "oap3": JUDGMENT_BACKUP_CHANCE,
+        "oap4": JUDGMENT_CRITICAL_CHANCE,
+        "aite": 1,
+        "alev": 1,
+    }
+    for field, expected in expected_judgment.items():
+        if judgment_fields.get(field) != expected:
+            raise RuntimeError(
+                "A112.%s is %r, expected %r"
+                % (field, judgment_fields.get(field), expected)
+            )
+
+    judgment_wave = by_id.get(JUDGMENT_WAVE_ID)
+    if judgment_wave is None or judgment_wave["old"] != "AHTs":
+        raise RuntimeError("A114 must be an exact AHTs clone")
+    judgment_wave_fields = {
+        item[0]: item[4] for item in judgment_wave["mods"]
+    }
+    if (
+        abs(
+            float(judgment_wave_fields.get("Osh1", -1.0))
+            - JUDGMENT_WAVE_DAMAGE
+        )
+        > 0.0001
+    ):
+        raise RuntimeError(
+            "A114 base damage is %r, expected %r"
+            % (judgment_wave_fields.get("Osh1"), JUDGMENT_WAVE_DAMAGE)
+        )
+    forbidden_wave_fields = set(judgment_wave_fields) & {
+        "Osh2", "Osh3", "Osh4", "aare", "aran",
+        "acdn", "amcs", "aani", "atar", "aite", "aher",
+    }
+    if forbidden_wave_fields:
+        raise RuntimeError(
+            "A114 must not override gameplay fields: %s"
+            % ", ".join(sorted(forbidden_wave_fields))
+        )
+
+    for native_id in ("AHTj", "AHTs"):
+        if native_id in by_id:
+            raise RuntimeError(
+                "native %s must remain inherited from game data" % native_id
+            )
     if "A119" in by_id:
         raise RuntimeError("obsolete native growth ability A119 remains")
 
@@ -1566,7 +1928,7 @@ def assert_patched(archive):
             raise RuntimeError("A118.%s is %r, expected %r" %
                                (field, actual, expected))
 
-    for removed in ("A114", "A115"):
+    for removed in ("A115",):
         if removed in by_id:
             raise RuntimeError("obsolete armour object remains: %s" % removed)
     buffs = {entry["new"]: entry for entry in checks["w3h"]}
@@ -1591,11 +1953,12 @@ def assert_patched(archive):
         b"set ib_itemList[276] = 'I106'",
         b"set ib_itemCount = 277",
         b'IB_StrEqCI(ib_addName, "warglaive")',
-        b"abilId == 'A110' or abilId == 'A111' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118'",
+        b"abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118'",
         b"function WGL_Init takes nothing returns nothing",
         b"function WGL_OnGrowthAttack takes nothing returns nothing",
         b"BlzGetEventIsAttack()",
         b"EVENT_PLAYER_UNIT_DAMAGED",
+        b"EVENT_PLAYER_HERO_LEVEL",
         b"SetHeroAgi(attacker, GetHeroAgi(attacker, false) + 1, true)",
         b"call WGL_Init(  )",
         b"function WGL_SyncUnit takes unit u returns nothing",
@@ -1694,7 +2057,6 @@ def assert_patched(archive):
         b"WGL_SYNC_TIMER",
         b"BlzSetUnitArmor",
         b"BlzGetUnitArmor",
-        b"A114",
         b"A115",
         b"B647",
         b"AUbr",

@@ -11,6 +11,7 @@ string array ib_itemNameGbk
 // 是否自定义物品（1=自定义, 0=原版）
 integer array ib_itemCustom
 integer ib_itemCount = 0
+boolean ALAS_SHOW_STATIC_MESSAGES = false
 
 // 初始化填充状态（分帧调用 IB_FillN，避免 main 阶段单次执行超操作数上限）
 integer ib_fillIdx = 0

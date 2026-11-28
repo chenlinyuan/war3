@@ -2168,5 +2168,5 @@ function HB_Init takes nothing returns nothing
     endloop
     call TriggerAddAction(t, function HB_OnChat)
     set t = null
-    call HB_Msg(Player(0), "|cff00ff00[英雄系统]|r 已加载：addhero / listhero / heroskills")
+    call Preload("[ALAS-STATIC] |cff00ff00[英雄系统]|r 已加载：addhero / listhero / heroskills")
 endfunction

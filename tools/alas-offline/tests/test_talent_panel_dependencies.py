@@ -169,6 +169,42 @@ class TalentPanelDependencyTests(unittest.TestCase):
 
         self.assertTrue(builder._requires_generic_backpack())
 
+    def test_talent_build_disables_generic_backpack_grants(self) -> None:
+        builder = offline_core.OfflineBuilder(
+            new_backpack=True,
+            new_backpack_panels=(
+                "inventory",
+                "equipment",
+                "stats",
+                "talents",
+            ),
+            universal_talents=True,
+        )
+
+        command = builder._new_backpack_command(
+            Path("source.w3n"),
+            Path("output.w3n"),
+            Path("work"),
+        )
+
+        self.assertIn("--universal-talents", command)
+
+    def test_generic_backpack_keeps_automatic_grants(
+        self,
+    ) -> None:
+        builder = offline_core.OfflineBuilder(
+            new_backpack=True,
+            new_backpack_panels=("inventory", "stats"),
+        )
+
+        command = builder._new_backpack_command(
+            Path("source.w3x"),
+            Path("output.w3x"),
+            Path("work"),
+        )
+
+        self.assertNotIn("--universal-talents", command)
+
     def test_core_always_enables_backpack_base_panels(self) -> None:
         builder = offline_core.OfflineBuilder(
             new_backpack=True,

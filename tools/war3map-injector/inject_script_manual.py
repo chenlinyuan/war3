@@ -81,6 +81,41 @@ def replace_file(main, script_path):
     im.click_real(ob[0]); time.sleep(2); im.handle_popups(); time.sleep(1)
 
 
+def normalize_timer_callbacks(text):
+    return text.replace(
+        "call TimerStart(t, duration, false, null)",
+        "call TimerStart(t, duration, false, function DoNothing)",
+    )
+
+
+def normalize_inventory_limits(text):
+    text = text.replace(
+        "exitwhen index >= bj_MAX_INVENTORY",
+        "exitwhen index >= 6",
+    )
+    lines = text.splitlines(keepends=True)
+    block_start = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("function "):
+            block_start = index
+        elif stripped == "endfunction" and block_start is not None:
+            block = lines[block_start : index + 1]
+            uses_standard_slots = any(
+                "UnitItemInSlot" in item
+                for item in block
+            )
+            if uses_standard_slots:
+                for item_index in range(block_start, index + 1):
+                    lines[item_index] = re.sub(
+                        r"(\bbj_forLoop[AB]IndexEnd\s*=\s*)10\b",
+                        r"\g<1>6",
+                        lines[item_index],
+                    )
+            block_start = None
+    return "".join(lines)
+
+
 def build_script(orig_bytes, gj_bytes, fj_bytes, mj_bytes, defer_init=True):
     """把 g.j/f.j/m.j 各插一次到 orig 里，返回新脚本。
 
@@ -164,6 +199,8 @@ def build_script(orig_bytes, gj_bytes, fj_bytes, mj_bytes, defer_init=True):
     ins = last_local + 1 if last_local >= 0 else 0
     block = ["    " + l.strip() for l in m_block if l.strip()]
     out = head + "\n".join(segs[:ins] + block + segs[ins:])
+    out = normalize_timer_callbacks(out)
+    out = normalize_inventory_limits(out)
     new_bytes = out.encode("latin-1")
     # 构建期门禁：注入后的脚本不能出现新的编译错误（否则游戏直接载入失败）
     if os.environ.get("SKIP_PJASS_GATE") != "1":

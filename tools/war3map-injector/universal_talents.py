@@ -32,6 +32,12 @@ HERO_REPLACEMENT_END_MARKER = (
 HERO_YDWE_REPLACEMENT_MARKER = (
     b"ALAS_TALENT_YDWE_HERO_REPLACEMENT"
 )
+TALENT_TREE_CLASSIC = "classic"
+TALENT_TREE_SEALED_ARTIFACT_CONTRACT = "sealed-artifact-contract"
+TALENT_TREE_CHOICES = (
+    TALENT_TREE_CLASSIC,
+    TALENT_TREE_SEALED_ARTIFACT_CONTRACT,
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,7 @@ class TalentBundle:
     buff_object: Path
     breakthrough_buff_id: str
     melee_hero_talents: bool
+    talent_tree: str
     source_script_dir: Path
     chapter_levels: dict[str, int]
     scripts: dict[int, Path]
@@ -215,17 +222,19 @@ def _choose_breakthrough_buff_id(existing: set[str]) -> str:
 def _generated_ids(
     breakthrough_buff_id: str = TALENT.BREAKTHROUGH_BUFF_ID_BASE,
     melee_hero_talents: bool = False,
+    artifact_contract: bool = False,
 ) -> tuple[set[str], set[str], set[str]]:
     abilities = {
         str(entry["new"])
         for entry in TALENT.build_entries(
             breakthrough_buff_id,
             melee_hero_talents,
+            artifact_contract,
         )
     }
     items = {
         str(entry["new"])
-        for entry in TALENT.build_item_entries()
+        for entry in TALENT.build_item_entries(artifact_contract)
     }
     buffs = {
         str(entry["new"])
@@ -303,6 +312,10 @@ def patch_hero_replacements(
     created_assign_pattern = re.compile(
         rb"^\s*set\s+(udg_[A-Za-z0-9_]+)\s*="
         rb"\s*bj_lastCreatedUnit\s*$"
+    )
+    created_skin_assign_pattern = re.compile(
+        rb"^\s*set\s+(udg_[A-Za-z0-9_]+)\s*=\s*"
+        rb"GetLastCreatedUnit\(\)\s*$"
     )
     owner_pattern = re.compile(
         rb"call\s+SetUnitOwner\("
@@ -388,10 +401,98 @@ def patch_hero_replacements(
             and b"ModifyHeroStat(bj_HEROSTAT_STR" in joined
             and b"UnitAddItemSwapped(" in joined
         )
-        if not replacement_shape and not manual_copy_shape and not mall_skin_shape:
+        hidden_created_skin_shape = (
+            b"CreateNUnitsAtLoc(" in joined
+            and any(
+                show_hidden_pattern.search(line) is not None
+                for line in chunk
+            )
+            and any(
+                created_skin_assign_pattern.search(
+                    line.rstrip(b"\r\n")
+                ) is not None
+                for line in chunk
+            )
+        )
+        if (
+            not replacement_shape
+            and not manual_copy_shape
+            and not mall_skin_shape
+            and not hidden_created_skin_shape
+        ):
             output.extend(chunk)
             index = end + 1
             continue
+
+        if hidden_created_skin_shape and not mall_skin_shape:
+            show_positions = [
+                position
+                for position, line in enumerate(chunk)
+                if show_hidden_pattern.search(line) is not None
+            ]
+            assignment_positions = [
+                position
+                for position, line in enumerate(chunk)
+                if created_skin_assign_pattern.search(
+                    line.rstrip(b"\r\n")
+                ) is not None
+            ]
+            matched = None
+            for show_position in show_positions:
+                source = show_hidden_pattern.search(
+                    chunk[show_position]
+                ).group(1)
+                assignment_position = next(
+                    (
+                        position
+                        for position in assignment_positions
+                        if position > show_position
+                    ),
+                    -1,
+                )
+                if assignment_position < 0:
+                    continue
+                target = created_skin_assign_pattern.search(
+                    chunk[assignment_position].rstrip(b"\r\n")
+                ).group(1)
+                if any(
+                    b"CreateNUnitsAtLoc(" in chunk[position]
+                    for position in range(
+                        show_position + 1,
+                        assignment_position,
+                    )
+                ):
+                    matched = (
+                        show_position,
+                        assignment_position,
+                        source,
+                        target,
+                    )
+                    break
+            if matched is not None:
+                show_position, assignment_position, source, target = matched
+                for position, line in enumerate(chunk):
+                    if position == show_position:
+                        output.append(
+                            b"    call TT_BeginHeroReplacement("
+                            + source
+                            + b") // "
+                            + HERO_REPLACEMENT_BEGIN_MARKER
+                            + b"\n"
+                        )
+                        begin_count += 1
+                    output.append(line)
+                    if position == assignment_position:
+                        output.append(
+                            b"    call TT_EndHeroReplacement("
+                            + target
+                            + b") // "
+                            + HERO_REPLACEMENT_END_MARKER
+                            + b"\n"
+                        )
+                        end_count += 1
+                index = end + 1
+                continue
 
         if mall_skin_shape:
             show_positions = [
@@ -589,8 +690,11 @@ def _render_script(
     level_cap: int,
     breakthrough_buff_id: str,
     melee_hero_talents: bool,
+    talent_tree: str,
 ) -> Path:
-    target = work / "scripts" / ("level-%d" % level_cap)
+    target = work / "scripts" / (
+        "level-%d-%s" % (level_cap, talent_tree)
+    )
     if target.is_dir():
         return target
     shutil.copytree(TALENT.TALENT_SCRIPT, target)
@@ -614,6 +718,19 @@ def _render_script(
         raise ValueError(
             "talent global TT_MELEE_HERO_TALENTS anchor is not unique"
         )
+    artifact_contract = (
+        talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
+    )
+    updated, count = re.subn(
+        r"(?m)^boolean TT_ARTIFACT_CONTRACT = (?:true|false)$",
+        "boolean TT_ARTIFACT_CONTRACT = "
+        + ("true" if artifact_contract else "false"),
+        updated,
+    )
+    if count != 1:
+        raise ValueError(
+            "talent global TT_ARTIFACT_CONTRACT anchor is not unique"
+        )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
     return target
 
@@ -624,8 +741,11 @@ def _render_chapter_script(
     chapter_index: int,
     breakthrough_buff_id: str,
     melee_hero_talents: bool,
+    talent_tree: str,
 ) -> Path:
-    target = work / "scripts" / ("chapter-%02d" % chapter_index)
+    target = work / "scripts" / (
+        "chapter-%02d-%s" % (chapter_index, talent_tree)
+    )
     if target.is_dir():
         return target
     shutil.copytree(
@@ -634,6 +754,7 @@ def _render_chapter_script(
             level_cap,
             breakthrough_buff_id,
             melee_hero_talents,
+            talent_tree,
         ),
         target,
     )
@@ -657,7 +778,15 @@ def prepare_bundle(
     work: Path,
     chapters: list[str] | None = None,
     melee_hero_talents: bool = False,
+    talent_tree: str = TALENT_TREE_CLASSIC,
 ) -> TalentBundle:
+    if talent_tree not in TALENT_TREE_CHOICES:
+        raise ValueError(
+            "unknown talent tree: " + str(talent_tree)
+        )
+    artifact_contract = (
+        talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
+    )
     work.mkdir(parents=True, exist_ok=True)
     if source.suffix.lower() == ".w3n":
         expected_chapters = (
@@ -691,6 +820,7 @@ def prepare_bundle(
         _generated_ids(
             breakthrough_buff_id,
             melee_hero_talents,
+            artifact_contract,
         )
     )
     collisions = sorted(
@@ -714,6 +844,7 @@ def prepare_bundle(
         buff_object,
         breakthrough_buff_id,
         melee_hero_talents,
+        artifact_contract,
     )
     unique_levels = sorted(set(levels.values()))
     scripts = {
@@ -722,6 +853,7 @@ def prepare_bundle(
             level_cap,
             breakthrough_buff_id,
             melee_hero_talents,
+            talent_tree,
         )
         for level_cap in unique_levels
     }
@@ -734,6 +866,7 @@ def prepare_bundle(
                 index,
                 breakthrough_buff_id,
                 melee_hero_talents,
+                talent_tree,
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
@@ -743,6 +876,7 @@ def prepare_bundle(
         buff_object=buff_object,
         breakthrough_buff_id=breakthrough_buff_id,
         melee_hero_talents=melee_hero_talents,
+        talent_tree=talent_tree,
         source_script_dir=TALENT.TALENT_SCRIPT,
         chapter_levels=levels,
         scripts=scripts,
@@ -806,6 +940,7 @@ def _verify_script(
     label: str,
     script_type: str,
     melee_hero_talents: bool,
+    talent_tree: str = TALENT_TREE_CLASSIC,
 ) -> None:
     text = script.decode("utf-8", "replace")
     if not re.search(
@@ -826,6 +961,9 @@ def _verify_script(
         "TT_ResetTalents",
         "TT_RegisterHeroCore",
         "TT_EnsureHeroNow",
+        "TT_ScanSelectedHeroes",
+        "TT_OnSelected",
+        "EVENT_PLAYER_UNIT_SELECTED",
         "TT_EligiblePointCount",
         "TT_TrimMilestonesToCount",
         "TT_ValidateTalentPoints",
@@ -840,11 +978,30 @@ def _verify_script(
         "TT_TierSlot",
         "TT_TierNodeCode",
         "TT_AttributeTalentLevel",
+        "TT_ApplyTalentSelectionImmediate",
+        "TT_IsTalentNodeAbilityId",
+        "TT_SyncArtifactForUnit",
         "TT_SyncAttributeTalents",
-        "TT_SyncAttributeTalent",
-        "GetHeroStr(u, true)",
-        "GetHeroAgi(u, true)",
-        "GetHeroInt(u, true)",
+        "TT_SyncTalentChildren",
+        "TT_SyncTalentPassive",
+        "TT_PrimaryAttributeCode",
+        "TT_SyncContractAttributeTalents",
+        "TT_SealedArtifactForPrimary",
+        "T210",
+        "T211",
+        "T212",
+        "T213",
+        "T214",
+        "T215",
+        "T250",
+        "T253",
+        "T254",
+        "T259",
+        "TT_SyncTalentPassive(u, 'T213', immortal)",
+        "TT_SyncTalentPassive(u, 'T214', immortal)",
+        "TT_SyncTalentPassive(u, 'T215', spellCritical)",
+        "TT_ApplyActiveCooldownTalent",
+        "TALENT_COOLDOWN_ECHO",
         "TT_ApplyCleaveTalent",
         "TT_ApplyBreakthroughTalent",
         "TT_ApplyIncinerateTalent",
@@ -864,7 +1021,8 @@ def _verify_script(
         "TT_AWARDED_MASK",
         "TT_UNSPENT_POINTS",
         "TT_SELECTED_TIER_COUNT",
-        "TT_RevealSelectedTalentAbilities",
+        "TT_HideFifthTierAbilities",
+        "TT_HideSelectedTalentAbilities",
         "TT_IsAwarded",
         "TT_CampaignNormalizeUnitForStore",
         "TT_CampaignStoreTalentSnapshot",
@@ -916,7 +1074,7 @@ def _verify_script(
         "POINT_GRANT_COMMITTED",
         "POINT_LEVEL_WAIT",
         "TALENT_POINTS_BALANCE",
-        "TALENT_SELECTED_ABILITY_VISIBLE",
+        "TALENT_SELECTED_ABILITY_HIDDEN",
         "POINT_GRANT_BLOCKED",
         "UnitUseItem(u, it)",
         "HERO_WAIT_BACKPACK",
@@ -941,6 +1099,20 @@ def _verify_script(
                 "%s is missing universal talent marker %s"
                 % (label, marker)
             )
+    if "TT_ARTIFACT_CONTRACT" in text:
+        for marker in (
+            "TT_OnArtifactUnsealUse",
+            "TT_SealedArtifactFor",
+            "TT_FullArtifactFor",
+            "TT_IsArtifactItem",
+            "TT_IsUnsealItem",
+            "TT_FindSingleSealedArtifact",
+        ):
+            if marker not in text:
+                raise ValueError(
+                    "%s is missing universal talent marker %s"
+                    % (label, marker)
+                )
     for forbidden in (
         "set highest = master",
         "set target = master",
@@ -954,6 +1126,8 @@ def _verify_script(
         "TT_RESTORE_TABLE",
         '"ALAS_TALENT",',
         "CAMPAIGN_FALLBACK_RESTORE",
+        "TT_RevealSelectedTalentAbilities",
+        "TALENT_SELECTED_ABILITY_VISIBLE",
     ):
         if forbidden in text:
             raise ValueError(
@@ -997,15 +1171,55 @@ def _verify_script(
         raise ValueError(
             "%s did not disable melee hero talents" % label
         )
-    if "damage * 0.85" not in text:
+    artifact_flag_true = (
+        "TT_ARTIFACT_CONTRACT = true"
+        if script_type == "lua"
+        else "boolean TT_ARTIFACT_CONTRACT = true"
+    )
+    artifact_flag_false = (
+        "TT_ARTIFACT_CONTRACT = false"
+        if script_type == "lua"
+        else "boolean TT_ARTIFACT_CONTRACT = false"
+    )
+    artifact_contract = (
+        talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
+    )
+    if artifact_contract and artifact_flag_true not in text:
         raise ValueError(
-            "%s is missing the exact 15%% talent damage reduction" % label
+            "%s did not enable the sealed artifact contract" % label
         )
-    if "damage * 0.60" in text:
+    if (
+        not artifact_contract
+        and "TT_ARTIFACT_CONTRACT" in text
+        and artifact_flag_false not in text
+    ):
         raise ValueError(
-            "%s still contains the obsolete 40%% talent damage reduction"
-            % label
+            "%s did not keep the classic talent tree" % label
         )
+    for forbidden in (
+        "damage * 0.85",
+        "damage * 0.60",
+        "TALENT_SPELL_CRIT",
+        "GetEventDamage() * 1.50",
+    ):
+        if forbidden in text:
+            raise ValueError(
+                "%s still contains obsolete scripted talent effect %s"
+                % (label, forbidden)
+            )
+    if script_type == "jass":
+        for marker in (
+            "attackDamage * 0.20",
+            "return 350.0",
+            "return 90",
+            "I2R(stacks * 6)",
+            "set damage = 120.0",
+        ):
+            if marker not in text:
+                raise ValueError(
+                    "%s is missing fixed talent marker %s"
+                    % (label, marker)
+                )
     if script_type == "lua":
         markers = (
             "TT_RegisterHeroCore(u, false)",
@@ -1042,7 +1256,11 @@ def _verify_archive(
     display_name: str,
     breakthrough_buff_id: str,
     melee_hero_talents: bool,
+    talent_tree: str,
 ) -> None:
+    artifact_contract = (
+        talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
+    )
     archive = W.MPQArchive(str(path))
     try:
         ability_data = archive.read_file("war3map.w3a") or b""
@@ -1110,7 +1328,11 @@ def _verify_archive(
                     )
                 else:
                     expected = ",".join(
-                        TALENT.tier_node_id(tier, choice)
+                        TALENT.tier_node_id(
+                            tier,
+                            choice,
+                            artifact_contract,
+                        )
                         for choice in range(
                             TALENT.CHOICES_PER_TIER
                         )
@@ -1161,7 +1383,7 @@ def _verify_archive(
     )
     for level in range(1, 7):
         actual = speed_fields.get(("Isx1", level))
-        expected = (level - 1) * 0.10
+        expected = (level - 1) * 0.07
         if actual is None or abs(float(actual) - expected) > 0.000001:
             raise ValueError(
                 display_name + ": breakthrough speed level "
@@ -1173,8 +1395,8 @@ def _verify_archive(
     for field, expected in (
         ("aare", 250.0),
         ("Wrs1", 0.0),
-        ("adur", 1.5),
-        ("ahdu", 1.5),
+        ("adur", 1.0),
+        ("ahdu", 1.0),
     ):
         actual = stun_fields.get((field, 1))
         if actual is None or abs(float(actual) - expected) > 0.000001:
@@ -1204,24 +1426,24 @@ def _verify_archive(
         )
     tier5_contracts = {
         "T112": (
-            "AHss",
-            {"Ssk1": 0.0, "Ssk2": 0.0, "Ssk3": 0.0},
+            "AIst",
+            {},
             "\u91d1\u521a\u4e0d\u574f",
-            "\u53d7\u5230\u7684\u6240\u6709\u4f24\u5bb3 -15%\u3002",
+            "\u6597\u5fd7 +15%\uff0c\u9b54\u6cd5\u6297\u6027 +15%\u3002",
         ),
         "T113": (
-            "AOcr",
-            {"Ocr1": 25.0, "Ocr2": 2.0},
+            "AIst",
+            {},
             "\u81f4\u547d\u950b\u8292",
             "\u666e\u901a\u653b\u51fb\u6709 25% \u6982\u7387"
             "\u9020\u6210 2 \u500d\u4f24\u5bb3\u3002",
         ),
         "T114": (
-            "AEev",
-            {"Eev1": 0.25},
-            "\u9b3c\u5f71\u8ff7\u8e2a",
-            "\u666e\u901a\u653b\u51fb\u6709 25% \u6982\u7387"
-            "\u88ab\u95ea\u907f\u3002",
+            "AIst",
+            {},
+            "\u53cc\u5438\u8840",
+            "\u653b\u51fb\u5438\u8840 +20%\uff0c"
+            "\u6cd5\u672f\u5438\u8840 +15%\u3002",
         ),
     }
     for ident, (base, numbers, name, description) in (
@@ -1253,11 +1475,99 @@ def _verify_archive(
                 display_name + ": " + ident
                 + " has a mismatched description"
             )
-    for ident in ("I103", "I105", "I106"):
+    for ident, base, field, expected in (
+        ("T212", "AOcr", "Ocr1", 25.0),
+        ("T212", "AOcr", "Ocr2", 2.0),
+        ("T213", "AIsr", "isr2", 0.15),
+        ("T214", "AIlv", "Ilv1", 0.15),
+        ("T215", "AIsc", "Ocr1", 20.0),
+        ("T215", "AIsc", "Ixr2", 50.0),
+        ("T210", "AIvx", "Ivam", 0.20),
+        ("T211", "AIsv", "Isv1", 0.15),
+    ):
+        if ident not in abilities or abilities[ident][0] != base:
+            raise ValueError(
+                display_name + ": " + ident
+                + " is missing or is not based on " + base
+            )
+        fields = _field_map(abilities[ident][1])
+        actual = fields.get((field, 1))
+        if actual is None or abs(float(actual) - expected) > 0.000001:
+            raise ValueError(
+                display_name + ": " + ident + "." + field
+                + " is not " + str(expected)
+            )
+    required_artifacts = ("I103", "I105", "I106")
+    if artifact_contract:
+        required_artifacts = TALENT.ARTIFACT_IDS
+    for ident in required_artifacts:
         if ident not in items:
             raise ValueError(
                 display_name + " is missing artifact " + ident
             )
+    if artifact_contract:
+        if TALENT.ARTIFACT_UNSEAL_ITEM_ID not in items:
+            raise ValueError(
+                display_name + " is missing the artifact unseal item"
+            )
+        for ident, base in (
+            (TALENT.SEALED_HAND_BASH_ID, "AHbh"),
+            (TALENT.SEALED_HAND_INT_ID, "AIi1"),
+            (TALENT.SEALED_FINGER_ABILITY_ID, "ANfd"),
+            (TALENT.SEALED_GLAIVE_AGILITY_ID, "AIa1"),
+            (TALENT.SEALED_GLAIVE_SPEED_ID, "AIsx"),
+            (TALENT.SEALED_GLAIVE_JUDGMENT_ID, "AHTj"),
+            (TALENT.SEALED_GLAIVE_WAVE_ID, "AHTs"),
+            (TALENT.SEALED_FROST_ATTACK_ID, "AIat"),
+            (TALENT.SEALED_FROST_SPEED_ID, "AIsx"),
+            (TALENT.SEALED_FROST_REGEN_ID, "AIrm"),
+            (TALENT.SEALED_FROST_NOVA_ID, "AUfn"),
+            (TALENT.ARTIFACT_UNSEAL_ABILITY_ID, "ANcl"),
+        ):
+            if ident not in abilities or abilities[ident][0] != base:
+                raise ValueError(
+                    display_name + ": " + ident
+                    + " is missing or is not based on " + base
+                )
+        unseal_fields = _field_map(
+            items[TALENT.ARTIFACT_UNSEAL_ITEM_ID][1]
+        )
+        if (
+            unseal_fields.get("iabi")
+            != TALENT.ARTIFACT_UNSEAL_ABILITY_ID
+            or unseal_fields.get("icid")
+            != TALENT.ARTIFACT_UNSEAL_ABILITY_ID
+            or unseal_fields.get("iusa") != 1
+        ):
+            raise ValueError(
+                display_name + " has an invalid artifact unseal item"
+            )
+        for ident, base, field, expected in (
+            (TALENT.CONTRACT_PRIMARY_STR_ID, "AIst", "Istr", 15),
+            (TALENT.CONTRACT_PRIMARY_AGI_ID, "AIst", "Iagi", 15),
+            (TALENT.CONTRACT_PRIMARY_INT_ID, "AIst", "Iint", 15),
+            (TALENT.CONTRACT_BALANCE_ID, "AIst", "Istr", 8),
+            (TALENT.CONTRACT_DOUBLE_STR_ID, "AIst", "Istr", 15),
+            (TALENT.CONTRACT_DOUBLE_AGI_ID, "AIst", "Iagi", 15),
+            (TALENT.CONTRACT_DOUBLE_INT_ID, "AIst", "Iint", 15),
+            (TALENT.CONTRACT_BALANCE_DOUBLE_ID, "AIst", "Istr", 8),
+            (TALENT.CONTRACT_SEALED_LIFE_ID, "AIl3", "Ilif", -400),
+            (TALENT.CONTRACT_SEALED_MANA_ID, "AMMq", "Iman", -200),
+            (TALENT.CONTRACT_SEALED_ALL_STATS_ID, "AIst", "Istr", -5),
+        ):
+            if ident not in abilities or abilities[ident][0] != base:
+                raise ValueError(
+                    display_name + ": " + ident
+                    + " is missing or is not based on " + base
+                )
+            fields = _field_map(abilities[ident][1])
+            level = 1
+            actual = fields.get((field, level))
+            if actual is None or float(actual) != float(expected):
+                raise ValueError(
+                    display_name + ": " + ident + "." + field
+                    + " is not " + str(expected)
+                )
     for index in range(TALENT.HERO_POOL_SIZE):
         for _mode in (False,):
             talent = TALENT.talent_pool_id(index)
@@ -1274,7 +1584,11 @@ def _verify_archive(
                 )
             for tier in range(TALENT.TIER_COUNT):
                 expected = ",".join(
-                    TALENT.tier_node_id(tier, choice)
+                    TALENT.tier_node_id(
+                        tier,
+                        choice,
+                        artifact_contract,
+                    )
                     for choice in range(TALENT.CHOICES_PER_TIER)
                 )
                 if master.get(("aabi", tier + 1)) != expected:
@@ -1294,6 +1608,7 @@ def _verify_archive(
         display_name,
         script_type,
         melee_hero_talents,
+        talent_tree,
     )
 
 
@@ -1329,6 +1644,7 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
                         name,
                         bundle.breakthrough_buff_id,
                         bundle.melee_hero_talents,
+                        bundle.talent_tree,
                     )
                 finally:
                     temp.unlink(missing_ok=True)
@@ -1342,4 +1658,5 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
         output.name,
         bundle.breakthrough_buff_id,
         bundle.melee_hero_talents,
+        bundle.talent_tree,
     )

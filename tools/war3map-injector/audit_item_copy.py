@@ -127,7 +127,7 @@ def audit_archive(
         (hand_id, "魔神留下的", ("重击", "掠夺", "夺魂")),
         (frostmourne_id, "巫妖王的低语", ("霜冻新星", "噬魂")),
         (warglaive_id, "这是卡多雷", (
-            "顺劈", "邪魂淬炼",
+            "邪刃裁决", "邪魂淬炼",
         )),
     ):
         require(ident in items, "deployed map is missing " + ident)
@@ -147,6 +147,17 @@ def audit_archive(
                 "攻击速度 +100%" in tooltip,
                 "deployed I106 lacks fixed +100% attack speed",
             )
+            for text in (
+                "普通攻击有 30% 概率触发",
+                "攻击英雄时 45%",
+                "暴击时 45%",
+                "100 点基础伤害",
+                "敏捷 100%",
+            ):
+                require(
+                    text in tooltip,
+                    "deployed I106 judgment text lacks " + text,
+                )
         require(
             any(token in tooltip for token in MANA_AND_COOLDOWN) is False,
             "deployed " + ident + " tooltip repeats mana or cooldown",
@@ -177,6 +188,51 @@ def audit_archive(
     require(
         "消耗当前生命 20%" in frost_fields["aub1"][-1],
         "deployed Frost Stomp tooltip lost the current-life cost",
+    )
+    judgment = abilities.get("A112")
+    require(judgment is not None, "deployed map is missing A112")
+    require(
+        judgment[1].replace("\0", "") == "AHTj",
+        "deployed A112 lost the native Aoas base",
+    )
+    judgment_fields = {
+        field_id: ITEM.field_values(judgment[3], field_id)[-1]
+        for field_id in ("opp1", "oap1", "oap2", "oap3", "oap4")
+    }
+    require(
+        judgment_fields
+        == {
+            "opp1": "A114",
+            "oap1": "30",
+            "oap2": "45",
+            "oap3": "30",
+            "oap4": "45",
+        },
+        "deployed A112 probability contract is not 30/45/30/45",
+    )
+    judgment_wave = abilities.get("A114")
+    require(judgment_wave is not None, "deployed map is missing A114")
+    require(
+        judgment_wave[1].replace("\0", "") == "AHTs",
+        "deployed A114 lost the native AOsh wave base",
+    )
+    wave_damage = ITEM.field_values(judgment_wave[3], "Osh1")[-1]
+    require(
+        abs(float(wave_damage)) < 0.0001,
+        "deployed A114 native wave damage is not zero",
+    )
+    for token in (
+        b"UnitDamageTarget(attacker, victim, judgmentDamage",
+        b"WGL_JUDGMENT_BASE_DAMAGE",
+        b"WGL_JUDGMENT_AGI_MULT",
+        b"WGL_CAST_REGISTER_HT",
+        b"WGL_JUDGMENT_DAMAGE_WINDOW = 1.0",
+    ):
+        require(token in script, "deployed warglaive script lacks " + token.decode())
+    require(
+        b"WGL_LogAppend" not in script
+        and b"ALAS-WarglaiveDamageLog.txt" not in script,
+        "deployed warglaive script still contains debug logging",
     )
     require(
         "空中单位不冰冻，但仍受伤害和减速"
@@ -423,7 +479,7 @@ def main() -> None:
 
     check_effect_layout(
         ITEM.WARGLAIVE_ITEM_TOOLTIP,
-        ("顺劈", "邪魂淬炼"),
+        ("邪刃裁决", "邪魂淬炼"),
         "Warglaive.utub", "这是卡多雷",
     )
     require(
@@ -433,6 +489,13 @@ def main() -> None:
     require(
         "不设上限" not in ITEM.WARGLAIVE_ITEM_TOOLTIP,
         "I106 tooltip still says the removed stat bonus has no upper limit",
+    )
+    require(
+        any(
+            token in ITEM.WARGLAIVE_ITEM_TOOLTIP
+            for token in ("顺劈", "圣光", "圣殿", "神圣", "高阶圣殿")
+        ) is False,
+        "I106 tooltip still contains old cleave or temple text",
     )
     require(
         any(token in ITEM.WARGLAIVE_ITEM_TOOLTIP

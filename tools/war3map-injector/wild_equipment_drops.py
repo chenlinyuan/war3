@@ -21,6 +21,7 @@ sys.path.insert(0, str(DOCTOR))
 import war3mpq as W  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import campaign_object_catalog as CAMP_OBJECTS  # noqa: E402
+import drop_art_assets as DROP_ART  # noqa: E402
 from doctor.data import objects as DOBJ  # noqa: E402
 from doctor.fix import inflated_counts as INFLATED  # noqa: E402
 
@@ -33,14 +34,22 @@ POOL_NAMES = {
     "orange": ("WED_POOL_ORANGE", 8, 8),
 }
 
-HERO_DROP_CHANCES = (40, 50, 60, 70)
 HERO_DROP_WEIGHTS = (
     (35, 44, 15, 5, 1),
     (20, 40, 28, 10, 2),
     (10, 32, 39, 16, 3),
     (5, 24, 45, 22, 4),
 )
-HERO_DROP_LIMIT = 2
+
+# One roll determines both drop success and quality. Columns are cumulative
+# thresholds in high-to-low order: orange, purple, blue, green, white.
+NEUTRAL_QUALITY_THRESHOLDS = (
+    (0, 0, 1, 3, 5),
+    (0, 1, 3, 7, 12),
+    (0, 2, 6, 13, 22),
+    (1, 5, 12, 23, 35),
+    (4, 12, 20, 30, 40),
+)
 
 # The candle is an orange-coloured joke item with no gameplay ability.
 # ALAS artifacts and wings are talent rewards and must never enter this pool.
@@ -51,15 +60,21 @@ EXCLUDED_IDS = {
 
 @dataclass(frozen=True)
 class WildDropBundle:
+    root: Path
+    manifest: Path
     script_dir: Path
     counts: dict[str, int]
     level_cap: int
+    art: DROP_ART.DropArtBundle
+
+    @property
+    def assets(self) -> tuple[tuple[Path, str], ...]:
+        return self.art.assets
 
 
 @dataclass(frozen=True)
 class HeroDropTuning:
     stage: int
-    chance: int
     weights: tuple[int, int, int, int, int]
     boss_weights: tuple[int, int, int, int, int]
 
@@ -75,8 +90,6 @@ class CampaignDropProfile:
     chapter_hero_level_cap: int
     chapter_progress: int
     drop_stage: int
-    hero_drop_chance: int
-    hero_drop_limit: int
     hero_boss_level: int
     hero_weights: tuple[int, int, int, int, int]
     hero_boss_weights: tuple[int, int, int, int, int]
@@ -99,6 +112,7 @@ class CampaignDropBundle:
     object_chapter_count: int
     object_definition_count: int
     object_duplicate_variant_count: int
+    art: DROP_ART.DropArtBundle
 
     def profile_for(self, chapter: str) -> CampaignDropProfile | None:
         requested = CAMP.normalize_chapter_name(chapter)
@@ -134,7 +148,6 @@ def hero_drop_tuning(progress: int) -> HeroDropTuning:
         raise ValueError("campaign drops: hero weights must total 100")
     return HeroDropTuning(
         stage=stage,
-        chance=HERO_DROP_CHANCES[stage],
         weights=weights,
         boss_weights=boss_weights,
     )
@@ -181,6 +194,190 @@ def _weighted_roll_function(
         "",
     ])
     return "\n".join(lines)
+
+
+def _neutral_quality_ladder_functions() -> str:
+    return r"""function WED_NeutralDropChance takes integer monsterTier returns integer
+    if monsterTier == 1 then
+        return 5
+    elseif monsterTier == 2 then
+        return 12
+    elseif monsterTier == 3 then
+        return 22
+    elseif monsterTier == 4 then
+        return 35
+    endif
+    return 40
+endfunction
+
+function WED_NeutralQuality takes integer monsterTier, integer roll returns integer
+    if monsterTier == 1 then
+        if roll <= 1 then
+            return 3
+        elseif roll <= 3 then
+            return 2
+        elseif roll <= 5 then
+            return 1
+        endif
+    elseif monsterTier == 2 then
+        if roll <= 1 then
+            return 4
+        elseif roll <= 3 then
+            return 3
+        elseif roll <= 7 then
+            return 2
+        elseif roll <= 12 then
+            return 1
+        endif
+    elseif monsterTier == 3 then
+        if roll <= 2 then
+            return 4
+        elseif roll <= 6 then
+            return 3
+        elseif roll <= 13 then
+            return 2
+        elseif roll <= 22 then
+            return 1
+        endif
+    elseif monsterTier == 4 then
+        if roll <= 1 then
+            return 5
+        elseif roll <= 5 then
+            return 4
+        elseif roll <= 12 then
+            return 3
+        elseif roll <= 23 then
+            return 2
+        elseif roll <= 35 then
+            return 1
+        endif
+    else
+        if roll <= 4 then
+            return 5
+        elseif roll <= 12 then
+            return 4
+        elseif roll <= 20 then
+            return 3
+        elseif roll <= 30 then
+            return 2
+        elseif roll <= 40 then
+            return 1
+        endif
+    endif
+    return 0
+endfunction
+"""
+
+
+def _campaign_logging_functions() -> str:
+    return r"""function WED_LogBool takes boolean value returns string
+    if value then
+        return "true"
+    endif
+    return "false"
+endfunction
+
+function WED_LogNoOp takes nothing returns nothing
+endfunction
+
+function WED_LogAppend takes string line returns nothing
+    local integer slot = ModuloInteger(WED_LOG_NEXT, WED_LOG_SIZE)
+    set WED_LOG_SEQ = WED_LOG_SEQ + 1
+    set WED_LOG_LINES[slot] = "[DROP " + I2S(WED_LOG_SEQ) + "] t=" + R2S(TimerGetElapsed(WED_LOG_CLOCK)) + " " + line
+    set WED_LOG_NEXT = ModuloInteger(WED_LOG_NEXT + 1, WED_LOG_SIZE)
+    if WED_LOG_COUNT < WED_LOG_SIZE then
+        set WED_LOG_COUNT = WED_LOG_COUNT + 1
+    endif
+    set WED_LOG_DIRTY = true
+endfunction
+
+function WED_LogFlushNow takes nothing returns nothing
+    local integer i = 0
+    local integer start = 0
+    if WED_LOG_COUNT <= 0 then
+        set WED_LOG_DIRTY = false
+        return
+    endif
+    set start = WED_LOG_NEXT - WED_LOG_COUNT
+    if start < 0 then
+        set start = start + WED_LOG_SIZE
+    endif
+    call PreloadGenClear()
+    call PreloadGenStart()
+    loop
+        exitwhen i >= WED_LOG_COUNT
+        call Preload(WED_LOG_LINES[ModuloInteger(start + i, WED_LOG_SIZE)])
+        set i = i + 1
+    endloop
+    call PreloadGenEnd(WED_LOG_FILE)
+    set WED_LOG_DIRTY = false
+endfunction
+
+function WED_LogFlush takes nothing returns nothing
+    if WED_LOG_DIRTY then
+        call WED_LogFlushNow()
+    endif
+endfunction
+
+function WED_QualityName takes integer tier returns string
+    if tier == 1 then
+        return "white"
+    elseif tier == 2 then
+        return "green"
+    elseif tier == 3 then
+        return "blue"
+    elseif tier == 4 then
+        return "purple"
+    endif
+    return "orange"
+endfunction
+
+function WED_CreateCampaignDrop takes integer tier, real x, real y, string source, string reason, unit victim, integer chance, integer roll returns nothing
+    local integer ident = 0
+    local integer victimId = 0
+    local integer victimLevel = 0
+    local integer victimTier = 0
+    local integer itemId = 0
+    local string victimName = "none"
+    local string itemName = "none"
+    local item it = null
+    if victim != null then
+        set victimId = GetUnitTypeId(victim)
+        set victimLevel = GetUnitLevel(victim)
+        set victimName = GetUnitName(victim)
+        set victimTier = WED_Tier(victim)
+    endif
+    if tier == 1 then
+        set ident = WED_POOL_WHITE[GetRandomInt(0, WED_POOL_WHITE_COUNT - 1)]
+    elseif tier == 2 then
+        set ident = WED_POOL_GREEN[GetRandomInt(0, WED_POOL_GREEN_COUNT - 1)]
+    elseif tier == 3 then
+        set ident = WED_POOL_BLUE[GetRandomInt(0, WED_POOL_BLUE_COUNT - 1)]
+    elseif tier == 4 then
+        set ident = WED_POOL_PURPLE[GetRandomInt(0, WED_POOL_PURPLE_COUNT - 1)]
+    else
+        set ident = WED_POOL_ORANGE[GetRandomInt(0, WED_POOL_ORANGE_COUNT - 1)]
+    endif
+    if ident != 0 then
+        set it = CreateItem(ident, x, y)
+    endif
+    if it != null then
+        set itemId = GetItemTypeId(it)
+        set itemName = GetItemName(it)
+        set WED_STAT_DROPS_TOTAL = WED_STAT_DROPS_TOTAL + 1
+        if source == "enemy_hero" then
+            set WED_STAT_HERO_DROPS = WED_STAT_HERO_DROPS + 1
+        else
+            set WED_STAT_NEUTRAL_DROPS = WED_STAT_NEUTRAL_DROPS + 1
+        endif
+    else
+        set WED_STAT_CREATE_FAIL = WED_STAT_CREATE_FAIL + 1
+    endif
+    call WED_LogAppend("event=DROP source=" + source + " reason=" + reason + " victim=" + victimName + " victimId=" + I2S(victimId) + " victimLevel=" + I2S(victimLevel) + " victimTier=" + I2S(victimTier) + " tier=" + I2S(tier) + " quality=" + WED_QualityName(tier) + " chance=" + I2S(chance) + " roll=" + I2S(roll) + " item=" + itemName + " itemId=" + I2S(itemId) + " created=" + WED_LogBool(it != null) + " neutralKills=" + I2S(WED_STAT_NEUTRAL_KILLS) + " neutralDrops=" + I2S(WED_STAT_NEUTRAL_DROPS) + " heroKills=" + I2S(WED_STAT_HERO_KILLS) + " heroDrops=" + I2S(WED_STAT_HERO_DROPS) + " totalItems=" + I2S(WED_STAT_DROPS_TOTAL) + " createFailures=" + I2S(WED_STAT_CREATE_FAIL))
+    call WED_LogFlushNow()
+    set it = null
+endfunction
+"""
 
 
 def _text(value: object) -> str:
@@ -523,11 +720,6 @@ def _pool_globals(
             "integer WED_CHAPTER_PROGRESS = %d"
             % campaign.chapter_progress,
             "integer WED_HERO_DROP_STAGE = %d" % campaign.drop_stage,
-            "integer WED_HERO_DROP_CHANCE = %d"
-            % campaign.hero_drop_chance,
-            "integer WED_HERO_DROP_LIMIT = %d"
-            % campaign.hero_drop_limit,
-            "integer WED_HERO_DROP_COUNT = 0",
             "integer WED_HERO_BOSS_LEVEL = %d"
             % campaign.hero_boss_level,
             'string WED_HERO_WEIGHTS = "%s"'
@@ -537,6 +729,24 @@ def _pool_globals(
                 str(value) for value in campaign.hero_boss_weights
             ),
             "hashtable WED_HERO_DROPS = null",
+            'string WED_LOG_FILE = "ALAS-DropLog-%d.txt"'
+            % campaign.chapter_index,
+            "integer WED_LOG_SIZE = 2048",
+            "integer WED_LOG_SEQ = 0",
+            "integer WED_LOG_NEXT = 0",
+            "integer WED_LOG_COUNT = 0",
+            "boolean WED_LOG_DIRTY = false",
+            "string array WED_LOG_LINES",
+            "timer WED_LOG_CLOCK = null",
+            "timer WED_LOG_TIMER = null",
+            "integer WED_LOG_CHAPTER = %d" % campaign.chapter_index,
+            "integer WED_LOG_CHAPTER_COUNT = %d" % campaign.chapter_count,
+            "integer WED_STAT_NEUTRAL_KILLS = 0",
+            "integer WED_STAT_NEUTRAL_DROPS = 0",
+            "integer WED_STAT_HERO_KILLS = 0",
+            "integer WED_STAT_HERO_DROPS = 0",
+            "integer WED_STAT_DROPS_TOTAL = 0",
+            "integer WED_STAT_CREATE_FAIL = 0",
         ])
     return "\n".join(lines) + "\n"
 
@@ -669,7 +879,6 @@ function WED_Init takes nothing returns nothing
     set WED_DROP_TRIGGER = CreateTrigger()
     call TriggerRegisterPlayerUnitEvent(WED_DROP_TRIGGER, Player(PLAYER_NEUTRAL_AGGRESSIVE), EVENT_PLAYER_UNIT_DEATH, null)
     call TriggerAddAction(WED_DROP_TRIGGER, function WED_OnDeath)
-    call DisplayTextToPlayer(GetLocalPlayer(), 0, 0, "|cff32cd32[野怪掉落]|r 已启用：仅中立敌对野怪掉落装备，等级上限 " + I2S(WED_LEVEL_CAP) + "，首领可追加橙装。")
     set WED_DROP_TRIGGER = null
 endfunction
 """ % assignments
@@ -685,6 +894,8 @@ def _campaign_script_functions(
     )[0]
     return (
         common
+        + _neutral_quality_ladder_functions()
+        + _campaign_logging_functions()
         + _weighted_roll_function("WED_HeroTier", profile.hero_weights)
         + _weighted_roll_function(
             "WED_HeroBossTier",
@@ -723,6 +934,8 @@ function WED_OnDeath takes nothing returns nothing
     local integer heroId
     local integer tier
     local integer chance
+    local integer roll
+    local integer dropTier
     local boolean boss
     local real x
     local real y
@@ -737,46 +950,35 @@ function WED_OnDeath takes nothing returns nothing
             set heroId = GetUnitTypeId(victim)
             if not HaveSavedInteger(WED_HERO_DROPS, 0, heroId) then
                 call SaveInteger(WED_HERO_DROPS, 0, heroId, 1)
+                set WED_STAT_HERO_KILLS = WED_STAT_HERO_KILLS + 1
                 set boss = GetUnitLevel(victim) >= WED_HERO_BOSS_LEVEL
                 if boss then
                     set tier = WED_HeroBossTier()
-                    set x = GetUnitX(victim) + GetRandomReal(32.0, 64.0) * Cos(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
-                    set y = GetUnitY(victim) + GetRandomReal(32.0, 64.0) * Sin(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
-                    call WED_CreateDrop(tier, x, y)
-                elseif WED_HERO_DROP_COUNT < WED_HERO_DROP_LIMIT then
-                    if GetRandomInt(1, 100) <= WED_HERO_DROP_CHANCE then
-                        set tier = WED_HeroTier()
-                        set x = GetUnitX(victim) + GetRandomReal(32.0, 64.0) * Cos(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
-                        set y = GetUnitY(victim) + GetRandomReal(32.0, 64.0) * Sin(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
-                        call WED_CreateDrop(tier, x, y)
-                        set WED_HERO_DROP_COUNT = WED_HERO_DROP_COUNT + 1
-                    endif
+                else
+                    set tier = WED_HeroTier()
                 endif
+                set x = GetUnitX(victim) + GetRandomReal(32.0, 64.0) * Cos(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
+                set y = GetUnitY(victim) + GetRandomReal(32.0, 64.0) * Sin(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
+                call WED_LogAppend("event=ROLL source=enemy_hero reason=hero_first_kill victim=" + GetUnitName(victim) + " victimId=" + I2S(heroId) + " victimLevel=" + I2S(GetUnitLevel(victim)) + " boss=" + WED_LogBool(boss) + " tier=" + I2S(tier) + " quality=" + WED_QualityName(tier) + " chance=100 roll=0 result=drop heroKills=" + I2S(WED_STAT_HERO_KILLS) + " heroDrops=" + I2S(WED_STAT_HERO_DROPS))
+                call WED_CreateCampaignDrop(tier, x, y, "enemy_hero", "hero_first_kill", victim, 100, 0)
+            else
+                call WED_LogAppend("event=SKIP source=enemy_hero reason=duplicate_type victim=" + GetUnitName(victim) + " victimId=" + I2S(heroId) + " victimLevel=" + I2S(GetUnitLevel(victim)))
             endif
         endif
     elseif victimOwner == Player(PLAYER_NEUTRAL_AGGRESSIVE) then
         if not IsUnitType(victim, UNIT_TYPE_STRUCTURE) and not IsUnitType(victim, UNIT_TYPE_SUMMONED) and not IsUnitIllusion(victim) and WED_ValidKiller(killer) then
             set tier = WED_Tier(victim)
+            set WED_STAT_NEUTRAL_KILLS = WED_STAT_NEUTRAL_KILLS + 1
             set x = GetUnitX(victim) + GetRandomReal(32.0, 64.0) * Cos(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
             set y = GetUnitY(victim) + GetRandomReal(32.0, 64.0) * Sin(GetRandomReal(0.0, 360.0) * bj_DEGTORAD)
-            if tier == 5 then
-                call WED_CreateDrop(4, x, y)
-                if GetRandomInt(1, 100) <= WED_OrangeChance(GetUnitLevel(victim)) then
-                    call WED_CreateDrop(5, x + 48.0, y)
-                endif
+            set chance = WED_NeutralDropChance(tier)
+            set roll = GetRandomInt(1, 100)
+            set dropTier = WED_NeutralQuality(tier, roll)
+            if dropTier > 0 then
+                call WED_LogAppend("event=ROLL source=neutral reason=quality_ladder victim=" + GetUnitName(victim) + " victimId=" + I2S(GetUnitTypeId(victim)) + " victimLevel=" + I2S(GetUnitLevel(victim)) + " victimTier=" + I2S(tier) + " tier=" + I2S(dropTier) + " quality=" + WED_QualityName(dropTier) + " chance=" + I2S(chance) + " roll=" + I2S(roll) + " result=drop neutralKills=" + I2S(WED_STAT_NEUTRAL_KILLS) + " neutralDrops=" + I2S(WED_STAT_NEUTRAL_DROPS))
+                call WED_CreateCampaignDrop(dropTier, x, y, "neutral", "quality_ladder", victim, chance, roll)
             else
-                if tier == 1 then
-                    set chance = 5
-                elseif tier == 2 then
-                    set chance = 12
-                elseif tier == 3 then
-                    set chance = 35
-                else
-                    set chance = 65
-                endif
-                if GetRandomInt(1, 100) <= chance then
-                    call WED_CreateDrop(tier, x, y)
-                endif
+                call WED_LogAppend("event=ROLL source=neutral reason=quality_ladder victim=" + GetUnitName(victim) + " victimId=" + I2S(GetUnitTypeId(victim)) + " victimLevel=" + I2S(GetUnitLevel(victim)) + " victimTier=" + I2S(tier) + " tier=0 quality=none chance=" + I2S(chance) + " roll=" + I2S(roll) + " result=skip neutralKills=" + I2S(WED_STAT_NEUTRAL_KILLS) + " neutralDrops=" + I2S(WED_STAT_NEUTRAL_DROPS))
             endif
         endif
     endif
@@ -792,15 +994,22 @@ function WED_Init takes nothing returns nothing
     set WED_INITED = true
     call WED_InitPools()
     set WED_HERO_DROPS = InitHashtable()
+    set WED_LOG_CLOCK = CreateTimer()
+    call TimerStart(WED_LOG_CLOCK, 8640000.0, false, function WED_LogNoOp)
+    set WED_LOG_TIMER = CreateTimer()
+    call TimerStart(WED_LOG_TIMER, 5.0, true, function WED_LogFlush)
+    call WED_LogAppend("event=INIT version=drop-log-v3 scope=alas_generated_only logFile=" + WED_LOG_FILE + " chapter=" + I2S(WED_LOG_CHAPTER) + "/" + I2S(WED_LOG_CHAPTER_COUNT) + " progress=" + I2S(WED_CHAPTER_PROGRESS) + " levelCap=" + I2S(WED_LEVEL_CAP) + " neutralChances=5/12/22/35/40 neutralOrder=orange,purple,blue,green,white oneItemPerKill=true heroFirstKill=true heroBossLevel=" + I2S(WED_HERO_BOSS_LEVEL) + " heroWeights=" + WED_HERO_WEIGHTS + " heroBossWeights=" + WED_HERO_BOSS_WEIGHTS + " originalMapDrops=not_attributed")
+    call WED_LogFlushNow()
     set WED_DROP_TRIGGER = CreateTrigger()
     loop
-        call TriggerRegisterPlayerUnitEvent(WED_DROP_TRIGGER, Player(index), EVENT_PLAYER_UNIT_DEATH, null)
+        if index != PLAYER_NEUTRAL_AGGRESSIVE then
+            call TriggerRegisterPlayerUnitEvent(WED_DROP_TRIGGER, Player(index), EVENT_PLAYER_UNIT_DEATH, null)
+        endif
         set index = index + 1
         exitwhen index == 16
     endloop
     call TriggerRegisterPlayerUnitEvent(WED_DROP_TRIGGER, Player(PLAYER_NEUTRAL_AGGRESSIVE), EVENT_PLAYER_UNIT_DEATH, null)
     call TriggerAddAction(WED_DROP_TRIGGER, function WED_OnDeath)
-    call DisplayTextToPlayer(GetLocalPlayer(), 0, 0, "|cff32cd32[战役掉落]|r 已启用：普通敌英雄掉率 " + I2S(WED_HERO_DROP_CHANCE) + "%，每章上限 " + I2S(WED_HERO_DROP_LIMIT) + " 件；强敌必掉。品质权重 " + WED_HERO_WEIGHTS + "。")
     set WED_DROP_TRIGGER = null
 endfunction
 """
@@ -811,6 +1020,14 @@ def prepare_bundle(source: Path, work: Path) -> WildDropBundle:
     pools = collect_pools(source)
     level_cap = _neutral_level_cap(source)
     counts = {name: len(pool) for name, pool in pools.items()}
+    art = DROP_ART.prepare_drop_art_bundle(
+        {
+            ident
+            for pool in pools.values()
+            for ident in pool
+        },
+        work / "art-assets",
+    )
     script_dir = work / "script"
     script_dir.mkdir(parents=True, exist_ok=True)
     (script_dir / "g.j").write_text(
@@ -825,10 +1042,29 @@ def prepare_bundle(source: Path, work: Path) -> WildDropBundle:
         "call WED_Init()\n",
         encoding="utf-8",
     )
+    manifest = work / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "source": str(source),
+                "level_cap": level_cap,
+                "counts": counts,
+                "script_dir": str(script_dir),
+                "art": art.manifest(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     return WildDropBundle(
+        root=work,
+        manifest=manifest,
         script_dir=script_dir,
         counts=counts,
         level_cap=level_cap,
+        art=art,
     )
 
 
@@ -848,6 +1084,7 @@ def prepare_campaign_bundle(
     archive = W.MPQArchive(str(source))
     profiles: list[CampaignDropProfile] = []
     object_bundle = None
+    art_bundle = None
     try:
         campaign_item_data = (
             archive.read_file("war3campaign.w3t") or b"",
@@ -887,6 +1124,16 @@ def prepare_campaign_bundle(
                         native_hero_level_cap,
                     )
                 )
+            pool_ids = {
+                ident
+                for _index, _chapter, pools, _level, _hero in chapter_inputs
+                for pool in pools.values()
+                for ident in pool
+            }
+            art_bundle = DROP_ART.prepare_drop_art_bundle(
+                pool_ids,
+                root / "art-assets",
+            )
             object_bundle = CAMP_OBJECTS.prepare_drop_object_bundle(
                 source,
                 chapter_files,
@@ -930,8 +1177,6 @@ def prepare_campaign_bundle(
                     chapter_hero_level_cap=native_hero_level_cap,
                     chapter_progress=progress,
                     drop_stage=tuning.stage,
-                    hero_drop_chance=tuning.chance,
-                    hero_drop_limit=HERO_DROP_LIMIT,
                     hero_boss_level=hero_boss_level(campaign_level_cap),
                     hero_weights=tuning.weights,
                     hero_boss_weights=tuning.boss_weights,
@@ -959,6 +1204,12 @@ def prepare_campaign_bundle(
         archive.close()
     if object_bundle is None:
         raise ValueError("campaign drops: object bundle was not prepared")
+    if art_bundle is None:
+        raise ValueError("campaign drops: item art bundle was not prepared")
+    assets = DROP_ART.merged_assets(
+        object_bundle.assets,
+        art_bundle.assets,
+    )
     manifest = root / "manifest.json"
     manifest.write_text(
         json.dumps(
@@ -978,7 +1229,7 @@ def prepare_campaign_bundle(
                             "local": str(local),
                             "internal": internal,
                         }
-                        for local, internal in object_bundle.assets
+                        for local, internal in assets
                     ],
                     "object_ids": {
                         extension: list(ids)
@@ -994,6 +1245,7 @@ def prepare_campaign_bundle(
                         object_bundle.duplicate_variant_count
                     ),
                 },
+                "art_bundle": art_bundle.manifest(),
                 "chapters": [
                     {
                         "chapter": profile.chapter,
@@ -1007,8 +1259,7 @@ def prepare_campaign_bundle(
                         ),
                         "chapter_progress": profile.chapter_progress,
                         "drop_stage": profile.drop_stage,
-                        "hero_drop_chance": profile.hero_drop_chance,
-                        "hero_drop_limit": profile.hero_drop_limit,
+                        "hero_first_kill": True,
                         "hero_boss_level": profile.hero_boss_level,
                         "hero_weights": list(profile.hero_weights),
                         "hero_boss_weights": list(
@@ -1032,7 +1283,7 @@ def prepare_campaign_bundle(
         campaign_level_cap=campaign_level_cap,
         profiles=tuple(profiles),
         object_sources=object_bundle.object_sources,
-        assets=object_bundle.assets,
+        assets=assets,
         object_ids=object_bundle.object_ids,
         object_fingerprints=object_bundle.fingerprints,
         object_catalog=object_bundle.catalog_path,
@@ -1042,6 +1293,7 @@ def prepare_campaign_bundle(
         object_duplicate_variant_count=(
             object_bundle.duplicate_variant_count
         ),
+        art=art_bundle,
     )
 
 
@@ -1076,12 +1328,6 @@ def _campaign_profile_from_manifest(
         ),
         chapter_progress=progress,
         drop_stage=int(item.get("drop_stage", tuning.stage)),
-        hero_drop_chance=int(
-            item.get("hero_drop_chance", tuning.chance)
-        ),
-        hero_drop_limit=int(
-            item.get("hero_drop_limit", HERO_DROP_LIMIT)
-        ),
         hero_boss_level=int(
             item.get(
                 "hero_boss_level",
@@ -1132,6 +1378,27 @@ def load_campaign_manifest(manifest: Path) -> CampaignDropBundle:
     object_catalog = Path(
         object_data.get("catalog", root / "object-catalog.json")
     ).resolve()
+    art_data = data.get("art_bundle", {})
+    art = DROP_ART.DropArtBundle(
+        assets=tuple(
+            (Path(item["local"]).resolve(), str(item["internal"]))
+            for item in art_data.get("assets", ())
+        ),
+        model_paths=tuple(
+            str(path) for path in art_data.get("models", ())
+        ),
+        dependency_paths=tuple(
+            str(path) for path in art_data.get("dependencies", ())
+        ),
+        raw_bytes=int(art_data.get("raw_bytes", 0)),
+        packed_bytes_estimate=int(
+            art_data.get("packed_bytes_estimate", 0)
+        ),
+        casc_version=str(art_data.get("casc_version", "")),
+        warnings=tuple(
+            str(item) for item in art_data.get("warnings", ())
+        ),
+    )
     return CampaignDropBundle(
         root=root,
         manifest=manifest.resolve(),
@@ -1157,6 +1424,7 @@ def load_campaign_manifest(manifest: Path) -> CampaignDropBundle:
         object_duplicate_variant_count=int(
             object_data.get("duplicate_variant_count", 0)
         ),
+        art=art,
     )
 
 
@@ -1186,7 +1454,39 @@ def _script_from_output(output: Path, script_type: str) -> str:
     return data.decode("utf-8", "replace")
 
 
-def verify_bundle(output: Path, script_type: str) -> None:
+def _verify_asset_files(
+    archive: W.MPQArchive,
+    assets: tuple[tuple[Path, str], ...],
+    label: str,
+    fallback_archive: W.MPQArchive | None = None,
+) -> None:
+    missing: list[str] = []
+    mismatched: list[str] = []
+    for local, internal in assets:
+        actual = archive.read_file(internal)
+        if actual is None and fallback_archive is not None:
+            actual = fallback_archive.read_file(internal)
+        if actual is None:
+            missing.append(internal)
+        elif actual != local.read_bytes():
+            mismatched.append(internal)
+    if missing:
+        raise ValueError(
+            "%s is missing imported assets: %s"
+            % (label, ", ".join(missing[:8]))
+        )
+    if mismatched:
+        raise ValueError(
+            "%s has mismatched imported assets: %s"
+            % (label, ", ".join(mismatched[:8]))
+        )
+
+
+def verify_bundle(
+    output: Path,
+    script_type: str,
+    bundle: WildDropBundle | None = None,
+) -> None:
     script = _script_from_output(output, script_type)
     if script_type == "lua":
         required = (
@@ -1319,6 +1619,12 @@ def verify_bundle(output: Path, script_type: str) -> None:
         raise ValueError(
             "wild drops: exclusive artifact or candle leaked"
         )
+    if bundle is not None:
+        archive = W.MPQArchive(str(output))
+        try:
+            _verify_asset_files(archive, bundle.assets, output.name)
+        finally:
+            archive.close()
 
 
 def _campaign_script_from_chapter(
@@ -1379,6 +1685,7 @@ def _verify_chapter_drop_objects(
     chapter_data: bytes,
     chapter: str,
     bundle: CampaignDropBundle,
+    campaign_archive: W.MPQArchive | None = None,
 ) -> None:
     if not bundle.object_ids and not bundle.assets:
         return
@@ -1412,18 +1719,14 @@ def _verify_chapter_drop_objects(
                     )
         archive = W.MPQArchive(str(chapter_path))
         try:
-            missing_assets = [
-                internal
-                for _local, internal in bundle.assets
-                if not archive.read_file(internal)
-            ]
+            _verify_asset_files(
+                archive,
+                bundle.assets,
+                "campaign drops " + chapter,
+                campaign_archive,
+            )
         finally:
             archive.close()
-        if missing_assets:
-            raise ValueError(
-                "campaign drops: %s is missing object assets: %s"
-                % (chapter, ", ".join(missing_assets))
-            )
 
 
 def verify_campaign_bundle(
@@ -1444,6 +1747,7 @@ def verify_campaign_bundle(
                 data,
                 profile.chapter,
                 bundle,
+                archive,
             )
             script = _campaign_script_from_chapter(data, script_type)
             required = (
@@ -1453,18 +1757,27 @@ def verify_campaign_bundle(
                 "function WED_HeroTier",
                 "function WED_HeroBossTier",
                 "exitwhen index == 16",
+                "if index != PLAYER_NEUTRAL_AGGRESSIVE then",
                 "TriggerRegisterPlayerUnitEvent",
                 "WED_HERO_DROPS",
                 "HaveSavedInteger",
                 "SaveInteger",
-                "WED_HERO_DROP_CHANCE",
-                "WED_HERO_DROP_LIMIT",
-                "WED_HERO_DROP_COUNT",
                 "WED_HERO_BOSS_LEVEL",
                 "WED_HERO_WEIGHTS",
                 "WED_HERO_BOSS_WEIGHTS",
                 "GetUnitLevel(victim) >= WED_HERO_BOSS_LEVEL",
-                "GetRandomInt(1, 100) <= WED_HERO_DROP_CHANCE",
+                "function WED_LogAppend",
+                "function WED_CreateCampaignDrop",
+                "function WED_NeutralQuality",
+                "event=INIT version=drop-log-v3",
+                "event=ROLL source=neutral",
+                "event=ROLL source=enemy_hero",
+                "reason=hero_first_kill",
+                "event=DROP source=",
+                "PreloadGenEnd(WED_LOG_FILE)",
+                "originalMapDrops=not_attributed",
+                "oneItemPerKill=true",
+                "heroFirstKill=true",
             )
             for marker in required:
                 if marker not in script:
@@ -1477,6 +1790,20 @@ def verify_campaign_bundle(
                     "campaign drops: %s still uses a second orange roll"
                     % profile.chapter
                 )
+            for forbidden in (
+                "event=ROLL source=neutral_orange",
+                "reason=elite_guaranteed",
+                "reason=hero_chance",
+                "reason=chapter_limit",
+                "WED_HERO_DROP_CHANCE",
+                "WED_HERO_DROP_LIMIT",
+                "WED_HERO_DROP_COUNT",
+            ):
+                if forbidden in script:
+                    raise ValueError(
+                        "campaign drops: %s still uses a retired drop rule"
+                        % profile.chapter
+                    )
             neutral_registration = (
                 "TriggerRegisterPlayerUnitEvent(WED_DROP_TRIGGER, "
                 "Player(PLAYER_NEUTRAL_AGGRESSIVE), "
@@ -1512,16 +1839,6 @@ def verify_campaign_bundle(
                     % profile.drop_stage,
                     script,
                 )
-                drop_chance = re.search(
-                    r"WED_HERO_DROP_CHANCE = %d\b"
-                    % profile.hero_drop_chance,
-                    script,
-                )
-                drop_limit = re.search(
-                    r"WED_HERO_DROP_LIMIT = %d\b"
-                    % profile.hero_drop_limit,
-                    script,
-                )
                 boss_level = re.search(
                     r"WED_HERO_BOSS_LEVEL = %d\b"
                     % profile.hero_boss_level,
@@ -1548,16 +1865,6 @@ def verify_campaign_bundle(
                     % profile.drop_stage,
                     script,
                 )
-                drop_chance = re.search(
-                    r"integer WED_HERO_DROP_CHANCE = %d\b"
-                    % profile.hero_drop_chance,
-                    script,
-                )
-                drop_limit = re.search(
-                    r"integer WED_HERO_DROP_LIMIT = %d\b"
-                    % profile.hero_drop_limit,
-                    script,
-                )
                 boss_level = re.search(
                     r"integer WED_HERO_BOSS_LEVEL = %d\b"
                     % profile.hero_boss_level,
@@ -1568,8 +1875,6 @@ def verify_campaign_bundle(
                 or hero_cap is None
                 or progress is None
                 or drop_stage is None
-                or drop_chance is None
-                or drop_limit is None
                 or boss_level is None
             ):
                 raise ValueError(

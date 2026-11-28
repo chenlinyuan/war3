@@ -16,6 +16,7 @@ import shutil
 import stat
 import struct
 import sys
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(os.path.dirname(HERE))
@@ -24,6 +25,7 @@ import war3mpq as W  # noqa: E402
 import inject_all as IA  # noqa: E402  (复用 entry_points / 默认脚本目录)
 import inject_script_manual as ISM  # noqa: E402
 import mpq_patch as MP  # noqa: E402
+import mpq_listfile as LF  # noqa: E402
 
 
 def force_writable(path):
@@ -183,6 +185,29 @@ def main():
         print("== 校验 ==")
         ok = MP.verify(tmp_before or map_path, new_path, payload)
         print("== %s ==" % ("校验通过 [OK]" if ok else "校验失败 [NG]"))
+    if ok:
+        try:
+            report = LF.preserve_or_sync_listfile(
+                Path(tmp_before or map_path),
+                Path(new_path),
+                [internal for internal, _data in payload],
+            )
+            print(
+                "   listfile: %s (%d files, %d chapters)"
+                % (
+                    report["mode"],
+                    int(report["output_files"]),
+                    len(report["output_chapters"]),
+                )
+            )
+            if report["inherited_unresolved_blocks"]:
+                print(
+                    "   listfile: %d inherited unlisted block(s) kept"
+                    % len(report["inherited_unresolved_blocks"])
+                )
+        except LF.ListfileError as exc:
+            print("   listfile failed: %s" % exc)
+            ok = False
     if tmp_before and os.path.exists(tmp_before):
         if not ok:
             force_writable(map_path)

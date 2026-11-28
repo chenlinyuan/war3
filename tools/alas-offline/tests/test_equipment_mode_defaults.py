@@ -69,6 +69,44 @@ class EquipmentModeDefaultTests(unittest.TestCase):
             "item",
         )
 
+    def test_equipment_validator_tracks_selected_ownership_mode(self) -> None:
+        for path in (
+            ROOT / "tools" / "war3map-injector"
+            / "port_item_skill_campaign.py",
+            APP_DIR / "offline_core.py",
+        ):
+            source = path.read_text(encoding="utf-8")
+            self.assertIn(
+                "expected_aite = 1 if item_active else 0",
+                source,
+                str(path),
+            )
+
+        audit_source = (
+            APP_DIR / "assets" / "audit_alas_campaign.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            '"aite": "1" if item_active else "0"',
+            audit_source,
+        )
+        self.assertTrue(
+            "100 点基础伤害" in audit_source
+            or r"100 \u70b9\u57fa\u7840\u4f24\u5bb3" in audit_source
+        )
+        self.assertIn("sealed_finger_lifecycle", audit_source)
+        self.assertIn(
+            "set abilityId = WG_FingerAbilityFor(u)",
+            audit_source,
+        )
+        self.assertIn(
+            "call UnitAddAbility(u, abilityId)",
+            audit_source,
+        )
+        self.assertIn(
+            "BlzGetUnitAbilityCooldownRemaining(u, abilityId)",
+            audit_source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

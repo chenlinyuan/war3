@@ -5,6 +5,11 @@ only the saved map identity (checksum and SHA-1), validates every W3Z block,
 and creates a backup before replacing a save. It does not change saved Lua,
 inventory, quests, or other game state.
 
+The identity patcher accepts one or two plain map SHA-1 references. Normal
+checkpoint saves usually contain two, while a QuickSave can contain one. The
+patcher still requires the unique prefix checksum reference, patches the
+encoded settings record, and verifies the rebuilt blocks before replacement.
+
 For manual command-line use, `Repair-Alas-Saves-CLI.cmd` forwards all
 arguments to the Python entry point:
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import struct
 import sys
 import tempfile
 import unittest
@@ -13,9 +14,25 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import port_alas_jass_campaign as CAMPAIGN  # noqa: E402
+import port_wings_campaign as PACK  # noqa: E402
 
 
 class AlasJassCampaignPackTests(unittest.TestCase):
+    def test_campaign_pipeline_applies_source_plugin_updates(self) -> None:
+        script = (
+            b'call SetNextLevelBJ("campaign//custom9//c2.w3x")\n'
+        )
+
+        patched, stats = CAMPAIGN.patch_source_plugin(
+            "blood-mission-qh-207",
+            script,
+            "c1.w3x",
+        )
+
+        self.assertIn(b'call SetNextLevelBJ("c2.w3x")', patched)
+        self.assertNotIn(b"campaign//custom9//", patched)
+        self.assertEqual(stats["campaign_patch_count"], 1)
+
     def test_final_pack_preserves_protected_campaign_root(self) -> None:
         args = CAMPAIGN.final_pack_args(
             Path("source.w3n"),
@@ -28,6 +45,133 @@ class AlasJassCampaignPackTests(unittest.TestCase):
         self.assertIn("source.w3n", [str(value) for value in args])
         self.assertIn("output.w3n", [str(value) for value in args])
 
+    def test_final_pack_can_include_root_files_in_same_write(self) -> None:
+        args = CAMPAIGN.final_pack_args(
+            Path("source.w3n"),
+            Path("work"),
+            Path("output.w3n"),
+            [
+                (Path("root.w3t"), "war3campaign.w3t"),
+                (Path("root.w3f"), "war3campaign.w3f"),
+            ],
+        )
+
+        values = [str(value) for value in args]
+        self.assertEqual(values.count("--file"), 2)
+        self.assertIn("root.w3t=war3campaign.w3t", values)
+        self.assertIn("root.w3f=war3campaign.w3f", values)
+
+    def test_final_pack_can_select_only_changed_chapters(self) -> None:
+        args = CAMPAIGN.final_pack_args(
+            Path("source.w3n"),
+            Path("work"),
+            Path("output.w3n"),
+            [],
+            ["chapter1.w3x", "chapter2.w3x"],
+        )
+        values = [str(value) for value in args]
+
+        self.assertEqual(values.count("--chapter"), 2)
+        self.assertIn("chapter1.w3x", values)
+        self.assertIn("chapter2.w3x", values)
+
+    def test_pack_chapter_selection_rejects_unknown_names(self) -> None:
+        chapters = {
+            "one.w3x": Path("one.w3x"),
+            "sub/two.w3m": Path("two.w3m"),
+        }
+        selected = PACK.select_pack_chapters(
+            chapters,
+            ["ONE.W3X"],
+        )
+
+        self.assertEqual(selected, {"one.w3x": Path("one.w3x")})
+        with self.assertRaisesRegex(SystemExit, "not found"):
+            PACK.select_pack_chapters(chapters, ["missing.w3x"])
+
+    def test_final_pack_parser_stores_extra_files(self) -> None:
+        source = (
+            INJECTOR / "port_wings_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            's.add_argument("--file", dest="extra_file", action="append"',
+            source,
+        )
+        self.assertIn(
+            'for spec in getattr(a, "extra_file", []):',
+            source,
+        )
+
+    def test_campaign_import_patch_preserves_existing_and_adds_once(self) -> None:
+        original = (
+            b"\x01\x00\x00\x00"
+            b"\x01\x00\x00\x00"
+            b"\x08Preview.blp\x00"
+        )
+        patched = CAMPAIGN.patch_campaign_imports(
+            original,
+            [
+                r"objects\inventoryitems\itemring\itemring0.mdx",
+                r"objects\inventoryitems\itemring\itemring0.mdx",
+            ],
+        )
+
+        self.assertEqual(struct.unpack_from("<ii", patched, 0), (1, 2))
+        self.assertIn(b"\x08Preview.blp\x00", patched)
+        self.assertEqual(
+            patched.count(
+                b"\x0dobjects\\inventoryitems\\itemring\\itemring0.mdx\x00"
+            ),
+            1,
+        )
+
+    def test_shared_asset_merge_deduplicates_case_insensitively(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            first = root / "first.mdx"
+            second = root / "second.mdx"
+            first.write_bytes(b"same")
+            second.write_bytes(b"same")
+            merged = CAMPAIGN.merge_shared_assets(
+                [(first, r"Objects\Item.mdx")],
+                [(second, r"objects\item.MDX")],
+            )
+
+        self.assertEqual(
+            merged,
+            [(first, r"Objects\Item.mdx")],
+        )
+
+    def test_campaign_drop_assets_are_root_shared(self) -> None:
+        source = (
+            INJECTOR / "port_alas_jass_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "campaign_shared_assets = merge_shared_assets(",
+            source,
+        )
+        self.assertIn("equipment_assets,", source)
+        self.assertIn("loot_assets,", source)
+        self.assertNotIn("assets.extend(campaign_loot.assets)", source)
+        self.assertIn(
+            "root_patches = prepare_campaign_shared_assets(",
+            source,
+        )
+        self.assertIn(
+            "validate_campaign_shared_assets(output, campaign_shared_assets)",
+            source,
+        )
+        self.assertIn(
+            "for _path, internal in chapter_assets:",
+            source,
+        )
+        self.assertIn(
+            "already stores campaign-shared assets:",
+            source,
+        )
+
     def test_campaign_pipeline_applies_loading_art_fixes(self) -> None:
         source = (
             INJECTOR / "port_alas_jass_campaign.py"
@@ -38,9 +182,63 @@ class AlasJassCampaignPackTests(unittest.TestCase):
             "LOADING_ART.campaign_background_patches(source)",
             source,
         )
-        self.assertIn("patch_campaign_root_files(output, background_patches", source)
+        self.assertIn("run(final_pack_args(", source)
+        self.assertIn("[chapter.name for chapter in chapters]", source)
+        self.assertNotIn(
+            "patch_campaign_root_files(output, root_patches",
+            source,
+        )
         self.assertIn('"--skip-loading-art"', source)
         self.assertIn('"loading/score backgrounds:"', source)
+
+    def test_campaign_build_extracts_and_packs_once(self) -> None:
+        source = (
+            INJECTOR / "port_alas_jass_campaign.py"
+        ).read_text(encoding="utf-8")
+        core = (
+            INJECTOR.parent / "alas-offline" / "offline_core.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertEqual(
+            source.count(
+                'HERE / "port_wings_campaign.py", "extract"'
+            ),
+            1,
+        )
+        self.assertEqual(
+            source.count("run(final_pack_args("),
+            1,
+        )
+        self.assertIn("integrated_main", core)
+        self.assertIn(
+            "self._requires_generic_backpack()\n"
+            "            and not integrated_main",
+            core,
+        )
+
+    def test_jass_map_backpack_is_part_of_single_injection(self) -> None:
+        source = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("prepare_backpack_bundle(", source)
+        self.assertIn("prepare_reforged_info(", source)
+        self.assertIn('"--new-backpack"', source)
+        self.assertIn('"%s=war3map.w3i" % info_path', source)
+        self.assertEqual(source.count("run(inject, env)"), 1)
+        self.assertNotIn('"pack"', source)
+
+    def test_lua_campaign_uses_single_final_pack(self) -> None:
+        source = (
+            INJECTOR / "port_item_skill_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("prepare_integrated_backpack(", source)
+        self.assertIn("prepare_integrated_info(", source)
+        self.assertIn("compact_staged_chapter(", source)
+        self.assertEqual(source.count("def pack_campaign("), 1)
+        self.assertEqual(source.count("pack_campaign("), 2)
+        self.assertNotIn("patch_with_mpq", source)
 
     def test_campaign_root_patch_uses_output_volume_temp_file(self) -> None:
         expected = {b"zhutitupian33333.blp": b"background"}
@@ -87,6 +285,32 @@ class AlasJassCampaignPackTests(unittest.TestCase):
             self.assertEqual(observed_out_path.parent, output.parent)
             self.assertEqual(output.read_bytes(), b"patched campaign")
             self.assertFalse(observed_out_path.exists())
+
+    def test_campaign_audit_accepts_root_shared_assets(self) -> None:
+        source = (
+            INJECTOR.parent / "alas-offline" / "assets"
+            / "audit_alas_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "data = campaign.read_file(internal)",
+            source,
+        )
+        self.assertIn(
+            "layered_asset(outer, chapter, asset)",
+            source,
+        )
+
+    def test_compact_mode_only_stops_for_unsafe_fixed_blocks(self) -> None:
+        source = (
+            INJECTOR / "mpq_patch.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("index not in block_names", source)
+        self.assertIn(
+            "not fixed_block_can_rekey",
+            source,
+        )
 
 
 if __name__ == "__main__":

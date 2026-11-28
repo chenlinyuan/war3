@@ -36,6 +36,8 @@ import argparse
 import os
 import shutil
 import sys
+import tempfile
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(os.path.dirname(HERE))
@@ -44,6 +46,7 @@ PY = sys.executable or "c:/python313/python.exe"
 sys.path.insert(0, HERE)
 sys.path.insert(0, DOCTOR)
 import war3mpq as W  # noqa: E402
+import mpq_listfile as LF  # noqa: E402
 from merge_w3obj import merge_files  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import port_wings as P  # noqa: E402  (复用 run / check_script_clash / WING_MODELS)
@@ -490,6 +493,33 @@ def cmd_ib(a):
 # ---------------------------------------------------------------------------
 # 5) 打包（一次 HKE 会话写回 .w3n）
 # ---------------------------------------------------------------------------
+def select_pack_chapters(
+    chapters: dict[str, Path],
+    requested: list[str] | None,
+) -> dict[str, Path]:
+    if not requested:
+        return chapters
+    wanted = {
+        CAMP.normalize_chapter_name(name).casefold()
+        for name in requested
+        if name.strip()
+    }
+    known = {
+        name.casefold(): name
+        for name in chapters
+    }
+    missing = sorted(wanted - set(known))
+    if missing:
+        raise SystemExit(
+            "pack chapter not found: " + ", ".join(missing)
+        )
+    return {
+        name: path
+        for name, path in chapters.items()
+        if name.casefold() in wanted
+    }
+
+
 def cmd_pack(a):
     src = os.path.abspath(a.campaign)
     base = os.path.join(os.path.abspath(a.work), "base")
@@ -515,9 +545,64 @@ def cmd_pack(a):
             p = os.path.join(base, internal)
             if os.path.exists(p):
                 files.append((p, internal))
-    chapters = CAMP.chapter_map(base)
+    all_chapters = CAMP.chapter_map(base)
+    chapters = select_pack_chapters(
+        all_chapters,
+        getattr(a, "chapter", []),
+    )
+    print(
+        "   final chapters: %d/%d"
+        % (len(chapters), len(all_chapters))
+    )
+    preserved_listfiles = 0
+    synchronized_listfiles = 0
+    source_archive = W.MPQArchive(src)
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="alas-chapter-listfile-"
+        ) as temp_name:
+            for index, (chapter_name, chapter_path) in enumerate(
+                chapters.items()
+            ):
+                original = source_archive.read_file(chapter_name)
+                if original is None:
+                    raise SystemExit(
+                        "cannot read source chapter: " + chapter_name
+                    )
+                source_map = Path(temp_name) / (
+                    "%03d%s"
+                    % (index, Path(chapter_name).suffix or ".w3x")
+                )
+                source_map.write_bytes(original)
+                try:
+                    report = LF.preserve_or_sync_listfile(
+                        source_map,
+                        Path(chapter_path),
+                    )
+                except LF.ListfileError as exc:
+                    raise SystemExit(
+                        "%s listfile: %s" % (chapter_name, exc)
+                    ) from exc
+                if report["mode"] == "preserved":
+                    preserved_listfiles += 1
+                else:
+                    synchronized_listfiles += 1
+    finally:
+        source_archive.close()
+    print(
+        "   章节 listfile: 保留 %d，同步 %d"
+        % (preserved_listfiles, synchronized_listfiles)
+    )
     for ch, chapter_path in chapters.items():
         files.append((str(chapter_path), ch))
+    for spec in getattr(a, "extra_file", []):
+        local_text, separator, internal = spec.partition("=")
+        if not separator or not internal:
+            raise SystemExit("--file must be LOCAL=INTERNAL")
+        local_path = os.path.abspath(local_text)
+        if not os.path.isfile(local_path):
+            raise SystemExit("pack file not found: " + local_path)
+        files.append((local_path, internal))
     # ⚠ 章节地图必须**原样存储(不压缩)**：游戏是把它当"归档里的归档"打开的
     #   （SFileOpenFileAsArchive），压缩过的块打不开 -> "找不到地图或者损毁"。
     #   原版战役里章节也都是未压缩存储的；这里顺便照抄原战役每个文件的存储方式。
@@ -647,6 +732,10 @@ def main():
     s.add_argument("--out", required=True)
     s.add_argument("--chapters-only", action="store_true",
                    help="只写章节地图（对象数据/模型已在章节内），不碰战役级文件")
+    s.add_argument("--chapter", action="append", default=[],
+                   help="只重写指定章节，可重复")
+    s.add_argument("--file", dest="extra_file", action="append", default=[],
+                   help="額外寫入 LOCAL=INTERNAL，供最終單次打包使用")
     a = ap.parse_args()
     if not a.cmd:
         print(__doc__)

@@ -383,7 +383,9 @@ def patch(map_path, patches, out_path=None, backup=True, store=(),
             and (
                 index not in block_names
                 or not fixed_block_can_rekey(
-                    a, index, block_names.get(index, "")
+                    a,
+                    index,
+                    block_names.get(index, ""),
                 )
             )
         ]

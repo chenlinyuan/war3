@@ -64,6 +64,10 @@ function BlzGetUnitIntegerField takes unit whichUnit, integer whichField returns
     return 0
 endfunction
 
+function BlzGetUnitArmor takes unit whichUnit returns real
+    return 0.0
+endfunction
+
 function BlzGetUnitRealField takes unit whichUnit, integer whichField returns real
     return 0.0
 endfunction
@@ -158,6 +162,10 @@ endfunction
 
 function BlzGetAbilityRealLevelField takes ability whichAbility, integer whichField, integer level returns real
     return 0.0
+endfunction
+
+function BlzGetAbilityIntegerLevelField takes ability whichAbility, integer whichField, integer level returns integer
+    return 0
 endfunction
 
 function BlzSetAbilityIntegerLevelField takes ability whichAbility, integer whichField, integer level, integer value returns boolean

@@ -72,6 +72,16 @@ description: Warcraft III 地图编辑 / Mod 制作专业知识。当用户需�
 
 ## 核心原则
 
+### 性能、体积与构建时间确认
+
+- 任何地图或战役改动前，都要评估它是否会增加周期性全图扫描、定时器、
+  特效/单位创建或逐单位处理，从而影响游戏帧率。
+- 评估新增资源、重复对象数据或额外打包步骤造成的成品体积增长。
+- 评估重复解包、重打包、重压缩或可提前完成的全图扫描造成的构建时间增长。
+- 优先采用事件驱动、有界处理、资源复用和一次解包/一次打包流程。
+- 如果方案可能造成明显帧率下降、成品体积明显变大或构建时间明显变长，
+  必须先向用户说明权衡并取得确认，再执行改动。
+
 ### 内存管理
 
 - **所有创建的对象必须销毁**：`DestroyGroup`, `RemoveLocation`, `DestroyTimer` 等。
@@ -142,3 +152,20 @@ MPQEditor.exe add MyMap.w3x ./MyMap_unpacked\* /r
 - 引用文件时使用相对路径。
 - 提及 API 时给出完整签名。
 - 涉及版本差异时明确标注。
+
+## Process independence
+
+- Warcraft III, World Editor, and the map-editing tool are separate programs.
+  A running game or editor process must not block source inspection, builds,
+  repacks, deployment, or static validation.
+- A full game restart is required only before runtime verification, because
+  the client may keep object and ability caches from an older artifact.
+
+## Silent tool execution
+
+- Every normal GUI or tool build must remain completely silent on Windows.
+- All launched processes and nested descendants, including Worker, injector,
+  Python, Node, Doctor, compaction, taskkill, and save-repair helpers, must use
+  hidden startup information and `CREATE_NO_WINDOW`.
+- No console or terminal window may flash during a build. Child stdout/stderr
+  belongs in the tool log or an internal pipe, never in a visible window.

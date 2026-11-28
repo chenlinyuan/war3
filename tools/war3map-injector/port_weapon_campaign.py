@@ -65,15 +65,11 @@ def replace_rawcode(text: str, old_id: str, new_id: str) -> str:
 def build_warglaive_module(work: Path, item_id: str) -> Path:
     output = work / "warglaive"
     output.mkdir(parents=True, exist_ok=True)
-    (output / "g.j").write_text(
-        replace_rawcode(ITEM.WGL.WGL_V3_GLOBALS, "I106", item_id),
-        encoding="ascii",
-    )
-    (output / "f.j").write_text(
-        replace_rawcode(ITEM.WGL.WGL_V3_FUNCTIONS, "I106", item_id),
-        encoding="utf-8",
-    )
-    (output / "m.j").write_text("call WGL_Init()\n", encoding="ascii")
+    old = b"'I106'"
+    new = ("'%s'" % item_id).encode("ascii")
+    for filename in ("f.j", "g.j", "m.j"):
+        data = (WGL_DIR / filename).read_bytes()
+        (output / filename).write_bytes(data.replace(old, new))
     return output
 
 

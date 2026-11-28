@@ -351,10 +351,12 @@ class MPQArchive:
                 if token.lower().endswith((b".w3x", b".w3m")):
                     add(token.decode("utf-8", "replace"))
 
-        imports = self.read_file("war3campaign.imp")
-        if imports and len(imports) >= 8:
+        for imp_name in ("war3campaign.imp", "war3map.imp"):
+            imports = self.read_file(imp_name)
+            if not imports or len(imports) < 8:
+                continue
             version, count = struct.unpack_from("<II", imports, 0)
-            if version == 1 and 0 <= count <= 100000:
+            if version in (1, 2) and 0 <= count <= 100000:
                 offset = 8
                 for _ in range(count):
                     if offset >= len(imports):
@@ -387,7 +389,12 @@ class MPQArchive:
 
     def _file_key(self, name, block_offset, file_size, flags):
         """计算文件加密密钥。"""
-        key = _hash_string(os.path.basename(name).replace("/", "\\"), MPQ_HASH_FILE_KEY)
+        if isinstance(name, bytes):
+            normalized = name.replace(b"/", b"\\")
+            basename = normalized.rsplit(b"\\", 1)[-1]
+        else:
+            basename = os.path.basename(name).replace("/", "\\")
+        key = _hash_string(basename, MPQ_HASH_FILE_KEY)
         if flags & MPQ_FILE_FIX_KEY:
             key = ((key + block_offset) ^ file_size) & 0xFFFFFFFF
         return key

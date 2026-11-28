@@ -1,15 +1,70 @@
 from __future__ import annotations
 
+import re
+import sys
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
+INJECTOR = ROOT / "tools" / "war3map-injector"
+DOCTOR = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
+sys.path.insert(0, str(INJECTOR))
+sys.path.insert(0, str(DOCTOR))
+
+import universal_talents as UNIVERSAL_TALENTS  # noqa: E402
+
+
 SCRIPT = ROOT / "scripts" / "talent-test" / "f.j"
 GLOBALS = ROOT / "scripts" / "talent-test" / "g.j"
+COMBINED = ROOT / "scripts" / "talent-test" / "_combined.j"
 
 
 class CampaignTalentBalanceTests(unittest.TestCase):
+    def test_audit_requires_hidden_talent_marker(self) -> None:
+        script = COMBINED.read_bytes()
+        text = script.decode("utf-8")
+        match = re.search(r"\bTT_MAX_LEVEL\s*=\s*(\d+)\b", text)
+        self.assertIsNotNone(match)
+        level_cap = int(match.group(1))
+        melee = "boolean TT_MELEE_HERO_TALENTS = true" in text
+
+        UNIVERSAL_TALENTS._verify_script(
+            script,
+            level_cap,
+            "talent fixture",
+            "jass",
+            melee,
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "TT_HideSelectedTalentAbilities",
+        ):
+            UNIVERSAL_TALENTS._verify_script(
+                script.replace(
+                    b"TT_HideSelectedTalentAbilities",
+                    b"TT_HiddenTalentAbilities",
+                ),
+                level_cap,
+                "talent fixture",
+                "jass",
+                melee,
+            )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "TT_RevealSelectedTalentAbilities",
+        ):
+            UNIVERSAL_TALENTS._verify_script(
+                script
+                + b"\n// TT_RevealSelectedTalentAbilities\n",
+                level_cap,
+                "talent fixture",
+                "jass",
+                melee,
+            )
+
     def test_missing_snapshot_uses_conservative_legacy_migration(
         self,
     ) -> None:
@@ -74,7 +129,7 @@ class CampaignTalentBalanceTests(unittest.TestCase):
         self.assertNotIn("CAMPAIGN_ACTIVITY_RECONCILE", script)
         self.assertNotIn("CAMPAIGN_SYNC_RECONCILE", script)
 
-    def test_ui_refresh_does_not_touch_hero_abilities(self) -> None:
+    def test_ui_refresh_keeps_selected_talent_nodes_hidden(self) -> None:
         script = SCRIPT.read_text(encoding="utf-8")
         refresh_start = script.index(
             "function TT_OnTalentUiRebuildTimer takes nothing returns nothing"
@@ -89,28 +144,33 @@ class CampaignTalentBalanceTests(unittest.TestCase):
         self.assertNotIn("SelectHeroSkill", refresh_body)
         self.assertNotIn("TT_TalentAbilityId(100 + i)", refresh_body)
         self.assertIn(
-            "call TT_RevealSelectedTalentAbilities(u)",
+            "call TT_HideSelectedTalentAbilities(u)",
+            refresh_body,
+        )
+        self.assertNotIn(
+            "call BlzUnitHideAbility(u, abilityId, false)",
             refresh_body,
         )
         self.assertIn("event=TALENT_UI_REFRESH", refresh_body)
 
-    def test_selected_talent_nodes_are_visible_after_restore(
+    def test_selected_talent_nodes_stay_hidden_after_restore(
         self,
     ) -> None:
         script = SCRIPT.read_text(encoding="utf-8")
-        reveal_start = script.index(
-            "function TT_RevealSelectedTalentAbilities takes unit u"
+        hide_start = script.index(
+            "function TT_HideSelectedTalentAbilities takes unit u"
         )
-        reveal_end = script.index("endfunction", reveal_start)
-        reveal_body = script[reveal_start:reveal_end]
+        hide_end = script.index("endfunction", hide_start)
+        hide_body = script[hide_start:hide_end]
         self.assertIn(
+            "call BlzUnitHideAbility(u, abilityId, true)",
+            hide_body,
+        )
+        self.assertNotIn(
             "call BlzUnitHideAbility(u, abilityId, false)",
-            reveal_body,
+            hide_body,
         )
-        self.assertIn(
-            "event=TALENT_SELECTED_ABILITY_VISIBLE",
-            reveal_body,
-        )
+        self.assertNotIn("TT_RevealSelectedTalentAbilities", script)
 
         restore_start = script.index(
             "function TT_RestoreTalentState takes unit u"
@@ -118,8 +178,37 @@ class CampaignTalentBalanceTests(unittest.TestCase):
         restore_end = script.index("endfunction", restore_start)
         restore_body = script[restore_start:restore_end]
         self.assertIn(
-            "call TT_RevealSelectedTalentAbilities(u)",
+            "call TT_HideSelectedTalentAbilities(u)",
             restore_body,
+        )
+        capture_start = script.index(
+            "function TT_CaptureTalentState takes unit u"
+        )
+        capture_end = script.index("endfunction", capture_start)
+        capture_body = script[capture_start:capture_end]
+        self.assertIn(
+            "call TT_HideSelectedTalentAbilities(u)",
+            capture_body,
+        )
+        hero_skill_start = script.index(
+            "function TT_OnHeroSkill takes nothing returns nothing"
+        )
+        hero_skill_end = script.index("endfunction", hero_skill_start)
+        hero_skill_body = script[hero_skill_start:hero_skill_end]
+        self.assertIn(
+            'call TT_ApplyTalentSelectionImmediate(u, "HERO_SKILL")',
+            hero_skill_body,
+        )
+        immediate_start = script.index(
+            "function TT_ApplyTalentSelectionImmediate takes"
+        )
+        immediate_end = script.index(
+            "endfunction",
+            immediate_start,
+        )
+        self.assertIn(
+            "call TT_HideSelectedTalentAbilities(u)",
+            script[immediate_start:immediate_end],
         )
 
     def test_talent_balance_tracks_awards_and_selected_tiers(

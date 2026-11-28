@@ -15,8 +15,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DOCTOR = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
 sys.path[:0] = [str(HERE), str(DOCTOR)]
-sys.stdout.reconfigure(errors="replace")
-sys.stderr.reconfigure(errors="replace")
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
 
 import mpq_patch  # noqa: E402
 import war3mpq as W  # noqa: E402

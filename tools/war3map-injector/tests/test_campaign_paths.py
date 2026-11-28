@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,31 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import campaign_paths as C  # noqa: E402
+import mpq_listfile as LISTFILE  # noqa: E402
+from doctor.mpq import mpq_rebuild  # noqa: E402
+
+
+def _write_chapter(path: Path, script: bytes, *, listfile: bool) -> None:
+    mpq_rebuild.write_mpq(
+        str(path),
+        {
+            "war3map.w3i": b"map-info",
+            "war3map.j": script,
+            "war3map.w3t": b"items",
+        },
+        listfile=listfile,
+    )
+
+
+def _write_campaign(path: Path, chapter: bytes) -> None:
+    mpq_rebuild.write_mpq(
+        str(path),
+        {
+            "war3campaign.w3f": b"header\0chapter.w3x\0",
+            "chapter.w3x": chapter,
+        },
+        listfile=False,
+    )
 
 
 class CampaignMetadataTests(unittest.TestCase):
@@ -39,6 +65,69 @@ class CampaignMetadataTests(unittest.TestCase):
             C._resolve_campaign_text("TRIGSTR_25", strings),
             title,
         )
+
+    def test_skipped_chapter_allows_listfile_only_change(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            temp = Path(temp_name)
+            source_chapter = temp / "source.w3x"
+            output_chapter = temp / "output.w3x"
+            _write_chapter(
+                source_chapter,
+                b"function main takes nothing returns nothing\nendfunction\n",
+                listfile=True,
+            )
+            _write_chapter(
+                output_chapter,
+                b"function main takes nothing returns nothing\nendfunction\n",
+                listfile=False,
+            )
+            LISTFILE.preserve_or_sync_listfile(
+                source_chapter,
+                output_chapter,
+            )
+            self.assertNotEqual(
+                source_chapter.read_bytes(),
+                output_chapter.read_bytes(),
+            )
+
+            source = temp / "source.w3n"
+            output = temp / "output.w3n"
+            _write_campaign(source, source_chapter.read_bytes())
+            _write_campaign(output, output_chapter.read_bytes())
+            C.verify_campaign_chapters(
+                source,
+                output,
+                {"chapter.w3x"},
+            )
+
+    def test_skipped_chapter_rejects_real_content_change(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            temp = Path(temp_name)
+            source_chapter = temp / "source.w3x"
+            output_chapter = temp / "output.w3x"
+            _write_chapter(
+                source_chapter,
+                b"function main takes nothing returns nothing\nendfunction\n",
+                listfile=True,
+            )
+            _write_chapter(
+                output_chapter,
+                b"function main takes nothing returns nothing\ncall BJDebugMsg(\"changed\")\nendfunction\n",
+                listfile=False,
+            )
+            source = temp / "source.w3n"
+            output = temp / "output.w3n"
+            _write_campaign(source, source_chapter.read_bytes())
+            _write_campaign(output, output_chapter.read_bytes())
+            with self.assertRaisesRegex(
+                ValueError,
+                "skipped cinematic chapter changed",
+            ):
+                C.verify_campaign_chapters(
+                    source,
+                    output,
+                    {"chapter.w3x"},
+                )
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import shutil
 import subprocess
@@ -40,12 +41,73 @@ DEMON_HUNTER_TALENT_PREFIX = "QD"
 DEMON_HUNTER_SPEED_ID = "DHS0"
 CHOICE_START = 100
 CHILD_START = 200
-ATTRIBUTE_TALENT_LEVELS = 10
 BREAKTHROUGH_SPEED_ID = "T118"
 BREAKTHROUGH_STUN_ID = "T119"
 BREAKTHROUGH_STATUS_ID = "T11A"
 BREAKTHROUGH_BUFF_ID_BASE = "B64D"
 BREAKTHROUGH_BUFF_IDS = (BREAKTHROUGH_BUFF_ID_BASE,)
+ARTIFACT_CONTRACT_TIER2_NODE_START = 500
+ARTIFACT_CONTRACT_TIER6_NODE_START = 503
+ARTIFACT_CONTRACT_NODE_IDS = (
+    "T500", "T501", "T502", "T503", "T504", "T505",
+)
+CONTRACT_PRIMARY_STR_ID = "T250"
+CONTRACT_PRIMARY_AGI_ID = "T251"
+CONTRACT_PRIMARY_INT_ID = "T252"
+CONTRACT_BALANCE_ID = "T253"
+CONTRACT_DOUBLE_STR_ID = "T254"
+CONTRACT_DOUBLE_AGI_ID = "T255"
+CONTRACT_DOUBLE_INT_ID = "T256"
+CONTRACT_BALANCE_DOUBLE_ID = "T259"
+CONTRACT_SEALED_ALL_STATS_ID = "T25A"
+CONTRACT_SEALED_LIFE_ID = "T257"
+CONTRACT_SEALED_MANA_ID = "T258"
+CONTRACT_SEALED_PENALTY_BOOK_ID = "A18F"
+CONTRACT_CHILD_IDS = (
+    CONTRACT_PRIMARY_STR_ID,
+    CONTRACT_PRIMARY_AGI_ID,
+    CONTRACT_PRIMARY_INT_ID,
+    CONTRACT_BALANCE_ID,
+    CONTRACT_DOUBLE_STR_ID,
+    CONTRACT_DOUBLE_AGI_ID,
+    CONTRACT_DOUBLE_INT_ID,
+    CONTRACT_BALANCE_DOUBLE_ID,
+    CONTRACT_SEALED_ALL_STATS_ID,
+    CONTRACT_SEALED_LIFE_ID,
+    CONTRACT_SEALED_MANA_ID,
+)
+SEALED_ARTIFACT_HAND_ID = "I107"
+SEALED_ARTIFACT_WARGLAIVE_ID = "I108"
+SEALED_ARTIFACT_FROSTMOURNE_ID = "I109"
+ARTIFACT_UNSEAL_ITEM_ID = "I10A"
+ARTIFACT_UNSEAL_MARKER_ID = "T481"
+SEALED_ARTIFACT_IDS = (
+    SEALED_ARTIFACT_HAND_ID,
+    SEALED_ARTIFACT_WARGLAIVE_ID,
+    SEALED_ARTIFACT_FROSTMOURNE_ID,
+)
+ARTIFACT_IDS = (
+    "I103", "I105", "I106",
+    SEALED_ARTIFACT_HAND_ID,
+    SEALED_ARTIFACT_WARGLAIVE_ID,
+    SEALED_ARTIFACT_FROSTMOURNE_ID,
+)
+SEALED_HAND_BASH_ID = "A180"
+SEALED_HAND_INT_ID = "A182"
+SEALED_GLAIVE_AGILITY_ID = "A183"
+SEALED_GLAIVE_SPEED_ID = "A184"
+SEALED_GLAIVE_JUDGMENT_ID = "A185"
+SEALED_GLAIVE_WAVE_ID = "A186"
+SEALED_FROST_ATTACK_ID = "A187"
+SEALED_FROST_SPEED_ID = "A188"
+SEALED_FROST_REGEN_ID = "A189"
+SEALED_FROST_NOVA_ID = "A18A"
+ARTIFACT_UNSEAL_ABILITY_ID = "A18B"
+SEALED_FINGER_ABILITY_ID = "A18C"
+CRITICAL_STRIKE_CHILD_ID = "T212"
+MAGIC_RESIST_CHILD_ID = "T213"
+RESOLVE_CHILD_ID = "T214"
+SPELL_CRIT_CHILD_ID = "T215"
 FULL_PORT = HERE / "port_alas_jass_map.py"
 TALENT_SCRIPT = ROOT / "scripts" / "talent-test"
 WING_CONFIG = "wings_config_forsaken_301"
@@ -73,6 +135,15 @@ ICON_INT = r"ReplaceableTextures\CommandButtons\BTNBrilliance.dds"
 ICON_LIFE = r"ReplaceableTextures\CommandButtons\BTNRejuvenation.dds"
 ICON_MANA = r"ReplaceableTextures\CommandButtons\BTNWellSpring.dds"
 ICON_BALANCE = r"ReplaceableTextures\CommandButtons\BTNSpiritLink.dds"
+ICON_ARTIFACT_GENERIC = (
+    r"ReplaceableTextures\CommandButtons\BTNOrbOfCorruption.blp"
+)
+ICON_PRIMARY_ATTRIBUTE = (
+    r"ReplaceableTextures\CommandButtons\BTNManual3.blp"
+)
+ICON_BALANCED_ATTRIBUTE = (
+    r"ReplaceableTextures\CommandButtons\BTNManual2.blp"
+)
 ICON_MOVEMENT = r"ReplaceableTextures\CommandButtons\BTNBlink.dds"
 ICON_TALENT = r"ReplaceableTextures\CommandButtons\BTNTomeRed.blp"
 ICON_CLEAVE = (
@@ -96,12 +167,30 @@ ICON_IMMOLATION = (
 ICON_EVASION = (
     r"ReplaceableTextures\CommandButtons\BTNEvasion.dds"
 )
+ICON_VAMPIRIC = (
+    r"ReplaceableTextures\CommandButtons\BTNVampiricAura.blp"
+)
+ICON_SPELL_VAMP = (
+    r"ReplaceableTextures\CommandButtons\BTNNecromancerAdept.blp"
+)
 ICON_METAMORPHOSIS = (
     r"ReplaceableTextures\CommandButtons\BTNMetamorphosis.dds"
 )
 ICON_HAND = (
     r"ReplaceableTextures\CommandButtons"
     r"\BTNArchimondeHand_30HD.blp"
+)
+ICON_ARMOR = (
+    r"ReplaceableTextures\CommandButtons\BTNHumanArmorUpOne.blp"
+)
+ICON_CRIT = (
+    r"ReplaceableTextures\CommandButtons\BTNCriticalStrike.blp"
+)
+ICON_COOLDOWN = (
+    r"ReplaceableTextures\CommandButtons\BTNStaffOfTeleportation.blp"
+)
+ICON_SPELL_CRIT = (
+    r"ReplaceableTextures\CommandButtons\BTNInnerFire.blp"
 )
 ICON_GLAIVE = (
     r"ReplaceableTextures\CommandButtons"
@@ -114,8 +203,42 @@ ICON_FROST = (
 ICON_BACKPACK = (
     r"ReplaceableTextures\CommandButtons\BTNbackpack.blp"
 )
-BACKPACK_TOOLTIP = (
-    "打开后可查看 30 格背包、装备栏、属性面板和天赋面板。"
+BACKPACK_NAME = "背包"
+BACKPACK_TOOLTIP = "点击打开背包，可存放额外物品。"
+BACKPACK_DESCRIPTION = "背包"
+SEALED_PENALTY_DESCRIPTION = (
+    "|cffff4444封印反噬：最大生命 -400，最大魔法 -200，全属性 -5。|r|n"
+)
+SEALED_HAND_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
+    "智力 +5|n"
+    "|cff5ddf26弱化死亡之指：对英雄造成 智力×5 伤害；"
+    "对非英雄造成 智力×10 伤害。|r|n"
+    "|cff5ddf26弱化重击：攻击时有 4% 概率造成 300 点"
+    "额外伤害并眩晕。|r|n"
+    "|cff5ddf26夺魂：死亡之指击杀英雄时永久 +1 智力；|r|n"
+    "|cff5ddf26击杀等级≥8 或最大生命≥2000 的强敌时，"
+    "有 5% 概率永久 +1 智力。|r|n"
+    "|cff66ccff装备后获得技能：死亡之指（F）。|r"
+)
+SEALED_GLAIVE_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
+    "敏捷 +10|n"
+    "|cff5ddf26攻击速度 +30%。|r|n"
+    "|cff5ddf26封印裂波：普通攻击 15%，"
+    "攻击英雄 30%，暴击 30%。|r|n"
+    "|cff5ddf26裂波对路径敌人造成 50 + 敏捷×50% 伤害。|r|n"
+    "|cff5ddf26邪魂淬炼：基础攻击有 2% 概率永久 +1 敏捷。|r|n"
+    "不提供雷霆冲锋。"
+)
+SEALED_FROST_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
+    "攻击力 +15|n"
+    "攻击速度 +25%|n"
+    "魔法回复 +50%|n"
+    "|cff5ddf26封印霜冻新星：普通攻击有 15% 概率触发；|r|n"
+    "|cff5ddf26对 250 范围敌人造成 50 + 力量×2 伤害"
+    "并减速 4 秒。|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有 2% 概率永久 +1 力量；|r|n"
+    "|cff5ddf26击杀英雄时为 25%。|r|n"
+    "不提供冰封践踏。"
 )
 
 
@@ -141,7 +264,15 @@ def node_id(tier: int, choice: int) -> str:
     return "T%03d" % (CHOICE_START + tier * CHOICES_PER_TIER + choice)
 
 
-def tier_node_id(tier: int, choice: int) -> str:
+def tier_node_id(
+    tier: int,
+    choice: int,
+    artifact_contract: bool = False,
+) -> str:
+    if artifact_contract and tier == 1:
+        return "T%03d" % (ARTIFACT_CONTRACT_TIER2_NODE_START + choice)
+    if artifact_contract and tier == 5:
+        return "T%03d" % (ARTIFACT_CONTRACT_TIER6_NODE_START + choice)
     return node_id(TIER_SLOT_ORDER[tier], choice)
 
 
@@ -212,70 +343,52 @@ def attribute_entry(
     )
 
 
-def cleave_radius(level: int) -> float:
-    return float(min(500, 275 + level * 25))
-
-
-def breakthrough_damage(level: int) -> int:
-    return 60 + level * 15
-
-
-def breakthrough_radius() -> int:
-    return 250
-
-
-def incinerate_stack_damage(level: int) -> float:
-    return float(3 + level)
-
-
-def incinerate_explosion_damage(level: int) -> float:
-    return float(80 + level * 20)
-
-
-def stat_talent_entry(
+def scaling_attribute_entry(
     ident: str,
-    old: str,
     name: str,
-    icon: str,
-    tips: list[str],
-    fields_for_level,
+    tip: str,
+    field_id: str,
 ) -> dict[str, object]:
-    if len(tips) != ATTRIBUTE_TALENT_LEVELS:
-        raise ValueError("attribute talent tooltip count mismatch")
     mods = [
         mod("anam", name),
-        mod("aart", icon),
-        mod("arar", icon),
-        mod("alev", ATTRIBUTE_TALENT_LEVELS),
+        mod("alev", CONTRACT_ATTRIBUTE_LEVEL_CAP + 1),
         mod("aite", 1),
         mod("aher", 0),
     ]
-    for level in range(1, ATTRIBUTE_TALENT_LEVELS + 1):
-        mods.append(mod("atp1", name, level=level))
-        mods.append(mod("aub1", tips[level - 1], level=level))
-        mods.extend(fields_for_level(level))
-    return {"old": old, "new": ident, "mods": mods}
+    for level in range(1, CONTRACT_ATTRIBUTE_LEVEL_CAP + 2):
+        mods.extend([
+            mod("atp1", name, level=level, column=1),
+            mod("aub1", tip, level=level, column=1),
+            mod(field_id, level - 1, level=level, column=1),
+        ])
+    return {"old": "AIst", "new": ident, "mods": mods}
 
 
 def marker_talent_entry(
     ident: str,
     name: str,
     icon: str,
-    tips: list[str],
+    tip: str,
 ) -> dict[str, object]:
-    return stat_talent_entry(
+    if ident == "T503":
+        tip = (
+            "若有本命神器，获得一次性解封符。|n"
+            "若有本源专精，主属性额外 +15。|n"
+            "若有均衡契约，三属性额外各 +8。|n"
+            "可将一件封印神器原位替换为完整神器。"
+        )
+    return ability_entry(
         ident,
         "AIst",
         name,
-        icon,
-        tips,
-        lambda level: [
-            mod("Istr", 0, O.T_INT, level=level, column=3),
-            mod("Iagi", 0, O.T_INT, level=level, column=1),
-            mod("Iint", 0, O.T_INT, level=level, column=2),
+        tip,
+        icon=icon,
+        extra=[
+            mod("Istr", 0, O.T_INT, level=1, column=3),
+            mod("Iagi", 0, O.T_INT, level=1, column=1),
+            mod("Iint", 0, O.T_INT, level=1, column=2),
         ],
     )
-
 
 def book_entry(
     ident: str,
@@ -301,7 +414,10 @@ def book_entry(
     )
 
 
-def talent_entry(ident: str) -> dict[str, object]:
+def talent_entry(
+    ident: str,
+    artifact_contract: bool = False,
+) -> dict[str, object]:
     mods = [
         mod("anam", "通用天赋"),
         mod("aart", ICON_TALENT),
@@ -317,13 +433,19 @@ def talent_entry(ident: str) -> dict[str, object]:
     for tier in range(TIER_COUNT):
         mods.append(mod(
             "aabi",
-            ",".join(tier_node_id(tier, choice) for choice in range(3)),
+            ",".join(
+                tier_node_id(tier, choice, artifact_contract)
+                for choice in range(3)
+            ),
             level=tier + 1,
         ))
     return {"old": OPENER_ID, "new": ident, "mods": mods}
 
 
-def demon_hunter_talent_entry(ident: str) -> dict[str, object]:
+def demon_hunter_talent_entry(
+    ident: str,
+    artifact_contract: bool = False,
+) -> dict[str, object]:
     mods = [
         mod("anam", "恶魔猎手天赋"),
         mod("aart", ICON_METAMORPHOSIS),
@@ -348,7 +470,10 @@ def demon_hunter_talent_entry(ident: str) -> dict[str, object]:
     for tier in range(DEMON_HUNTER_TIER_COUNT, TIER_COUNT):
         mods.append(mod(
             "aabi",
-            ",".join(tier_node_id(tier, choice) for choice in range(3)),
+            ",".join(
+                tier_node_id(tier, choice, artifact_contract)
+                for choice in range(3)
+            ),
             level=tier + 1,
         ))
     return {"old": OPENER_ID, "new": ident, "mods": mods}
@@ -406,10 +531,10 @@ def backpack_entry(ident: str, talent: str) -> dict[str, object]:
         "old": "ebac",
         "new": ident,
         "mods": [
-            mod("unam", "\u82f1\u96c4\u88c5\u5907\u80cc\u5305"),
-            mod("utip", "\u82f1\u96c4\u88c5\u5907\u80cc\u5305"),
+            mod("unam", BACKPACK_NAME),
+            mod("utip", "\u80cc\u5305"),
             mod("utub", BACKPACK_TOOLTIP),
-            mod("ides", BACKPACK_TOOLTIP),
+            mod("ides", BACKPACK_DESCRIPTION),
             mod("iabi", "AIni,AEqu,ASde," + talent),
             mod("icid", "AIni"),
             mod("iico", ICON_BACKPACK),
@@ -438,14 +563,14 @@ def breakthrough_speed_entry() -> dict[str, object]:
         mods.append(
             mod(
                 "aub1",
-                "攻击速度 +%d%%。" % ((level - 1) * 10),
+                "攻击速度 +%d%%。" % ((level - 1) * 7),
                 level=level,
             )
         )
         mods.append(
             mod(
                 "Isx1",
-                (level - 1) * 0.10,
+                (level - 1) * 0.07,
                 O.T_UNREAL,
                 level=level,
                 column=1,
@@ -459,7 +584,7 @@ def breakthrough_stun_entry() -> dict[str, object]:
         BREAKTHROUGH_STUN_ID,
         "AOws",
         "破势追击·战争践踏",
-        "造成 1.5 秒眩晕，伤害由破势追击脚本单独结算。",
+        "造成 1 秒眩晕，伤害由破势追击脚本单独结算。",
         icon=ICON_BREAKTHROUGH,
         item_ability=0,
         hero_ability=0,
@@ -467,8 +592,8 @@ def breakthrough_stun_entry() -> dict[str, object]:
             mod("atar", "ground,air,enemy,neutral,vulnerable", O.T_STRING, level=1),
             mod("aare", 250.0, O.T_UNREAL, level=1),
             mod("Wrs1", 0.0, O.T_UNREAL, level=1, column=1),
-            mod("adur", 1.5, O.T_UNREAL, level=1),
-            mod("ahdu", 1.5, O.T_UNREAL, level=1),
+            mod("adur", 1.0, O.T_UNREAL, level=1),
+            mod("ahdu", 1.0, O.T_UNREAL, level=1),
             mod("acdn", 0.0, O.T_UNREAL, level=1),
             mod("amcs", 0, O.T_INT, level=1),
             mod("acat", "", O.T_STRING),
@@ -497,7 +622,7 @@ def breakthrough_status_entry(
             mod(
                 "aub1",
                 "破势 %d/5：攻击速度 +%d%%。"
-                % (level, level * 10),
+                % (level, level * 7),
                 level=level,
             )
         )
@@ -528,8 +653,8 @@ def breakthrough_buff_entries(
                 mod("ftip", "破势"),
                 mod(
                     "fube",
-                    "连续攻击同一目标时，每层攻击速度 +10%，最多 5 层。"
-                    "满 5 层后的下一次攻击触发战争践踏并眩晕 1.5 秒。",
+                    "连续攻击同一目标时，每层攻击速度 +7%，最多 5 层。"
+                    "满 5 层后的下一次攻击触发战争践踏并眩晕 1 秒。",
                 ),
                 mod("fart", ICON_BREAKTHROUGH),
             ],
@@ -537,19 +662,391 @@ def breakthrough_buff_entries(
     ]
 
 
+def sealed_artifact_ability_entries() -> list[dict[str, object]]:
+    wing_config = importlib.import_module(WING_CONFIG)
+    finger_range = float(
+        wing_config.COMMON.get("finger_range", 800.0)
+    )
+    finger_levels = wing_config.finger_level_table(
+        wing_config.COMMON
+    )
+    judgment_description = (
+        "普通攻击有 15% 概率触发；攻击英雄时 30%，暴击时 30%。"
+        "释放一道邪焰裂波，对路径上的所有敌人造成 50 点基础伤害，"
+        "并额外造成等同于敏捷 50% 的伤害。"
+    )
+    finger_icon = (
+        r"ReplaceableTextures\CommandButtons"
+        r"\BTNCorpseExplode.blp"
+    )
+    finger_tip = (
+        "对英雄造成 智力×5 点伤害，对非英雄单位造成 智力×10 点伤害。"
+        "冷却时间和魔法消耗随智力降低。"
+    )
+    finger_targets = (
+        "air,ground,hero,nonhero,ancient,nonancient,"
+        "structure,enemy,neutral"
+    )
+    finger_mods = [
+        mod("alev", 7),
+        mod("aart", finger_icon),
+        mod("arar", finger_icon),
+        mod("ahky", "F"),
+        mod("alig", str(wing_config.COMMON.get(
+            "finger_lightning",
+            "AFOD",
+        ))),
+        mod(
+            "atat",
+            r"Abilities\Spells\Demon\DemonBoltImpact"
+            r"\DemonBoltImpact.mdl",
+        ),
+        mod("acat", ""),
+        mod("aeat", ""),
+        mod(
+            "aefs",
+            str(wing_config.COMMON.get(
+                "finger_sound_label",
+                "SoulPreservation",
+            )),
+        ),
+    ]
+    for level, (cooldown, mana) in enumerate(
+        finger_levels,
+        start=1,
+    ):
+        finger_mods.extend([
+            # A18C is an independent native ANfd clone. Copy every
+            # gameplay field instead of inheriting from the map-level A100.
+            mod("atar", finger_targets, level=level),
+            mod("aran", finger_range, O.T_UNREAL, level=level),
+            mod("Nfd1", 0.25, O.T_UNREAL, level=level, column=1),
+            mod("Nfd2", 1.0, O.T_UNREAL, level=level, column=2),
+            mod("Nfd3", 0.0, O.T_UNREAL, level=level, column=3),
+            mod("acdn", cooldown, O.T_UNREAL, level=level),
+            mod("amcs", mana, O.T_INT, level=level),
+        ])
+        if level > 1:
+            finger_mods.extend([
+                mod("atp1", "死亡之指", level=level),
+                mod("aub1", finger_tip, level=level),
+            ])
+    return [
+        ability_entry(
+            SEALED_FINGER_ABILITY_ID,
+            "ANfd",
+            "死亡之指",
+            finger_tip,
+            icon=finger_icon,
+            extra=finger_mods,
+        ),
+        ability_entry(
+            SEALED_HAND_BASH_ID,
+            "AHbh",
+            "封印·弱化重击",
+            "攻击时有 4% 概率造成 300 点额外伤害并眩晕。",
+            icon=ICON_HAND,
+            extra=[
+                mod("Hbh1", 4.0, O.T_UNREAL, level=1, column=1),
+                mod("Hbh3", 300.0, O.T_UNREAL, level=1, column=3),
+            ],
+        ),
+        ability_entry(
+            SEALED_HAND_INT_ID,
+            "AIi1",
+            "封印·魔神之握·智力",
+            "智力 +5。",
+            icon=ICON_HAND,
+            extra=[mod("Iint", 5, level=1, column=2)],
+        ),
+        ability_entry(
+            SEALED_GLAIVE_AGILITY_ID,
+            "AIa1",
+            "封印·埃辛诺斯战刃·敏捷",
+            "敏捷 +10。",
+            icon=ICON_GLAIVE,
+            extra=[mod("Iagi", 10, level=1, column=1)],
+        ),
+        ability_entry(
+            SEALED_GLAIVE_SPEED_ID,
+            "AIsx",
+            "封印·埃辛诺斯战刃·攻速",
+            "攻击速度 +30%。",
+            icon=ICON_GLAIVE,
+            extra=[
+                mod("Isx1", 0.30, O.T_UNREAL, level=1, column=1),
+            ],
+        ),
+        ability_entry(
+            SEALED_GLAIVE_JUDGMENT_ID,
+            "AHTj",
+            "封印裂波",
+            judgment_description,
+            icon=ICON_GLAIVE,
+            extra=[
+                mod("opp1", SEALED_GLAIVE_WAVE_ID, level=1, column=1),
+                mod("opp2", 100, level=1, column=2),
+                mod("opp3", 1, level=1, column=3),
+                mod("oap1", 15, level=1, column=4),
+                mod("oap2", 30, level=1, column=5),
+                mod("oap3", 15, level=1, column=6),
+                mod("oap4", 30, level=1, column=7),
+                mod("ahky", "", O.T_STRING),
+                mod("arhk", "", O.T_STRING),
+            ],
+        ),
+        ability_entry(
+            SEALED_GLAIVE_WAVE_ID,
+            "AHTs",
+            "封印裂波",
+            judgment_description,
+            icon=ICON_GLAIVE,
+            item_ability=0,
+            extra=[
+                mod("Osh1", 0.0, O.T_UNREAL, level=1, column=1),
+            ],
+        ),
+        ability_entry(
+            SEALED_FROST_ATTACK_ID,
+            "AIat",
+            "封印·霜之哀伤·攻击",
+            "攻击力 +15。",
+            icon=ICON_FROST,
+            extra=[mod("Iatt", 15, level=1, column=1)],
+        ),
+        ability_entry(
+            SEALED_FROST_SPEED_ID,
+            "AIsx",
+            "封印·霜之哀伤·攻速",
+            "攻击速度 +25%。",
+            icon=ICON_FROST,
+            extra=[
+                mod("Isx1", 0.25, O.T_UNREAL, level=1, column=1),
+            ],
+        ),
+        ability_entry(
+            SEALED_FROST_REGEN_ID,
+            "AIrm",
+            "封印·霜之哀伤·回复",
+            "魔法回复 +50%。",
+            icon=ICON_FROST,
+            extra=[
+                mod("Imrp", 0.5, O.T_UNREAL, level=1, column=1),
+            ],
+        ),
+        ability_entry(
+            SEALED_FROST_NOVA_ID,
+            "AUfn",
+            "封印霜冻新星",
+            (
+                "普通攻击有 15% 概率释放霜冻新星，对 250 范围敌人"
+                "造成 50 + 2×力量 的伤害并减速 4 秒。"
+            ),
+            icon=ICON_FROST,
+            extra=[
+                mod("acdn", 0.0, O.T_UNREAL, level=1),
+                mod("amcs", 0, level=1),
+                mod("aare", 250.0, O.T_UNREAL, level=1),
+                mod("Ufn1", 0.0, O.T_UNREAL, level=1, column=1),
+                mod("Ufn2", 0.0, O.T_UNREAL, level=1, column=2),
+                mod(
+                    "atar",
+                    "ground,air,organic,enemy,neutral",
+                    level=1,
+                ),
+                mod("adur", 4.0, O.T_UNREAL, level=1),
+                mod("ahdu", 4.0, O.T_UNREAL, level=1),
+            ],
+        ),
+        ability_entry(
+            ARTIFACT_UNSEAL_ABILITY_ID,
+            "ANcl",
+            "使用解封符",
+            (
+                "点击后消耗，将一件封印神器原位替换为对应的完整神器。"
+                "多件封印神器或已有其他神器时不会消耗。"
+            ),
+            icon=ICON_TALENT,
+            extra=[
+                mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
+                mod("Ncl2", 0, level=1, column=2),
+                mod("Ncl3", 1, level=1, column=3),
+                mod("Ncl4", 0.0, O.T_UNREAL, level=1, column=4),
+                mod("Ncl5", 1, level=1, column=5),
+                mod("Ncl6", "channel", level=1, column=6),
+                mod("acdn", 0.0, O.T_UNREAL, level=1),
+                mod("amcs", 0, level=1),
+                mod("acat", "", O.T_STRING),
+            ],
+        ),
+    ]
+
+
+def artifact_contract_child_entries() -> list[dict[str, object]]:
+    return [
+        attribute_entry(
+            CONTRACT_PRIMARY_STR_ID,
+            "隐藏·主属性力量",
+            ICON_STR,
+            (15, 0, 0),
+            tip="主属性为力量时，力量 +15。",
+        ),
+        attribute_entry(
+            CONTRACT_PRIMARY_AGI_ID,
+            "隐藏·主属性敏捷",
+            ICON_AGI,
+            (0, 15, 0),
+            tip="主属性为敏捷时，敏捷 +15。",
+        ),
+        attribute_entry(
+            CONTRACT_PRIMARY_INT_ID,
+            "隐藏·主属性智力",
+            ICON_INT,
+            (0, 0, 15),
+            tip="主属性为智力时，智力 +15。",
+        ),
+        attribute_entry(
+            CONTRACT_BALANCE_ID,
+            "隐藏·均衡契约",
+            ICON_BALANCE,
+            (8, 8, 8),
+            tip="力量、敏捷、智力各 +8。",
+        ),
+        attribute_entry(
+            CONTRACT_DOUBLE_STR_ID,
+            "隐藏·本源专精力量倍增",
+            ICON_STR,
+            (15, 0, 0),
+            tip="属性倍增：主属性为力量时，再增加力量 +15。",
+        ),
+        attribute_entry(
+            CONTRACT_DOUBLE_AGI_ID,
+            "隐藏·本源专精敏捷倍增",
+            ICON_AGI,
+            (0, 15, 0),
+            tip="属性倍增：主属性为敏捷时，再增加敏捷 +15。",
+        ),
+        attribute_entry(
+            CONTRACT_DOUBLE_INT_ID,
+            "隐藏·本源专精智力倍增",
+            ICON_INT,
+            (0, 0, 15),
+            tip="属性倍增：主属性为智力时，再增加智力 +15。",
+        ),
+        attribute_entry(
+            CONTRACT_BALANCE_DOUBLE_ID,
+            "隐藏·均衡契约倍增",
+            ICON_BALANCE,
+            (8, 8, 8),
+            tip="属性倍增：均衡契约的力量、敏捷、智力再各 +8。",
+        ),
+        ability_entry(
+            CONTRACT_SEALED_LIFE_ID,
+            "AIl3",
+            "隐藏·封印反噬生命",
+            "封印反噬：最大生命 -400。",
+            extra=[
+                mod("Ilif", -400, level=1, column=1),
+            ],
+        ),
+        ability_entry(
+            CONTRACT_SEALED_MANA_ID,
+            "AMMq",
+            "隐藏·封印反噬魔法",
+            "封印反噬：最大魔法 -200。",
+            extra=[
+                mod("Iman", -200, level=1, column=1),
+            ],
+        ),
+        attribute_entry(
+            CONTRACT_SEALED_ALL_STATS_ID,
+            "隐藏·封印反噬属性",
+            ICON_BALANCE,
+            (-5, -5, -5),
+            tip="封印反噬：全属性 -5。",
+        ),
+        book_entry(
+            CONTRACT_SEALED_PENALTY_BOOK_ID,
+            "封印反噬",
+            "携带封印神器时最大生命 -400、最大魔法 -200。",
+            [
+                CONTRACT_SEALED_LIFE_ID,
+                CONTRACT_SEALED_MANA_ID,
+                CONTRACT_SEALED_ALL_STATS_ID,
+            ],
+        ),
+    ]
+
+
+def artifact_contract_talent_entries() -> list[dict[str, object]]:
+    return [
+        marker_talent_entry(
+            "T500",
+            "本命神器",
+            ICON_ARTIFACT_GENERIC,
+            (
+                "按主属性发放对应封印神器。|n"
+                "力量：封印·霜之哀伤|n"
+                "敏捷：封印·埃辛诺斯战刃|n"
+                "智力：封印·魔神之握"
+            ),
+        ),
+        marker_talent_entry(
+            "T501",
+            "本源专精",
+            ICON_PRIMARY_ATTRIBUTE,
+            "主属性 +15。",
+        ),
+        marker_talent_entry(
+            "T502",
+            "均衡契约",
+            ICON_BALANCED_ATTRIBUTE,
+            "力量、敏捷、智力各 +8。",
+        ),
+        marker_talent_entry(
+            "T503",
+            "契约觉醒",
+            ICON_TALENT,
+            ""
+                "力量、敏捷、智力总值各提高一倍。"
+                ""
+                "原位替换为完整神器。"
+        ),
+        marker_talent_entry(
+            "T504",
+            "时之回响",
+            ICON_COOLDOWN,
+            "施放主动技能后，该技能剩余冷却时间额外减少 5 秒。",
+        ),
+        marker_talent_entry(
+            "T505",
+            "咒法暴击",
+            ICON_SPELL_CRIT,
+            "法术暴击几率 +20%，法术暴击伤害 +50%。",
+        ),
+    ]
+
+
 def build_entries(
     breakthrough_buff_id: str = BREAKTHROUGH_BUFF_ID_BASE,
     melee_hero_talents: bool = False,
+    artifact_contract: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         *[
-            talent_entry(talent_pool_id(index))
+            talent_entry(talent_pool_id(index), artifact_contract)
             for index in range(HERO_POOL_SIZE)
         ],
         attribute_entry(MARKER_ID, "天赋初始化标记", ICON_TALENT, (0, 0, 0)),
         attribute_entry(
             ARTIFACT_MARKER_ID,
             "神器领取标记",
+            ICON_TALENT,
+            (0, 0, 0),
+        ),
+        attribute_entry(
+            ARTIFACT_UNSEAL_MARKER_ID,
+            "Unseal Marker",
             ICON_TALENT,
             (0, 0, 0),
         ),
@@ -568,36 +1065,36 @@ def build_entries(
         book_entry(
             node_id(0, 0),
             "生生不息",
-            "最大生命 +200，生命恢复 +6/秒。",
+            "最大生命 +200，生命恢复 +8/秒。",
             [child_id(0), child_id(1)],
             icon=ICON_LIFE,
         ),
         book_entry(
             node_id(0, 1),
             "灵泉不竭",
-            "最大魔法 +100，魔法恢复 +2/秒。",
+            "最大魔法 +100，魔法恢复 +3/秒。",
             [child_id(2), child_id(3)],
             icon=ICON_MANA,
         ),
         book_entry(
             node_id(0, 2),
             "阴阳调和",
-            "最大生命 +100，最大魔法 +50，生命恢复 +3/秒，魔法恢复 +1/秒。",
+            "最大生命 +100，最大魔法 +50，生命恢复 +4/秒，魔法恢复 +1.5/秒。",
             [child_id(i) for i in range(4, 8)],
             icon=ICON_BALANCE,
         ),
         ability_entry(
-            node_id(1, 0), "AIsx", "疾风骤雨", "攻击速度 +50%。",
-            extra=[mod("Isx1", 0.50, O.T_UNREAL, level=1, column=1)],
+            node_id(1, 0), "AIsx", "疾风骤雨", "攻击速度 +35%。",
+            extra=[mod("Isx1", 0.35, O.T_UNREAL, level=1, column=1)],
         ),
         ability_entry(
-            node_id(1, 1), "AIms", "踏雪无痕", "移动速度 +100。",
-            extra=[mod("Imvb", 100, level=1, column=1)],
+            node_id(1, 1), "AIms", "踏雪无痕", "移动速度 +70。",
+            extra=[mod("Imvb", 70, level=1, column=1)],
         ),
         book_entry(
             node_id(1, 2),
             "身法兼备",
-            "攻击速度 +25%，移动速度 +50。",
+            "攻击速度 +20%，移动速度 +40。",
             [child_id(8), child_id(9)],
             icon=ICON_MOVEMENT,
         ),
@@ -605,39 +1102,25 @@ def build_entries(
             node_id(2, 0),
             "力破千军",
             ICON_CLEAVE,
-            [
-                "仅近战攻击生效。普通攻击对主目标周围 %d 范围敌人造成 35%% 本次伤害。"
-                "力量越高，分裂范围越大。" % int(cleave_radius(level))
-                for level in range(1, ATTRIBUTE_TALENT_LEVELS + 1)
-            ],
+            "仅近战普通攻击生效。对主目标周围 350 范围敌人造成本次伤害的 20%。",
         ),
         marker_talent_entry(
             node_id(2, 1),
             "破势追击",
             ICON_BREAKTHROUGH,
-            [
-                "连续攻击同一目标时，每次获得 1 层破势，每层攻速 +10%%，"
-                "最多 5 层。满 5 层后的下一次同目标攻击触发战争践踏，"
-                "对目标周围 %d 范围造成 %d 点伤害并清空层数。"
-                "切换目标或停手 3 秒会断连。敏捷提高践踏伤害。"
-                % (breakthrough_radius(), breakthrough_damage(level))
-                for level in range(1, ATTRIBUTE_TALENT_LEVELS + 1)
-            ],
+            "连续攻击同一目标时，每层攻击速度 +7%，最多 5 层。"
+            "满 5 层后的下一次同目标攻击触发 250 范围战争践踏，"
+            "造成 90 点伤害并眩晕 1 秒，同时清空层数。"
+            "切换目标或停手 3 秒会断连。",
         ),
         marker_talent_entry(
             node_id(2, 2),
             "燃灰",
             ICON_INCINERATE,
-            [
-                "普通攻击连续命中同一目标时，第 N 次附加 N×%d 火焰伤害；"
-                "带燃灰效果的目标死亡时，对周围 250 范围造成 %d 点伤害。"
-                "智力越高，燃灰叠伤与爆炸越强。"
-                % (
-                    int(incinerate_stack_damage(level)),
-                    int(incinerate_explosion_damage(level)),
-                )
-                for level in range(1, ATTRIBUTE_TALENT_LEVELS + 1)
-            ],
+            "连续攻击同一目标时叠加燃灰，最多 5 层；"
+            "每次攻击追加层数×6 点伤害。"
+            "带燃灰效果的目标死亡时，对周围 250 范围造成 120 点伤害。"
+            "切换目标或停手 4 秒会断连。",
         ),
         ability_entry(
             node_id(3, 0),
@@ -660,35 +1143,24 @@ def build_entries(
             "主动技能伤害 +20%。",
             extra=[mod("Isa1", 0.20, O.T_UNREAL, level=1, column=1)],
         ),
-        ability_entry(
+        marker_talent_entry(
             node_id(4, 0),
-            "AHss",
             "金刚不坏",
-            "受到的所有伤害 -15%。",
-            extra=[
-                mod("Ssk1", 0.0, O.T_UNREAL, level=1, column=1),
-                mod("Ssk2", 0.0, O.T_UNREAL, level=1, column=2),
-                mod("Ssk3", 0.0, O.T_UNREAL, level=1, column=3),
-                mod("Ssk4", 0, level=1, column=4),
-                mod("Ssk5", 0, level=1, column=5),
-            ],
+            ICON_ARMOR,
+            "斗志 +15%，魔法抗性 +15%。",
         ),
-        ability_entry(
+        marker_talent_entry(
             node_id(4, 1),
-            "AOcr",
             "致命锋芒",
+            ICON_CRIT,
             "普通攻击有 25% 概率造成 2 倍伤害。",
-            extra=[
-                mod("Ocr1", 25.0, O.T_UNREAL, level=1, column=1),
-                mod("Ocr2", 2.0, O.T_UNREAL, level=1, column=2),
-            ],
         ),
-        ability_entry(
+        attribute_entry(
             node_id(4, 2),
-            "AEev",
-            "鬼影迷踪",
-            "普通攻击有 25% 概率被闪避。",
-            extra=[mod("Eev1", 0.25, O.T_UNREAL, level=1, column=1)],
+            "双吸血",
+            ICON_VAMPIRIC,
+            (0, 0, 0),
+            tip="攻击吸血 +20%，法术吸血 +15%。",
         ),
         attribute_entry(
             node_id(5, 0),
@@ -716,16 +1188,16 @@ def build_entries(
             extra=[mod("Ilif", 200, level=1, column=1)],
         ),
         ability_entry(
-            child_id(1), "Arel", "生命恢复 +6", "生命恢复 +6/秒。",
-            extra=[mod("Ihpr", 6, level=1, column=1)],
+            child_id(1), "Arel", "生命恢复 +8", "生命恢复 +8/秒。",
+            extra=[mod("Ihpr", 8, level=1, column=1)],
         ),
         ability_entry(
             child_id(2), "AMMq", "魔法 +100", "最大魔法 +100。",
             extra=[mod("Iman", 100, level=1, column=1)],
         ),
         ability_entry(
-            child_id(3), "AIrm", "魔法恢复 +2", "魔法恢复 +2/秒。",
-            extra=[mod("Imrp", 2.0, O.T_UNREAL, level=1, column=1)],
+            child_id(3), "AIrm", "魔法恢复 +3", "魔法恢复 +3/秒。",
+            extra=[mod("Imrp", 3.0, O.T_UNREAL, level=1, column=1)],
         ),
         ability_entry(
             child_id(4), "AIl3", "生命 +100", "最大生命 +100。",
@@ -736,27 +1208,90 @@ def build_entries(
             extra=[mod("Iman", 50, level=1, column=1)],
         ),
         ability_entry(
-            child_id(6), "Arel", "生命恢复 +3", "生命恢复 +3/秒。",
-            extra=[mod("Ihpr", 3, level=1, column=1)],
+            child_id(6), "Arel", "生命恢复 +4", "生命恢复 +4/秒。",
+            extra=[mod("Ihpr", 4, level=1, column=1)],
         ),
         ability_entry(
-            child_id(7), "AIrm", "魔法恢复 +1", "魔法恢复 +1/秒。",
-            extra=[mod("Imrp", 1.0, O.T_UNREAL, level=1, column=1)],
+            child_id(7), "AIrm", "魔法恢复 +1.5", "魔法恢复 +1.5/秒。",
+            extra=[mod("Imrp", 1.5, O.T_UNREAL, level=1, column=1)],
         ),
         ability_entry(
-            child_id(8), "AIsx", "攻击速度 +25%", "攻击速度 +25%。",
-            extra=[mod("Isx1", 0.25, O.T_UNREAL, level=1, column=1)],
+            child_id(8), "AIsx", "攻击速度 +20%", "攻击速度 +20%。",
+            extra=[mod("Isx1", 0.20, O.T_UNREAL, level=1, column=1)],
         ),
         ability_entry(
-            child_id(9), "AIms", "移动速度 +50", "移动速度 +50。",
-            extra=[mod("Imvb", 50, level=1, column=1)],
+            child_id(9), "AIms", "移动速度 +40", "移动速度 +40。",
+            extra=[mod("Imvb", 40, level=1, column=1)],
+        ),
+        ability_entry(
+            child_id(10),
+            "AIvx",
+            "攻击吸血 +20%",
+            "普通攻击对主目标造成伤害时，恢复实际伤害的 20% 生命。",
+            icon=ICON_VAMPIRIC,
+            extra=[mod("Ivam", 0.20, O.T_UNREAL, level=1, column=1)],
+        ),
+        ability_entry(
+            child_id(11),
+            "AIsv",
+            "法术吸血 +15%",
+            "造成法术伤害时，恢复实际伤害的 15% 生命。",
+            icon=ICON_SPELL_VAMP,
+            extra=[mod("Isv1", 0.15, O.T_UNREAL, level=1, column=1)],
+        ),
+        ability_entry(
+            CRITICAL_STRIKE_CHILD_ID,
+            "AOcr",
+            "致命锋芒",
+            "普通攻击有 25% 概率造成 2 倍伤害。",
+            icon=ICON_CRIT,
+            extra=[
+                mod("Ocr1", 25.0, O.T_UNREAL, level=1, column=1),
+                mod("Ocr2", 2.0, O.T_UNREAL, level=1, column=2),
+            ],
+        ),
+        ability_entry(
+            MAGIC_RESIST_CHILD_ID,
+            "AIsr",
+            "隐藏·魔法抗性",
+            "魔法抗性 +15%。",
+            icon=ICON_BALANCE,
+            extra=[
+                mod("isr2", 0.15, O.T_UNREAL, level=1, column=2),
+            ],
+        ),
+        ability_entry(
+            RESOLVE_CHILD_ID,
+            "AIlv",
+            "隐藏·斗志",
+            "斗志 +15%。",
+            icon=ICON_ARMOR,
+            extra=[
+                mod("Ilv1", 0.15, O.T_UNREAL, level=1, column=1),
+            ],
+        ),
+        ability_entry(
+            SPELL_CRIT_CHILD_ID,
+            "AIsc",
+            "隐藏·咒法暴击",
+            "法术暴击几率 +20%，法术暴击伤害 +50%。",
+            icon=ICON_SPELL_CRIT,
+            extra=[
+                mod("Ocr1", 20.0, O.T_UNREAL, level=1, column=1),
+                mod("Ixr2", 50.0, O.T_UNREAL, level=1, column=2),
+            ],
         ),
     ]
+    if artifact_contract:
+        entries.extend(sealed_artifact_ability_entries())
+        entries.extend(artifact_contract_talent_entries())
+        entries.extend(artifact_contract_child_entries())
     if melee_hero_talents:
         entries.extend([
             *[
                 demon_hunter_talent_entry(
-                    demon_hunter_talent_id(index)
+                    demon_hunter_talent_id(index),
+                    artifact_contract,
                 )
                 for index in range(HERO_POOL_SIZE)
             ],
@@ -766,14 +1301,150 @@ def build_entries(
     return entries
 
 
-def build_item_entries() -> list[dict[str, object]]:
+def sealed_artifact_item_entries() -> list[dict[str, object]]:
+    hand_tip = (
+        "|cffff8c00封印神器|r|n|n" + SEALED_HAND_DESCRIPTION
+    )
+    glaive_tip = (
+        "|cffff8c00封印神器|r|n|n" + SEALED_GLAIVE_DESCRIPTION
+    )
+    frost_tip = (
+        "|cffff8c00封印神器|r|n|n" + SEALED_FROST_DESCRIPTION
+    )
+    unlock_tip = (
+        "|cffffcc00一次性物品|r|n"
+        "点击后将一件封印神器原位替换为完整神器。|n"
+        "仅携带恰好一件封印神器时生效；失败不消耗。"
+    )
     return [
+        {
+            "old": "gcel",
+            "new": SEALED_ARTIFACT_HAND_ID,
+            "mods": [
+                mod("unam", "|cffff8c00封印·魔神之握|r"),
+                mod("utip", "封印·魔神之握"),
+                mod("utub", hand_tip),
+                mod("ides", hand_tip),
+                mod(
+                    "iabi",
+                    ",".join((
+                        SEALED_FINGER_ABILITY_ID,
+                        SEALED_HAND_BASH_ID,
+                        SEALED_HAND_INT_ID,
+                        CONTRACT_SEALED_PENALTY_BOOK_ID,
+                    )),
+                ),
+                mod("iico", ICON_HAND),
+                mod("icla", "Artifact"),
+                mod("ilev", 8),
+                mod("igol", 0),
+                mod("ihtp", 75),
+                mod("iusa", 0),
+                mod("icid", SEALED_FINGER_ABILITY_ID),
+                mod("idro", 1),
+                mod("ifil", "Chest_Legendary.mdx"),
+                mod("ipaw", 0),
+                mod("isel", 0),
+            ],
+        },
+        {
+            "old": "gcel",
+            "new": SEALED_ARTIFACT_WARGLAIVE_ID,
+            "mods": [
+                mod("unam", "|cffff8c00封印·埃辛诺斯战刃|r"),
+                mod("utip", "封印·埃辛诺斯战刃"),
+                mod("utub", glaive_tip),
+                mod("ides", glaive_tip),
+                mod(
+                    "iabi",
+                    ",".join((
+                        SEALED_GLAIVE_AGILITY_ID,
+                        SEALED_GLAIVE_SPEED_ID,
+                        SEALED_GLAIVE_JUDGMENT_ID,
+                        CONTRACT_SEALED_PENALTY_BOOK_ID,
+                    )),
+                ),
+                mod("iico", ICON_GLAIVE),
+                mod("icla", "Artifact"),
+                mod("ilev", 8),
+                mod("igol", 0),
+                mod("ihtp", 75),
+                mod("iusa", 0),
+                mod("icid", ""),
+                mod("idro", 1),
+                mod("ifil", "Chest_Legendary.mdx"),
+                mod("ipaw", 0),
+                mod("isel", 0),
+            ],
+        },
+        {
+            "old": "gcel",
+            "new": SEALED_ARTIFACT_FROSTMOURNE_ID,
+            "mods": [
+                mod("unam", "|cffff8c00封印·霜之哀伤|r"),
+                mod("utip", "封印·霜之哀伤"),
+                mod("utub", frost_tip),
+                mod("ides", frost_tip),
+                mod(
+                    "iabi",
+                    ",".join((
+                        SEALED_FROST_ATTACK_ID,
+                        SEALED_FROST_SPEED_ID,
+                        SEALED_FROST_REGEN_ID,
+                        CONTRACT_SEALED_PENALTY_BOOK_ID,
+                    )),
+                ),
+                mod("iico", ICON_FROST),
+                mod("icla", "Artifact"),
+                mod("ilev", 8),
+                mod("igol", 0),
+                mod("ihtp", 75),
+                mod("iusa", 0),
+                mod("icid", ""),
+                mod("idro", 1),
+                mod("ifil", r"war3campImported\Frostmourne.mdx"),
+                mod("ipaw", 0),
+                mod("isel", 0),
+            ],
+        },
+        {
+            "old": "gcel",
+            "new": ARTIFACT_UNSEAL_ITEM_ID,
+            "mods": [
+                mod("unam", "|cffffcc00解封符|r"),
+                mod("utip", "解封符"),
+                mod("utub", unlock_tip),
+                mod("ides", unlock_tip),
+                mod("iabi", ARTIFACT_UNSEAL_ABILITY_ID),
+                mod("icid", ARTIFACT_UNSEAL_ABILITY_ID),
+                mod("iico", ICON_TALENT),
+                mod("icla", "Artifact"),
+                mod("ilev", 8),
+                mod("igol", 0),
+                mod("ihtp", 1),
+                mod("iusa", 1),
+                mod("idro", 0),
+                mod("ifil", "Chest_Legendary.mdx"),
+                mod("ipaw", 0),
+                mod("isel", 0),
+            ],
+        },
+    ]
+
+
+def build_item_entries(
+    artifact_contract: bool = False,
+) -> list[dict[str, object]]:
+    entries = [
         backpack_entry(
             backpack_pool_id(index),
             talent_pool_id(index),
         )
         for index in range(HERO_POOL_SIZE)
     ]
+    if artifact_contract:
+        entries.extend(sealed_artifact_item_entries())
+    return entries
 
 
 def doctor_object(entry: dict[str, object]) -> tuple:
@@ -791,6 +1462,7 @@ def write_talent_objects(
     buff_path: Path,
     breakthrough_buff_id: str = BREAKTHROUGH_BUFF_ID_BASE,
     melee_hero_talents: bool = False,
+    artifact_contract: bool = False,
 ) -> None:
     data = DOBJ.write_objects_bytes(
         3,
@@ -799,6 +1471,7 @@ def write_talent_objects(
             for entry in build_entries(
                 breakthrough_buff_id,
                 melee_hero_talents,
+                artifact_contract,
             )
         ],
         True,
@@ -806,7 +1479,10 @@ def write_talent_objects(
     ability_path.write_bytes(data)
     item_data = DOBJ.write_objects_bytes(
         2,
-        [doctor_object(entry) for entry in build_item_entries()],
+        [
+            doctor_object(entry)
+            for entry in build_item_entries(artifact_contract)
+        ],
         False,
     )
     item_path.write_bytes(item_data)
@@ -972,9 +1648,10 @@ def verify(output: Path) -> None:
         if bag_fields.get("icid") != "AIni":
             raise SystemExit("backpack primary action mismatch: " + backpack)
         expected_bag_fields = {
-            "unam": "\u82f1\u96c4\u88c5\u5907\u80cc\u5305",
-            "utip": "\u82f1\u96c4\u88c5\u5907\u80cc\u5305",
+            "unam": BACKPACK_NAME,
+            "utip": "\u80cc\u5305",
             "utub": BACKPACK_TOOLTIP,
+            "ides": BACKPACK_DESCRIPTION,
             "iico": ICON_BACKPACK,
             "icla": "Campaign",
             "ilev": 0,
@@ -1011,58 +1688,74 @@ def verify(output: Path) -> None:
         "T100": {
             "spb1": child_id(0) + "," + child_id(1),
             "atp1": "生生不息",
-            "aub1": "最大生命 +200，生命恢复 +6/秒。",
+            "aub1": "最大生命 +200，生命恢复 +8/秒。",
             "aart": ICON_LIFE,
             "arar": ICON_LIFE,
         },
         "T101": {
             "spb1": child_id(2) + "," + child_id(3),
             "atp1": "灵泉不竭",
-            "aub1": "最大魔法 +100，魔法恢复 +2/秒。",
+            "aub1": "最大魔法 +100，魔法恢复 +3/秒。",
             "aart": ICON_MANA,
             "arar": ICON_MANA,
         },
         "T102": {
             "spb1": ",".join(child_id(i) for i in range(4, 8)),
             "atp1": "阴阳调和",
-            "aub1": "最大生命 +100，最大魔法 +50，生命恢复 +3/秒，魔法恢复 +1/秒。",
+            "aub1": "最大生命 +100，最大魔法 +50，生命恢复 +4/秒，魔法恢复 +1.5/秒。",
             "aart": ICON_BALANCE,
             "arar": ICON_BALANCE,
         },
         "T103": {
-            ("Isx1", 1): 0.5,
+            ("Isx1", 1): 0.35,
             "atp1": "疾风骤雨",
-            "aub1": "攻击速度 +50%。",
+            "aub1": "攻击速度 +35%。",
         },
         "T104": {
-            ("Imvb", 1): 100,
+            ("Imvb", 1): 70,
             "atp1": "踏雪无痕",
-            "aub1": "移动速度 +100。",
+            "aub1": "移动速度 +70。",
         },
         "T105": {
             "spb1": child_id(8) + "," + child_id(9),
             "atp1": "身法兼备",
-            "aub1": "攻击速度 +25%，移动速度 +50。",
+            "aub1": "攻击速度 +20%，移动速度 +40。",
             "aart": ICON_MOVEMENT,
             "arar": ICON_MOVEMENT,
         },
         "T106": {
             "old": "AIst",
-            "alev": ATTRIBUTE_TALENT_LEVELS,
+            "alev": 1,
             "aart": ICON_CLEAVE,
             "arar": ICON_CLEAVE,
+            "aub1": (
+                "仅近战普通攻击生效。对主目标周围 350 范围敌人"
+                "造成本次伤害的 20%。"
+            ),
         },
         "T107": {
             "old": "AIst",
-            "alev": ATTRIBUTE_TALENT_LEVELS,
+            "alev": 1,
             "aart": ICON_BREAKTHROUGH,
             "arar": ICON_BREAKTHROUGH,
+            "aub1": (
+                "连续攻击同一目标时，每层攻击速度 +7%，最多 5 层。"
+                "满 5 层后的下一次同目标攻击触发 250 范围战争践踏，"
+                "造成 90 点伤害并眩晕 1 秒，同时清空层数。"
+                "切换目标或停手 3 秒会断连。"
+            ),
         },
         "T108": {
             "old": "AIst",
-            "alev": ATTRIBUTE_TALENT_LEVELS,
+            "alev": 1,
             "aart": ICON_INCINERATE,
             "arar": ICON_INCINERATE,
+            "aub1": (
+                "连续攻击同一目标时叠加燃灰，最多 5 层；"
+                "每次攻击追加层数×6 点伤害。"
+                "带燃灰效果的目标死亡时，对周围 250 范围造成 120 点伤害。"
+                "切换目标或停手 4 秒会断连。"
+            ),
         },
         "T109": {
             ("Icr1", 1): 0.2,
@@ -1080,20 +1773,22 @@ def verify(output: Path) -> None:
             "aub1": "主动技能伤害 +20%。",
         },
         "T112": {
-            ("Ssk1", 1): 0.0,
+            "old": "AIst",
             "atp1": "金刚不坏",
-            "aub1": "受到的所有伤害 -15%。",
+            "aub1": "斗志 +15%，魔法抗性 +15%。",
         },
         "T113": {
-            ("Ocr1", 1): 25.0,
-            ("Ocr2", 1): 2.0,
+            "old": "AIst",
             "atp1": "致命锋芒",
             "aub1": "普通攻击有 25% 概率造成 2 倍伤害。",
         },
         "T114": {
-            ("Eev1", 1): 0.25,
-            "atp1": "鬼影迷踪",
-            "aub1": "普通攻击有 25% 概率被闪避。",
+            "old": "AIst",
+            "alev": 1,
+            "atp1": "双吸血",
+            "aub1": "攻击吸血 +20%，法术吸血 +15%。",
+            "aart": ICON_VAMPIRIC,
+            "arar": ICON_VAMPIRIC,
         },
         "T115": {
             "atp1": "魔神之握",
@@ -1132,13 +1827,29 @@ def verify(output: Path) -> None:
                 )
     for ident in ("T106", "T107", "T108"):
         marker = talent_fields(ident)
-        for level in range(1, ATTRIBUTE_TALENT_LEVELS + 1):
-            for field in ("Istr", "Iagi", "Iint"):
-                if not field_matches(marker.get((field, level)), 0):
-                    raise SystemExit(
-                        "%s level %d %s is not zero"
-                        % (ident, level, field)
-                    )
+        for field in ("Istr", "Iagi", "Iint"):
+            if not field_matches(marker.get((field, 1)), 0):
+                raise SystemExit("%s %s is not zero" % (ident, field))
+    for ident, base, field, value in (
+        ("T212", "AOcr", "Ocr1", 25.0),
+        ("T212", "AOcr", "Ocr2", 2.0),
+        ("T213", "AIsr", "isr2", 0.15),
+        ("T214", "AIlv", "Ilv1", 0.15),
+        ("T215", "AIsc", "Ocr1", 20.0),
+        ("T215", "AIsc", "Ixr2", 50.0),
+        ("T210", "AIvx", "Ivam", 0.20),
+        ("T211", "AIsv", "Isv1", 0.15),
+    ):
+        entry = abilities.get(ident)
+        if entry is None or entry[1] != base:
+            raise SystemExit(
+                "%s is missing or is not based on %s" % (ident, base)
+            )
+        fields = talent_fields(ident)
+        if not field_matches(fields.get((field, 1)), value):
+            raise SystemExit(
+                "%s.%s is not %s" % (ident, field, value)
+            )
     speed_buff = abilities.get(BREAKTHROUGH_SPEED_ID)
     if speed_buff is None or speed_buff[1] != "AIsx":
         raise SystemExit("breakthrough speed ability missing")
@@ -1146,7 +1857,7 @@ def verify(output: Path) -> None:
     for level in range(1, 7):
         if not field_matches(
             speed_fields.get(("Isx1", level)),
-            (level - 1) * 0.10,
+            (level - 1) * 0.07,
         ):
             raise SystemExit(
                 "breakthrough speed mismatch at level %d" % level
@@ -1158,8 +1869,8 @@ def verify(output: Path) -> None:
     for key, value in (
         (("aare", 1), 250.0),
         (("Wrs1", 1), 0.0),
-        (("adur", 1), 1.5),
-        (("ahdu", 1), 1.5),
+        (("adur", 1), 1.0),
+        (("ahdu", 1), 1.0),
     ):
         if not field_matches(stun_fields.get(key), value):
             raise SystemExit(
@@ -1179,15 +1890,17 @@ def verify(output: Path) -> None:
         raise SystemExit("breakthrough custom buff missing")
     for index, expected in (
         (0, ("Ilif", 1, 200)),
-        (1, ("Ihpr", 1, 6)),
+        (1, ("Ihpr", 1, 8)),
         (2, ("Iman", 1, 100)),
-        (3, ("Imrp", 1, 2.0)),
+        (3, ("Imrp", 1, 3.0)),
         (4, ("Ilif", 1, 100)),
         (5, ("Iman", 1, 50)),
-        (6, ("Ihpr", 1, 3)),
-        (7, ("Imrp", 1, 1.0)),
-        (8, ("Isx1", 1, 0.25)),
-        (9, ("Imvb", 1, 50)),
+        (6, ("Ihpr", 1, 4)),
+        (7, ("Imrp", 1, 1.5)),
+        (8, ("Isx1", 1, 0.20)),
+        (9, ("Imvb", 1, 40)),
+        (10, ("Ivam", 1, 0.20)),
+        (11, ("Isv1", 1, 0.15)),
     ):
         ident = child_id(index)
         fields = talent_fields(ident)
@@ -1267,12 +1980,28 @@ def verify(output: Path) -> None:
         b"function TT_HideTalentBooks takes unit u returns nothing",
         b"function TT_AttributeTalentLevel takes integer statValue returns integer",
         b"function TT_SyncAttributeTalents takes unit u returns nothing",
-        b"call TT_SyncAttributeTalent(u, 'T106'",
-        b"call TT_SyncAttributeTalent(u, 'T107'",
-        b"call TT_SyncAttributeTalent(u, 'T108'",
-        b"GetHeroStr(u, true)",
-        b"GetHeroAgi(u, true)",
-        b"GetHeroInt(u, true)",
+        b"function TT_SyncTalentChildren takes unit u returns nothing",
+        b"function TT_PrimaryAttributeCode takes unit u returns integer",
+        b"function TT_SyncContractAttributeTalents takes unit u returns nothing",
+        b"function TT_SealedArtifactForPrimary takes unit u returns integer",
+        b"call TT_SyncTalentPassive(u, 'T250', focused and primary == 1)",
+        b"call TT_SyncTalentPassive(u, 'T259', balanced and doubled)",
+        b"call TT_GrantArtifact(u, TT_SealedArtifactForPrimary(u))",
+        b"if GetUnitAbilityLevel(u, 'T500') > 0 and GetUnitAbilityLevel(u, 'T503') > 0 then",
+        b"call TT_GrantUnsealItem(u)",
+        b"call TT_SyncTalentPassive(u, 'T210', vampiric)",
+        b"call TT_SyncTalentPassive(u, 'T211', vampiric)",
+        b"call TT_SyncTalentPassive(u, 'T212', critical)",
+        b"call TT_SyncTalentPassive(u, 'T213', immortal)",
+        b"call TT_SyncTalentPassive(u, 'T214', immortal)",
+        b"call TT_SyncTalentPassive(u, 'T215', spellCritical)",
+        b"function TT_ApplyActiveCooldownTalent takes unit u, integer abilityId returns nothing",
+        b"set remaining = remaining - 5.0",
+        b"return 350.0",
+        b"return 90",
+        b"attackDamage * 0.20",
+        b"I2R(stacks * 6)",
+        b"set damage = 120.0",
         b"function TT_ApplyCleaveTalent takes unit caster, unit victim, real attackDamage",
         b"function TT_ApplyBreakthroughTalent takes unit caster, unit victim returns nothing",
         b"function TT_ApplyIncinerateTalent takes unit caster, unit victim returns nothing",
@@ -1296,6 +2025,8 @@ def verify(output: Path) -> None:
         b"if GetUnitAbilityLevel(u, 'T112') > 0 then",
         b"if GetUnitAbilityLevel(u, 'T113') > 0 then",
         b"if GetUnitAbilityLevel(u, 'T114') > 0 then",
+        b"if GetUnitAbilityLevel(u, 'T210') > 0 then",
+        b"if GetUnitAbilityLevel(u, 'T211') > 0 then",
         b"function TT_ResetTalents takes unit u returns nothing",
         b"function TT_TalentAbilityId takes integer abilityCode returns integer",
         b"function TT_TierSlot takes integer tier returns integer",
@@ -1361,7 +2092,7 @@ def verify(output: Path) -> None:
         b"real array TT_POINT_LEVEL_SINCE",
         b"integer array TT_UNSPENT_POINTS",
         b"integer array TT_SELECTED_TIER_COUNT",
-        b"function TT_RevealSelectedTalentAbilities",
+        b"function TT_HideSelectedTalentAbilities",
         b"TT_REPLACEMENT_WAS_SELECTED",
         b"boolean array TT_POINT_WAIT_CLEANUP",
         b"integer array TT_POINT_WAIT_TICKS",
@@ -1391,12 +2122,20 @@ def verify(output: Path) -> None:
         b"call UnitMakeAbilityPermanent(u, true, talentId)",
         b"EVENT_PLAYER_HERO_REVIVE_FINISH",
         b"EVENT_PLAYER_HERO_SKILL",
-        b"damage * 0.85",
         b"EVENT_PLAYER_UNIT_DAMAGED",
         b"TT_SyncArtifacts",
     ):
         if marker not in script:
             raise SystemExit("script marker missing: %r" % marker)
+    for forbidden in (
+        b"damage * 0.85",
+        b"event=TALENT_SPELL_CRIT",
+        b"GetEventDamage() * 1.50",
+    ):
+        if forbidden in script:
+            raise SystemExit(
+                "legacy scripted talent effect remains: %r" % forbidden
+            )
     if b"damage * 0.60" in script:
         raise SystemExit("legacy 40% talent damage reduction remains")
     if b'"talentpoints"' in script:

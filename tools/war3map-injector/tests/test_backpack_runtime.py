@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import sys
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,6 +18,43 @@ import objparse as OBJECTS  # noqa: E402
 
 
 class BackpackRuntimeTests(unittest.TestCase):
+    def test_windowed_import_tolerates_missing_console_streams(self) -> None:
+        env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONPATH"] = (
+            str(INJECTOR)
+            + os.pathsep
+            + str(DOCTOR)
+        )
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sys;"
+                    "sys.stdout=None;"
+                    "sys.stderr=None;"
+                    "import apply_new_backpack;"
+                    "import apply_reforged_migration"
+                ),
+            ],
+            cwd=INJECTOR.parents[1],
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_merge_item_data_creates_nested_campaign_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            work = Path(temp_dir) / "new-backpack" / "campaign"
+            output = BACKPACK.merge_item_data(None, work)
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(output.parent, work)
+
     def test_jass_runtime_recognizes_talent_backpacks(self) -> None:
         self.assertIn(
             "itemId >= 'Z000' and itemId <= 'Z063'",
@@ -48,11 +88,33 @@ class BackpackRuntimeTests(unittest.TestCase):
             ).read_text(encoding="utf-8"),
         )
         self.assertIn(
-            'mod("ides", BACKPACK_TOOLTIP)',
+            'mod("ides", BACKPACK_DESCRIPTION)',
             (
                 INJECTOR / "build_losttemple_talent_tree.py"
             ).read_text(encoding="utf-8"),
         )
+
+    def test_backpack_copy_matches_original_garrek_item(self) -> None:
+        version, _original, custom = OBJECTS.read_bytes(
+            BACKPACK.backpack_entry(
+                ("inventory", "equipment", "stats", "talents")
+            ),
+            "w3t",
+        )
+        entry = next(
+            item
+            for item in custom
+            if item["new"].replace("\0", "") == "B30B"
+        )
+        fields = {
+            mod[0]: mod[4]
+            for mod in entry["mods"]
+        }
+
+        self.assertEqual(version, 2)
+        self.assertEqual(fields["unam"], "背包")
+        self.assertEqual(fields["utub"], "点击打开背包，可存放额外物品。")
+        self.assertEqual(fields["ides"], "背包")
 
     def test_lua_runtime_recognizes_talent_backpacks(self) -> None:
         self.assertIn(
@@ -90,6 +152,124 @@ class BackpackRuntimeTests(unittest.TestCase):
                 'UnitAddItemByIdSwapped(FourCC("B30B"), u)'
             ),
         )
+
+    def test_generic_backpack_restores_standard_hero_filter(self) -> None:
+        self.assertIn(
+            "not IsUnitType(u, UNIT_TYPE_HERO)",
+            BACKPACK.JASS_FUNCTIONS,
+        )
+        self.assertIn(
+            "not IsUnitType(u, UNIT_TYPE_HERO)",
+            BACKPACK.LUA_RUNTIME,
+        )
+        self.assertNotIn(
+            "GetUnitAbilityLevel(u, 'AInv') == 0",
+            BACKPACK.JASS_FUNCTIONS,
+        )
+
+    def test_generic_backpack_skips_full_inventory_without_swap(self) -> None:
+        for runtime in (BACKPACK.JASS_FUNCTIONS, BACKPACK.LUA_RUNTIME):
+            self.assertIn("BACKPACK_WAIT_FULL", runtime)
+            self.assertNotIn("DetachSwapItem", runtime)
+            self.assertNotIn("detachSwapItem", runtime)
+            self.assertNotIn("BACKPACK_SWAP_ROLLBACK", runtime)
+        self.assertLess(
+            BACKPACK.JASS_FUNCTIONS.index(
+                "ALAS_B30B_FreeInventorySlots(u) <= 0"
+            ),
+            BACKPACK.JASS_FUNCTIONS.index(
+                "UnitAddItemByIdSwapped('B30B', u)"
+            ),
+        )
+        self.assertLess(
+            BACKPACK.LUA_RUNTIME.index("freeSlots(u) <= 0"),
+            BACKPACK.LUA_RUNTIME.index(
+                'UnitAddItemByIdSwapped(FourCC("B30B"), u)'
+            ),
+        )
+
+    def test_talent_backpack_skips_full_inventory_without_swap(self) -> None:
+        talent_script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        start = talent_script.index(
+            "function TT_EnsureBackpack takes unit u, integer heroIndex "
+            "returns boolean"
+        )
+        end = talent_script.index("endfunction", start)
+        ensure_backpack = talent_script[start:end]
+
+        self.assertIn(
+            "if oldBag == null and TT_FreeInventorySlots(u) <= 0 then",
+            ensure_backpack,
+        )
+        self.assertIn("event=BACKPACK_WAIT_FULL", ensure_backpack)
+        self.assertLess(
+            ensure_backpack.index("TT_FreeInventorySlots(u) <= 0"),
+            ensure_backpack.index("UnitAddItemByIdSwapped(desiredId, u)"),
+        )
+        self.assertNotIn("TT_DetachBackpackSwapItem", ensure_backpack)
+        self.assertNotIn("TT_ScheduleBackpackRestore", ensure_backpack)
+        self.assertNotIn(
+            "function TT_DetachBackpackSwapItem",
+            talent_script,
+        )
+
+    def test_generic_grant_is_a_delayed_talent_fallback(self) -> None:
+        self.assertIn(
+            "boolean ALAS_B30B_GRANT_GENERIC = true",
+            BACKPACK.JASS_GLOBALS,
+        )
+        self.assertIn(
+            "boolean ALAS_B30B_TALENT_FALLBACK = false",
+            BACKPACK.JASS_GLOBALS,
+        )
+        self.assertIn(
+            "if not ALAS_B30B_GRANT_GENERIC then",
+            BACKPACK.JASS_FUNCTIONS,
+        )
+        self.assertIn(
+            "ALAS_B30B_TALENT_FALLBACK and now < 3.0",
+            BACKPACK.JASS_FUNCTIONS,
+        )
+        self.assertIn("local grantGeneric = true", BACKPACK.LUA_RUNTIME)
+        self.assertIn(
+            "local talentFallback = false",
+            BACKPACK.LUA_RUNTIME,
+        )
+        self.assertIn("if not grantGeneric then", BACKPACK.LUA_RUNTIME)
+        self.assertIn(
+            "talentFallback and TimerGetElapsed(runtimeClock) < 3.0",
+            BACKPACK.LUA_RUNTIME,
+        )
+        self.assertLess(
+            BACKPACK.JASS_FUNCTIONS.index(
+                "if not ALAS_B30B_GRANT_GENERIC then"
+            ),
+            BACKPACK.JASS_FUNCTIONS.index(
+                "UnitAddItemByIdSwapped('B30B', u)"
+            ),
+        )
+        self.assertLess(
+            BACKPACK.LUA_RUNTIME.index("if not grantGeneric then"),
+            BACKPACK.LUA_RUNTIME.index(
+                'UnitAddItemByIdSwapped(FourCC("B30B"), u)'
+            ),
+        )
+        previous = BACKPACK.CURRENT_UNIVERSAL_TALENTS
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                BACKPACK.CURRENT_UNIVERSAL_TALENTS = True
+                module = BACKPACK.prepare_jass_module(Path(temp_dir))
+                globals_text = (module / "g.j").read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn(
+                    "boolean ALAS_B30B_TALENT_FALLBACK = true",
+                    globals_text,
+                )
+        finally:
+            BACKPACK.CURRENT_UNIVERSAL_TALENTS = previous
 
     def test_runtime_uses_orders_to_rescue_late_heroes(self) -> None:
         self.assertIn(
@@ -137,17 +317,160 @@ class BackpackRuntimeTests(unittest.TestCase):
             self.assertIn("BACKPACK_ADD_FAIL", runtime)
             self.assertIn('"order"', runtime)
 
-    def test_talent_runtime_keeps_b30b_as_failure_fallback(self) -> None:
+    def test_talent_runtime_keeps_b30b_fallback_without_item_swap(
+        self,
+    ) -> None:
         script = (
             INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
         ).read_text(encoding="utf-8")
 
+        self.assertIn("event=BACKPACK_WAIT_FULL", script)
+        self.assertNotIn("TT_DetachBackpackSwapItem", script)
+        self.assertNotIn("TT_ScheduleBackpackRestore", script)
         self.assertIn(
             "set oldBag = UnitRemoveItemFromSlot(u, i)",
             script,
         )
         self.assertIn("event=BACKPACK_FALLBACK", script)
         self.assertIn("restored=B30B", script)
+
+    def test_talent_sync_does_not_retry_backpack_for_initialized_heroes(
+        self,
+    ) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        sync_start = script.index(
+            "function TT_SyncPlayers takes nothing returns nothing"
+        )
+        sync_end = script.index("function TT_OnDamage takes", sync_start)
+        sync_body = script[sync_start:sync_end]
+
+        self.assertNotIn("TT_EnsureBackpack", sync_body)
+        self.assertNotIn("HERO_WAIT_BACKPACK_SYNC", sync_body)
+
+    def test_talent_sync_does_not_rewrite_ability_ui_every_second(
+        self,
+    ) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        sync_start = script.index(
+            "function TT_SyncPlayers takes nothing returns nothing"
+        )
+        sync_end = script.index("function TT_OnDamage takes", sync_start)
+        sync_body = script[sync_start:sync_end]
+
+        self.assertNotIn(
+            "call TT_PreserveTalentNodes(u)",
+            sync_body,
+        )
+        self.assertIn(
+            "TT_SelectedTierCount(u) != "
+            "TT_SELECTED_TIER_COUNT[heroIndex]",
+            sync_body,
+        )
+        self.assertIn(
+            "call TT_CaptureTalentState(u)",
+            sync_body,
+        )
+
+    def test_talent_sync_does_not_write_crash_phase_trace(self) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        sync_start = script.index(
+            "function TT_SyncPlayers takes nothing returns nothing"
+        )
+        sync_end = script.index("function TT_OnDamage takes", sync_start)
+        sync_body = script[sync_start:sync_end]
+
+        self.assertNotIn("function TT_CrashTrace takes", script)
+        self.assertNotIn("TT_CRASH_TRACE_FILE", script)
+        self.assertNotIn("ALAS-CrashTrail", script)
+        self.assertNotIn("TT_CrashTrace", sync_body)
+        self.assertNotIn("PreloadGenEnd", sync_body)
+
+    def test_talent_runtime_restores_standard_hero_filter(
+        self,
+    ) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        start = script.index(
+            "function TT_IsLiveHero takes unit u returns boolean"
+        )
+        end = script.index("function TT_HasInventoryAbility takes", start)
+        live_hero = script[start:end]
+
+        self.assertIn(
+            "return IsUnitType(u, UNIT_TYPE_HERO) and "
+            "GetHeroLevel(u) > 0",
+            live_hero,
+        )
+
+    def test_late_selected_pet_heroes_are_registered_without_custom_orders(
+        self,
+    ) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+
+        selected = script[
+            script.index("function TT_OnSelected takes"):
+            script.index("function TT_OnChat takes")
+        ]
+        synced = script[
+            script.index("function TT_SyncPlayers takes"):
+            script.index("function TT_OnDamage takes")
+        ]
+
+        self.assertIn("trigger TT_SELECT_TRIGGER = null", (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "g.j"
+        ).read_text(encoding="utf-8"))
+        self.assertIn(
+            "TriggerRegisterAnyUnitEventBJ(TT_SELECT_TRIGGER, "
+            "EVENT_PLAYER_UNIT_SELECTED)",
+            script,
+        )
+        self.assertIn("call TT_EnsureHero(u)", selected)
+        self.assertIn("event=HERO_SELECTED_CANDIDATE", selected)
+        self.assertIn("event=HERO_SELECTED_SKIP", selected)
+        self.assertIn("call TT_ScanSelectedHeroes()", synced)
+        self.assertIn(
+            "if TT_RegisteredHeroIndex(u) < 0 then\n"
+            "                    call TT_EnsureHero(u)",
+            script,
+        )
+        self.assertNotIn("TT_ORDER_TRIGGER", script)
+        self.assertNotIn("function TT_OnLateOrder takes", script)
+
+    def test_backpack_decisions_have_a_dedicated_log(self) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("function TT_BackpackLog takes", script)
+        self.assertIn(
+            '"ALAS-BackpackDecision-" + I2S(TT_CAMPAIGN_CHAPTER)',
+            script,
+        )
+        self.assertIn("event=WAIT_FULL", script)
+        self.assertNotIn("event=SWAP_OK", script)
+        self.assertNotIn("event=RESTORE_ROLLBACK", script)
+
+    def test_displaced_backpack_item_restore_logic_is_reverted(
+        self,
+    ) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertNotIn("TT_ScheduleBackpackRestore", script)
+        self.assertNotIn("TT_FinishBackpackRestore", script)
+        self.assertNotIn("event=RESTORE_DEFERRED", script)
+        self.assertNotIn("event=RESTORE_OK", script)
+        self.assertNotIn("event=RESTORE_ROLLBACK", script)
 
     def test_universal_talents_require_inventory_ability(self) -> None:
         script = (

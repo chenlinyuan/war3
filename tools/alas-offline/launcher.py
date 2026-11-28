@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import runpy
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -12,6 +13,26 @@ _LAUNCH_EXE = Path(sys.executable).stem.casefold()
 _WORKER_LAUNCH = bool(_LAUNCH_ARGS) or _LAUNCH_EXE.endswith(
     ("-worker", "-cli")
 )
+_ORIGINAL_POPEN = subprocess.Popen
+_HIDDEN_SUBPROCESSES_INSTALLED = False
+
+
+def ensure_console_streams() -> list[object]:
+    """Provide text streams for windowed builds with no console handles."""
+    streams = []
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is not None:
+            continue
+        stream = open(
+            os.devnull,
+            "w",
+            encoding="utf-8",
+            errors="replace",
+            buffering=1,
+        )
+        setattr(sys, name, stream)
+        streams.append(stream)
+    return streams
 
 
 def bundle_root() -> Path:
@@ -26,10 +47,48 @@ def show_fatal(message: str) -> None:
         ctypes.windll.user32.MessageBoxW(0, message, "ALAS 离线工具", 0x10)
     except Exception:
         pass
-    sys.stderr.write(message + "\n")
+    if sys.stderr is not None:
+        sys.stderr.write(message + "\n")
+
+
+def hidden_process_options() -> dict[str, object]:
+    """Return Windows options that suppress console windows for children."""
+    if sys.platform != "win32":
+        return {}
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = subprocess.SW_HIDE
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        "startupinfo": startupinfo,
+    }
+
+
+def install_hidden_subprocess_defaults() -> None:
+    """Make every descendant process of the tool silent by default."""
+    global _HIDDEN_SUBPROCESSES_INSTALLED
+    if sys.platform != "win32" or _HIDDEN_SUBPROCESSES_INSTALLED:
+        return
+
+    def hidden_popen(*args, **kwargs):
+        creationflags = int(kwargs.get("creationflags") or 0)
+        creationflags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        kwargs["creationflags"] = creationflags
+        startupinfo = kwargs.get("startupinfo")
+        if startupinfo is None:
+            startupinfo = subprocess.STARTUPINFO()
+            kwargs["startupinfo"] = startupinfo
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = subprocess.SW_HIDE
+        return _ORIGINAL_POPEN(*args, **kwargs)
+
+    subprocess.Popen = hidden_popen
+    _HIDDEN_SUBPROCESSES_INSTALLED = True
 
 
 def main() -> int:
+    ensure_console_streams()
+    install_hidden_subprocess_defaults()
     root = bundle_root()
     worker_args = sys.argv[1:]
     worker_mode = None
@@ -94,8 +153,9 @@ if __name__ == "__main__":
             # Worker/CLI failures must be reported by the parent process or
             # terminal. A GUI modal here can block subprocess completion and
             # is misleading because the GUI itself did start successfully.
-            sys.stderr.write(detail + "\n")
-            sys.stderr.flush()
+            if sys.stderr is not None:
+                sys.stderr.write(detail + "\n")
+                sys.stderr.flush()
         else:
             show_fatal(
                 "离线工具启动失败：\n\n"

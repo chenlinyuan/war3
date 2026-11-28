@@ -203,6 +203,14 @@ def alloc(prefix, digits, used, n):
     raise SystemExit("可用 ID 不够: %s" % prefix)
 
 
+def display_path(path: str, start: str) -> str:
+    """Prefer a relative path, but support files on another drive."""
+    try:
+        return os.path.relpath(path, start)
+    except ValueError:
+        return os.path.abspath(path)
+
+
 def write_config(mapping):
     """把 [(区块, 键, 新ID)] 写回配置，并限制在目标字典区块内。
 
@@ -239,7 +247,10 @@ def write_config(mapping):
                 print("  已清除旧缓存:", os.path.basename(p))
     except Exception as e:
         print("  ! 清缓存失败:", e)
-    print("已写回 %d 处 ID -> %s" % (n, os.path.relpath(CFG_PATH, os.path.dirname(HERE))))
+    print(
+        "已写回 %d 处 ID -> %s"
+        % (n, display_path(CFG_PATH, os.path.dirname(HERE)))
+    )
 
 
 def main():

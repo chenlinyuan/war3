@@ -86,6 +86,14 @@ MALL_SKIN_REPLACEMENT = b"""function MallIllidanSkinActions takes nothing return
 endfunction
 """
 
+HIDDEN_CREATED_SKIN_REPLACEMENT = b"""function StorySkinActions takes nothing returns nothing
+    call ShowUnit(udg_Jere, false)
+    call RemoveUnit(gg_unit_hhdl_0326)
+    call CreateNUnitsAtLoc(1, 'h604', Player(0), GetRectCenter(udg_rect), 0.00)
+    set udg_Jere2=GetLastCreatedUnit()
+endfunction
+"""
+
 
 class TalentHeroReplacementPatchTests(unittest.TestCase):
     def test_wraps_author_replacement_with_talent_bridge(self) -> None:
@@ -206,6 +214,27 @@ endfunction
         self.assertLess(begin, show)
         self.assertLess(assign, end)
 
+    def test_wraps_hidden_hero_with_get_last_created_unit(self) -> None:
+        output, counts = TALENTS.patch_hero_replacements(
+            HIDDEN_CREATED_SKIN_REPLACEMENT
+        )
+
+        self.assertEqual(counts, {"begin": 1, "end": 1, "ydwe": 0})
+        begin = output.index(
+            b"call TT_BeginHeroReplacement(udg_Jere)"
+        )
+        show = output.index(b"call ShowUnit(udg_Jere, false)")
+        assignment = output.index(
+            b"set udg_Jere2=GetLastCreatedUnit()"
+        )
+        end = output.index(
+            b"call TT_EndHeroReplacement(udg_Jere2)"
+        )
+        self.assertLess(begin, show)
+        self.assertLess(assignment, end)
+        self.assertIn(TALENTS.HERO_REPLACEMENT_BEGIN_MARKER, output)
+        self.assertIn(TALENTS.HERO_REPLACEMENT_END_MARKER, output)
+
     def test_does_not_wrap_ydwe_non_hero_replacement(self) -> None:
         script = b"""function ReplaceGate takes nothing returns nothing
     call YDWEReplaceUnitBJNull(gg_unit_gate_0001, 'nfoh', bj_UNIT_STATE_METHOD_RELATIVE)
@@ -223,6 +252,10 @@ endfunction
 
         self.assertIn("call TT_CaptureReplacementItems(u)", script)
         self.assertIn("call TT_RestoreReplacementItems(u)", script)
+        self.assertIn(
+            "set heroIndex = TT_RegisterHeroCore(u, true)",
+            script,
+        )
         self.assertIn("set it = UnitItemInBagSlot(u, slot)", script)
         self.assertIn(
             "set it = BlzUnitItemInEquipmentSlot"
@@ -248,6 +281,34 @@ endfunction
         self.assertIn("event=HERO_REPLACEMENT_DEFER_INIT", script)
         self.assertIn(
             'call ExecuteFunc("TT_FlushDeferredHeroReplacement")',
+            script,
+        )
+
+    def test_runtime_bridge_uses_original_backpack_restore_order(self) -> None:
+        script = (INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j").read_text(
+            encoding="utf-8"
+        )
+        end_start = script.index(
+            "function TT_EndHeroReplacement takes unit u returns nothing"
+        )
+        end_body = script[
+            end_start:script.index("endfunction", end_start)
+        ]
+
+        ensure = end_body.index(
+            "if not TT_EnsureBackpack(u, heroIndex) then"
+        )
+        restore = end_body.index(
+            "call TT_RestoreReplacementItems(u)"
+        )
+        self.assertLess(restore, ensure)
+        self.assertNotIn(
+            "set TT_REPLACEMENT_NEW = u",
+            end_body[ensure:],
+        )
+        self.assertNotIn("HERO_REPLACEMENT_EXT_BAG_DEFERRED", script)
+        self.assertIn(
+            "if TT_REPLACEMENT_ACTIVE and TT_REPLACEMENT_NEW != null then",
             script,
         )
 

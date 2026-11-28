@@ -15,8 +15,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main")]
-sys.stdout.reconfigure(errors="replace")
-sys.stderr.reconfigure(errors="replace")
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(errors="replace")
 
 import merge_w3obj as M  # noqa: E402
 import objparse as O  # noqa: E402
@@ -41,6 +42,9 @@ PANEL_LABELS = {
     "talents": "天赋栏",
 }
 DEFAULT_PANELS = ("inventory", "stats")
+BACKPACK_NAME = "背包"
+BACKPACK_TOOLTIP = "点击打开背包，可存放额外物品。"
+BACKPACK_DESCRIPTION = "背包"
 
 JASS_GLOBALS = """group ALAS_B30B_SCAN_GROUP = null
 region ALAS_B30B_REGION = null
@@ -55,6 +59,8 @@ integer ALAS_B30B_LOG_NEXT = 0
 integer ALAS_B30B_LOG_COUNT = 0
 integer ALAS_B30B_LOG_SIZE = 80
 string array ALAS_B30B_LOG_LINES
+boolean ALAS_B30B_GRANT_GENERIC = true
+boolean ALAS_B30B_TALENT_FALLBACK = false
 """
 
 JASS_FUNCTIONS = """function ALAS_B30B_NoOp takes nothing returns nothing
@@ -133,6 +139,9 @@ function ALAS_B30B_EnsureHero takes unit u, string reason returns nothing
     local real lastAttempt
     local item bag
     local player p
+    if not ALAS_B30B_GRANT_GENERIC then
+        return
+    endif
     if u == null or GetUnitTypeId(u) == 0 then
         return
     endif
@@ -148,17 +157,25 @@ function ALAS_B30B_EnsureHero takes unit u, string reason returns nothing
     endif
     set unitId = GetHandleId(u)
     set now = TimerGetElapsed(ALAS_B30B_LOG_CLOCK)
+    if ALAS_B30B_TALENT_FALLBACK and now < 3.0 then
+        return
+    endif
     set lastAttempt = LoadReal(ALAS_B30B_STATE_TABLE, unitId, 0)
     if lastAttempt > 0.0 and now - lastAttempt < 1.0 then
         return
     endif
     call SaveReal(ALAS_B30B_STATE_TABLE, unitId, 0, now)
+    if ALAS_B30B_FreeInventorySlots(u) <= 0 then
+        call ALAS_B30B_LogAppend("event=BACKPACK_WAIT_FULL hero=" + GetUnitName(u) + " owner=" + GetPlayerName(GetOwningPlayer(u)) + " reason=" + reason)
+        call ALAS_B30B_LogFlush()
+        return
+    endif
     set bag = UnitAddItemByIdSwapped('B30B', u)
     if bag != null and ALAS_B30B_HasBackpack(u) then
         call ALAS_B30B_LogAppend("event=BACKPACK_ADD_OK hero=" + GetUnitName(u) + " owner=" + GetPlayerName(GetOwningPlayer(u)) + " reason=" + reason + " free=" + I2S(ALAS_B30B_FreeInventorySlots(u)))
     else
         if bag != null then
-            call SetItemPosition(bag, GetUnitX(u), GetUnitY(u))
+            call RemoveItem(bag)
         endif
         call ALAS_B30B_LogAppend("event=BACKPACK_ADD_FAIL hero=" + GetUnitName(u) + " owner=" + GetPlayerName(GetOwningPlayer(u)) + " reason=" + reason + " free=" + I2S(ALAS_B30B_FreeInventorySlots(u)))
     endif
@@ -219,6 +236,8 @@ JASS_ENTRY = "call ALAS_B30B_Init()\n"
 
 LUA_RUNTIME = """
 do
+    local grantGeneric = true
+    local talentFallback = false
     local logLines = {}
     local logSeq = 0
     local function logFlush()
@@ -238,6 +257,9 @@ do
         logFlush()
     end
     local scanGroup = CreateGroup()
+    local runtimeClock = CreateTimer()
+    TimerStart(runtimeClock, 8640000.0, false, function()
+    end)
     local areaRect = Rect(GetRectMinX(bj_mapInitialPlayableArea), GetRectMinY(bj_mapInitialPlayableArea), GetRectMaxX(bj_mapInitialPlayableArea), GetRectMaxY(bj_mapInitialPlayableArea))
     local enterRegion = CreateRegion()
     RegionAddRect(enterRegion, areaRect)
@@ -267,6 +289,9 @@ do
         return count
     end
     local function ensureHero(u, reason)
+        if not grantGeneric then
+            return
+        end
         if u == nil or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
             return
         end
@@ -277,12 +302,19 @@ do
         if hasBackpack(u) then
             return
         end
+        if talentFallback and TimerGetElapsed(runtimeClock) < 3.0 then
+            return
+        end
+        if freeSlots(u) <= 0 then
+            logEvent("event=BACKPACK_WAIT_FULL hero=" .. GetUnitName(u) .. " owner=" .. GetPlayerName(GetOwningPlayer(u)) .. " reason=" .. reason)
+            return
+        end
         local bag = UnitAddItemByIdSwapped(FourCC("B30B"), u)
         if bag ~= nil and hasBackpack(u) then
             logEvent("event=BACKPACK_ADD_OK hero=" .. GetUnitName(u) .. " owner=" .. GetPlayerName(GetOwningPlayer(u)) .. " reason=" .. reason .. " free=" .. freeSlots(u))
         else
             if bag ~= nil then
-                SetItemPosition(bag, GetUnitX(u), GetUnitY(u))
+                RemoveItem(bag)
             end
             logEvent("event=BACKPACK_ADD_FAIL hero=" .. GetUnitName(u) .. " owner=" .. GetPlayerName(GetOwningPlayer(u)) .. " reason=" .. reason .. " free=" .. freeSlots(u))
         end
@@ -371,14 +403,17 @@ def backpack_entry(panels: tuple[str, ...]) -> bytes:
     if version != 2 or entry is None:
         raise SystemExit("missing B30B template")
     abilities = ",".join(PANEL_ABILITIES[item] for item in panels)
-    labels = "、".join(PANEL_LABELS[item] for item in panels)
     for mod in entry["mods"]:
         if mod[0] == "iabi":
             mod[4] = abilities
         elif mod[0] == "icid":
             mod[4] = "AIni" if "inventory" in panels else ""
-        elif mod[0] in ("utub", "ides"):
-            mod[4] = "|cffff8c00神器|r|n打开后可查看：" + labels + "。"
+        elif mod[0] == "unam":
+            mod[4] = BACKPACK_NAME
+        elif mod[0] == "utub":
+            mod[4] = BACKPACK_TOOLTIP
+        elif mod[0] == "ides":
+            mod[4] = BACKPACK_DESCRIPTION
     single = Path(tempfile.gettempdir()) / "alas_b30b_single.w3t"
     single.write_bytes(O.build_bytes(2, [], [entry], "w3t"))
     data = single.read_bytes()
@@ -387,6 +422,7 @@ def backpack_entry(panels: tuple[str, ...]) -> bytes:
 
 
 def merge_item_data(source: Path | None, work: Path) -> Path:
+    work.mkdir(parents=True, exist_ok=True)
     output = work / "war3map.w3t"
     single = work / "B30B.w3t"
     single.write_bytes(backpack_entry(CURRENT_PANELS))
@@ -417,13 +453,47 @@ def patch_map_info(source: Path, work: Path) -> Path:
     return output
 
 
-def prepare_jass_module(work: Path) -> Path:
+def prepare_jass_module(
+    work: Path,
+    universal_talents: bool | None = None,
+) -> Path:
     module = work / "jass-module"
     module.mkdir(parents=True, exist_ok=True)
-    (module / "g.j").write_text(JASS_GLOBALS, encoding="utf-8")
+    talent_fallback = (
+        CURRENT_UNIVERSAL_TALENTS
+        if universal_talents is None
+        else bool(universal_talents)
+    )
+    fallback_value = "true" if talent_fallback else "false"
+    globals_text = JASS_GLOBALS.replace(
+        "boolean ALAS_B30B_GRANT_GENERIC = true",
+        "boolean ALAS_B30B_GRANT_GENERIC = true",
+    ).replace(
+        "boolean ALAS_B30B_TALENT_FALLBACK = false",
+        "boolean ALAS_B30B_TALENT_FALLBACK = " + fallback_value,
+    )
+    (module / "g.j").write_text(globals_text, encoding="utf-8")
     (module / "f.j").write_text(JASS_FUNCTIONS, encoding="utf-8")
     (module / "m.j").write_text(JASS_ENTRY, encoding="utf-8")
     return module
+
+
+def lua_runtime(universal_talents: bool | None = None) -> str:
+    talent_fallback = (
+        CURRENT_UNIVERSAL_TALENTS
+        if universal_talents is None
+        else bool(universal_talents)
+    )
+    fallback_value = "true" if talent_fallback else "false"
+    return LUA_RUNTIME.replace(
+        "local grantGeneric = true",
+        "local grantGeneric = true",
+        1,
+    ).replace(
+        "local talentFallback = false",
+        "local talentFallback = " + fallback_value,
+        1,
+    )
 
 
 def extract_map_data(map_path: Path, work: Path) -> tuple[Path | None, Path | None, str, bytes]:
@@ -489,7 +559,8 @@ def patch_map_in_place(
         )
     else:
         lua = work / "war3map.lua"
-        lua.write_bytes(script + LUA_RUNTIME.encode("utf-8"))
+        runtime = lua_runtime()
+        lua.write_bytes(script + runtime.encode("utf-8"))
         files.append(lua)
         run(
             [
@@ -564,7 +635,11 @@ def process_campaign(source: Path, output: Path, work: Path, panels: tuple[str, 
     )
 
 
-def verify_map(map_path: Path, panels: tuple[str, ...]) -> None:
+def verify_map(
+    map_path: Path,
+    panels: tuple[str, ...],
+    universal_talents: bool = False,
+) -> None:
     archive = W.MPQArchive(str(map_path))
     try:
         item_data = archive.read_file("war3map.w3t") or b""
@@ -598,6 +673,20 @@ def verify_map(map_path: Path, panels: tuple[str, ...]) -> None:
         raise SystemExit("map-info is not Reforged 2/2")
     script = jass or lua
     script_is_lua = bool(lua) and not bool(jass)
+    fallback_marker = (
+        "local talentFallback = true"
+        if universal_talents
+        else "local talentFallback = false"
+    ) if script_is_lua else (
+        "boolean ALAS_B30B_TALENT_FALLBACK = true"
+        if universal_talents
+        else "boolean ALAS_B30B_TALENT_FALLBACK = false"
+    )
+    if fallback_marker not in script:
+        raise SystemExit(
+            "new-backpack universal-talents grant mode mismatch: "
+            + fallback_marker
+        )
     if "ALAS_B30B_EnsureHero" not in script and "local function ensureHero" not in script:
         raise SystemExit("new-backpack hero runtime missing")
     player_target_markers = (
@@ -644,6 +733,7 @@ def verify_map(map_path: Path, panels: tuple[str, ...]) -> None:
         "ALAS-BackpackLog.txt",
         "BACKPACK_ADD_OK",
         "BACKPACK_ADD_FAIL",
+        "BACKPACK_WAIT_FULL",
     ):
         if marker not in script:
             raise SystemExit(
@@ -652,6 +742,7 @@ def verify_map(map_path: Path, panels: tuple[str, ...]) -> None:
 
 
 CURRENT_PANELS: tuple[str, ...] = DEFAULT_PANELS
+CURRENT_UNIVERSAL_TALENTS = False
 
 
 def main() -> int:
@@ -664,7 +755,14 @@ def main() -> int:
         default=",".join(DEFAULT_PANELS),
         help="inventory,equipment,stats,talents",
     )
+    parser.add_argument(
+        "--universal-talents",
+        action="store_true",
+        help="disable generic B30B grants and let Zxxx talent bags own grants",
+    )
     args = parser.parse_args()
+    global CURRENT_UNIVERSAL_TALENTS
+    CURRENT_UNIVERSAL_TALENTS = bool(args.universal_talents)
     source = Path(args.source).resolve()
     output = Path(args.output).resolve()
     work = Path(args.work).resolve()
@@ -690,11 +788,11 @@ def main() -> int:
             extract_work = temp_root / "check"
             base = campaign_work(output, extract_work)
             for chapter in CAMP.chapter_paths(base):
-                verify_map(chapter, panels)
+                verify_map(chapter, panels, CURRENT_UNIVERSAL_TALENTS)
     else:
         shutil.copy2(source, output)
         patch_map_in_place(output, work / "map", panels)
-        verify_map(output, panels)
+        verify_map(output, panels, CURRENT_UNIVERSAL_TALENTS)
     print("panels:", ",".join(panels))
     print("output:", output)
     print("bytes:", output.stat().st_size)

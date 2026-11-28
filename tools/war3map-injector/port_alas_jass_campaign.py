@@ -18,6 +18,7 @@ import importlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,10 +27,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "tools" / "recover"))
 
 import fix_alas_campaign_names as NAMES  # noqa: E402
 import fix_campaign_loading_art as LOADING_ART  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
+import apply_new_backpack as BACKPACK  # noqa: E402
+import apply_reforged_migration as MIGRATION  # noqa: E402
+import _campaign_patch_registry as CAMPAIGN_PATCHES  # noqa: E402
+import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
+import campaign_tech_compat as TECH_COMPAT  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import merge_w3obj as M  # noqa: E402
 import mpq_patch as MP  # noqa: E402
@@ -40,6 +47,7 @@ import port_wings_campaign as PC  # noqa: E402
 import universal_talents as TALENT_BUNDLE  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
 import war3mpq as W  # noqa: E402
+import compact_campaign as COMPACT  # noqa: E402
 
 PY = sys.executable
 WING_DIR = ROOT / "scripts" / "wings"
@@ -62,6 +70,8 @@ def final_pack_args(
     source: Path,
     work: Path,
     output: Path,
+    extra_files: list[tuple[Path, str]] | None = None,
+    chapters: list[str] | None = None,
 ) -> list[object]:
     """Pack only the chapter maps already injected by the one-pass build.
 
@@ -70,7 +80,7 @@ def final_pack_args(
     expanding protected MPQ hash tables and can make unlisted resources
     unnameable, so the final pack must preserve that root byte-for-byte.
     """
-    return [
+    args: list[object] = [
         PY,
         HERE / "port_wings_campaign.py",
         "pack",
@@ -81,6 +91,163 @@ def final_pack_args(
         output,
         "--chapters-only",
     ]
+    for local, internal in extra_files or []:
+        args.extend([
+            "--file",
+            "%s=%s" % (local, internal),
+        ])
+    for chapter in chapters or []:
+        args.extend(["--chapter", chapter])
+    return args
+
+
+def patch_campaign_imports(
+    data: bytes | None,
+    internal_names: list[str],
+) -> bytes:
+    """Add campaign-root assets without discarding existing imports."""
+    version = 1
+    records: list[tuple[int, bytes]] = []
+    trailing = b""
+    if data:
+        if len(data) < 8:
+            raise SystemExit("war3campaign.imp is shorter than its header")
+        version, count = struct.unpack_from("<ii", data, 0)
+        if version not in (1, 2) or not 0 <= count <= 100000:
+            raise SystemExit(
+                "unsupported war3campaign.imp version/count: %d/%d"
+                % (version, count)
+            )
+        offset = 8
+        for _ in range(count):
+            if offset >= len(data):
+                raise SystemExit("war3campaign.imp entry is truncated")
+            marker = data[offset]
+            offset += 1
+            end = data.find(b"\0", offset)
+            if end < 0:
+                raise SystemExit("war3campaign.imp path is unterminated")
+            records.append((marker, data[offset:end]))
+            offset = end + 1
+        trailing = data[offset:]
+
+    existing = set()
+    for marker, path in records:
+        effective = path
+        if (
+            marker == 0x08
+            and not path.lower().startswith(b"war3campimported\\")
+        ):
+            effective = b"war3campImported\\" + path
+        existing.add(effective.replace(b"/", b"\\").lower())
+
+    for internal in internal_names:
+        path = internal.replace("/", "\\").encode("utf-8")
+        if not path or len(path) > 255:
+            raise SystemExit(
+                "war3campaign.imp path length is invalid: " + internal
+            )
+        key = path.lower()
+        if key in existing:
+            continue
+        records.append((0x0D, path))
+        existing.add(key)
+
+    rebuilt = bytearray(struct.pack("<ii", version, len(records)))
+    for marker, path in records:
+        rebuilt.append(marker)
+        rebuilt.extend(path)
+        rebuilt.append(0)
+    rebuilt.extend(trailing)
+    return bytes(rebuilt)
+
+
+def prepare_campaign_shared_assets(
+    source: Path,
+    work: Path,
+    assets: list[tuple[Path, str]],
+) -> list[tuple[Path, str]]:
+    """Stage campaign-level assets for the one final outer archive write."""
+    if not assets:
+        return []
+    archive = W.MPQArchive(str(source))
+    try:
+        original_imports = archive.read_file("war3campaign.imp")
+    finally:
+        archive.close()
+    root = work / "campaign-root"
+    root.mkdir(parents=True, exist_ok=True)
+    imports_path = root / "war3campaign.imp"
+    imports_path.write_bytes(
+        patch_campaign_imports(
+            original_imports,
+            [internal for _local, internal in assets],
+        )
+    )
+    patches = list(assets)
+    patches.append((imports_path, "war3campaign.imp"))
+    return patches
+
+
+def merge_shared_assets(
+    *groups: list[tuple[Path, str]],
+) -> list[tuple[Path, str]]:
+    merged: list[tuple[Path, str]] = []
+    by_name: dict[str, tuple[Path, str]] = {}
+    for group in groups:
+        for local, internal in group:
+            key = internal.replace("/", "\\").casefold()
+            existing = by_name.get(key)
+            if existing is not None:
+                if local.read_bytes() != existing[0].read_bytes():
+                    raise SystemExit(
+                        "campaign shared asset has conflicting bytes: "
+                        + internal
+                    )
+                continue
+            by_name[key] = (local, internal)
+            merged.append((local, internal))
+    return merged
+
+
+def validate_campaign_shared_assets(
+    path: Path,
+    assets: list[tuple[Path, str]],
+) -> None:
+    """Verify campaign-root shared assets after the final archive write."""
+    if not assets:
+        return
+    archive = W.MPQArchive(str(path))
+    try:
+        missing = []
+        mismatched = []
+        for local, internal in assets:
+            actual = archive.read_file(internal)
+            if actual is None:
+                missing.append(internal)
+            elif actual != local.read_bytes():
+                mismatched.append(internal)
+        imports = archive.read_file("war3campaign.imp") or b""
+    finally:
+        archive.close()
+    if missing:
+        raise SystemExit(
+            "campaign root is missing shared assets: "
+            + ", ".join(missing[:8])
+        )
+    if mismatched:
+        raise SystemExit(
+            "campaign root has mismatched shared assets: "
+            + ", ".join(mismatched[:8])
+        )
+    expected = patch_campaign_imports(
+        imports,
+        [internal for _local, internal in assets],
+    )
+    if expected != imports:
+        raise SystemExit(
+            "war3campaign.imp is missing shared asset registrations"
+        )
 
 
 def patch_campaign_root_files(
@@ -152,6 +319,60 @@ def chapter_script(path: Path) -> tuple[str, bytes]:
     finally:
         archive.close()
     raise SystemExit(str(path) + " has no JASS script")
+
+
+def prepare_new_backpack_bundle(
+    base: Path,
+    work: Path,
+    panels: tuple[str, ...],
+    universal_talents: bool,
+) -> tuple[Path, Path, Path]:
+    root = work / "new-backpack"
+    root.mkdir(parents=True, exist_ok=True)
+    item_path = root / "B30B.w3t"
+    item_path.write_bytes(BACKPACK.backpack_entry(panels))
+    module = BACKPACK.prepare_jass_module(
+        root,
+        universal_talents,
+    )
+    campaign_source = base / "war3campaign.w3t"
+    merged = BACKPACK.merge_item_data(
+        campaign_source if campaign_source.is_file() else None,
+        root / "campaign",
+    )
+    return item_path, module, merged
+
+
+def prepare_chapter_info(
+    chapter: Path,
+    work: Path,
+    enabled: bool,
+) -> Path | None:
+    if not enabled:
+        return None
+    archive = W.MPQArchive(str(chapter))
+    try:
+        original = archive.read_file("war3map.w3i")
+    finally:
+        archive.close()
+    if not original:
+        raise SystemExit(chapter.name + ": missing war3map.w3i")
+    updated, status = MIGRATION.migrated_map_info(
+        original,
+        chapter.name,
+    )
+    print(
+        "reforged map-info %s: %s" % (chapter.name, status),
+        flush=True,
+    )
+    if updated == original:
+        return None
+    target = work / "new-backpack" / "w3i" / (
+        chapter.stem + ".w3i"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(updated)
+    return target
 
 
 def _find_jass_call(
@@ -478,6 +699,43 @@ def patch_known_source_script(name: str, script: bytes) -> bytes:
     return script.replace(anchor, replacement, 1)
 
 
+def campaign_profile_for_source(source: Path) -> str | None:
+    title, _hm3w = NAMES.read_campaign_title(source)
+    archive = W.MPQArchive(str(source))
+    try:
+        chapters = [
+            name
+            for name in archive.listfile
+            if name.lower().endswith((".w3x", ".w3m"))
+        ]
+    finally:
+        archive.close()
+    plugin = CAMPAIGN_PLUGINS.for_identity(title or "", chapters)
+    return plugin.name if plugin is not None else None
+
+
+def patch_source_plugin(
+    profile: str | None,
+    script: bytes,
+    chapter: str,
+) -> tuple[bytes, dict[str, object]]:
+    if profile is None:
+        return script, {
+            "campaign_patch": None,
+            "campaign_patch_count": 0,
+            "campaign_patch_records": [],
+        }
+    text = script.decode("utf-8", "surrogateescape")
+    patched, stats = CAMPAIGN_PATCHES.apply(profile, text, chapter)
+    problems = CAMPAIGN_PATCHES.verify(profile, patched, stats)
+    if problems:
+        raise SystemExit(
+            "%s campaign plugin verification failed: %s"
+            % (chapter, ", ".join(problems))
+        )
+    return patched.encode("utf-8", "surrogateescape"), stats
+
+
 def validate_extra_script(path: Path, script_dir: Path | None) -> None:
     if script_dir is None:
         return
@@ -578,6 +836,28 @@ def validate_chapter(
             if marker not in script:
                 raise SystemExit(
                     "%s missing runtime marker %r" % (path.name, marker)
+                )
+        if b"call TimerStart(t, duration, false, null)" in script:
+            raise SystemExit(
+                "%s still starts a timer with a null callback"
+                % path.name
+            )
+        if b"exitwhen index >= bj_MAX_INVENTORY" in script:
+            raise SystemExit(
+                "%s still scans standard inventory past slot 6"
+                % path.name
+            )
+        for function_chunk in script.split(b"function ")[1:]:
+            if (
+                b"UnitItemInSlot" in function_chunk
+                and re.search(
+                    rb"set\s+bj_forLoop[AB]IndexEnd\s*=\s*10",
+                    function_chunk,
+                )
+            ):
+                raise SystemExit(
+                    "%s still uses a ten-slot UnitItemInSlot loop"
+                    % path.name
                 )
         if campaign_loot and b"function WED_Init takes" not in script:
             raise SystemExit(
@@ -713,17 +993,23 @@ def validate_chapter(
         archive.close()
 
 
-def patch_title(path: Path, recover: Path) -> str:
+def prepare_title_patch(
+    path: Path,
+    output: Path | None = None,
+) -> tuple[str, tuple[str, bytes]]:
     archive = W.MPQArchive(str(path))
     try:
         old_w3f = archive.read_file("war3campaign.w3f") or b""
     finally:
         archive.close()
-    title = NAMES.desired_title(path)
+    title = NAMES.desired_title(output or path)
     metadata = OFFICIAL.patch_w3f_bytes(
         NAMES.make_w3f(old_w3f, title)
     )
-    NAMES.patch_with_mpq(path, metadata, recover)
+    return title, ("war3campaign.w3f", metadata)
+
+
+def apply_title_header_and_verify(path: Path, title: str) -> None:
     NAMES.patch_hm3w(path, title)
     actual_w3f, actual_hm3w = NAMES.read_campaign_title(path)
     if actual_w3f != title or (
@@ -737,6 +1023,12 @@ def patch_title(path: Path, recover: Path) -> str:
         )
     finally:
         archive.close()
+
+
+def patch_title(path: Path, recover: Path) -> str:
+    title, title_patch = prepare_title_patch(path)
+    patch_campaign_root_files(path, [title_patch], recover)
+    apply_title_header_and_verify(path, title)
     return title
 
 
@@ -756,6 +1048,9 @@ def build(args: argparse.Namespace) -> int:
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["WINGS_CONFIG"] = config
+    backpack_panels = BACKPACK.parse_panels(
+        args.new_backpack_panels
+    )
     extra_objects: dict[str, list[Path]] = {}
     for spec in args.extra_object:
         extension, separator, source_text = spec.partition("=")
@@ -803,6 +1098,9 @@ def build(args: argparse.Namespace) -> int:
         raise SystemExit("campaign wing config not found: " + str(config_path))
     if work.exists() and any(work.iterdir()):
         raise SystemExit("work directory must be empty: " + str(work))
+    campaign_profile = campaign_profile_for_source(source)
+    if campaign_profile:
+        print("campaign plugin:", campaign_profile, flush=True)
 
     run([PY, HERE / "port_wings_campaign.py", "extract", source,
          "--work", work])
@@ -840,6 +1138,21 @@ def build(args: argparse.Namespace) -> int:
             extension,
         )
     ITEM_RULES.patch_object_tree(base)
+    backpack_item: Path | None = None
+    backpack_module: Path | None = None
+    campaign_backpack_object: Path | None = None
+    if args.new_backpack:
+        (
+            backpack_item,
+            backpack_module,
+            campaign_backpack_object,
+        ) = prepare_new_backpack_bundle(
+            base,
+            work,
+            backpack_panels,
+            args.universal_talents,
+        )
+        extra_objects.setdefault("w3t", []).append(backpack_item)
 
     chapters, skipped_cinematics = CAMP.select_campaign_chapters(
         base,
@@ -898,6 +1211,11 @@ def build(args: argparse.Namespace) -> int:
         )
     )
     startup_dir = ITEM.prepare_alas_startup(work)
+    tech_compat_dir = TECH_COMPAT.prepare_bundle(work)
+    if TECH_COMPAT.needs_robs_compat(source):
+        print("legacy Robs dependency detected", flush=True)
+    else:
+        print("legacy Robs compatibility grant enabled", flush=True)
     browser = work / "item-browser" / "f.j"
     WPN.patch_browser(
         browser,
@@ -906,8 +1224,8 @@ def build(args: argparse.Namespace) -> int:
         weapon_ids["warglaive"],
     )
 
-    assets = ITEM.make_assets(work)
-    for local, internal in assets:
+    equipment_assets = ITEM.make_assets(work)
+    for local, internal in equipment_assets:
         if internal.lower() not in {
             "stormfallred.mdx",
             "war3campimported\\demonboltimpactsilent.mdx",
@@ -922,8 +1240,10 @@ def build(args: argparse.Namespace) -> int:
         equipment_frostmourne,
         equipment_warglaive,
         startup_dir,
+        tech_compat_dir,
     ]
     campaign_loot = None
+    loot_assets: list[tuple[Path, str]] = []
     if args.campaign_loot_manifest:
         campaign_loot = WILD_DROPS.load_campaign_manifest(
             args.campaign_loot_manifest.resolve()
@@ -940,15 +1260,18 @@ def build(args: argparse.Namespace) -> int:
                 "campaign loot profiles missing chapters: "
                 + ", ".join(sorted(missing_profiles))
             )
-        assets.extend(campaign_loot.assets)
-    loot_asset_names = (
-        {
-            internal.casefold()
-            for _local, internal in campaign_loot.assets
-        }
-        if campaign_loot is not None
-        else set()
+        loot_assets = list(campaign_loot.assets)
+    campaign_shared_assets = merge_shared_assets(
+        equipment_assets,
+        loot_assets,
     )
+    chapter_assets: list[tuple[Path, str]] = []
+    if campaign_shared_assets:
+        print(
+            "campaign shared assets: %d files (one campaign-root copy)"
+            % len(campaign_shared_assets),
+            flush=True,
+        )
     combined_dir = work / "_combined_objects"
     combined_dir.mkdir(parents=True, exist_ok=True)
     combined_sources = {}
@@ -1010,8 +1333,21 @@ def build(args: argparse.Namespace) -> int:
         )
         archive = W.MPQArchive(str(chapter))
         try:
+            local_shared_assets = [
+                internal
+                for _local, internal in campaign_shared_assets
+                if archive.read_file(internal) is not None
+            ]
+            if local_shared_assets:
+                raise SystemExit(
+                    "%s already stores campaign-shared assets: %s"
+                    % (
+                        chapter.name,
+                        ", ".join(local_shared_assets[:8]),
+                    )
+                )
             present = {}
-            for _path, internal in assets:
+            for _path, internal in chapter_assets:
                 data = archive.read_file(internal)
                 if data:
                     present[internal.casefold()] = data
@@ -1025,11 +1361,18 @@ def build(args: argparse.Namespace) -> int:
         )
         inject = [PY, HERE / "inject_native.py", chapter, "--no-backup"]
         chapter_scripts = list(script_dirs)
+        if backpack_module is not None:
+            chapter_scripts.append(backpack_module)
         if chapter_loot is not None:
             chapter_scripts.append(chapter_loot.script_dir)
         extra_script = extra_scripts.get(
             chapter_key,
             extra_scripts.get("*"),
+        )
+        chapter_info = prepare_chapter_info(
+            chapter,
+            work,
+            bool(args.reforged_data or args.new_backpack),
         )
         if extra_script is not None:
             chapter_scripts.append(extra_script)
@@ -1039,6 +1382,20 @@ def build(args: argparse.Namespace) -> int:
         base_script = patch_known_source_script(
             chapter.name, source_script
         )
+        base_script, campaign_patch_stats = patch_source_plugin(
+            campaign_profile,
+            base_script,
+            chapter.name,
+        )
+        if campaign_patch_stats.get("campaign_patch_count"):
+            print(
+                "campaign plugin %s: %d rule(s)"
+                % (
+                    chapter.name,
+                    int(campaign_patch_stats["campaign_patch_count"]),
+                ),
+                flush=True,
+            )
         talent_cache_counts = None
         if campaign_talent_cache:
             base_script, talent_cache_counts = (
@@ -1136,22 +1493,18 @@ def build(args: argparse.Namespace) -> int:
             ]
         for local, internal in object_payloads:
             inject += ["--file", "%s=%s" % (local, internal)]
+        if chapter_info is not None:
+            inject += [
+                "--file",
+                "%s=war3map.w3i" % chapter_info,
+            ]
         for local, internal in loading_patches:
             inject += [
                 "--file", "%s=%s" % (local, internal),
                 "--store", internal,
             ]
-        for local, internal in assets:
+        for local, internal in chapter_assets:
             if internal.lower() in present:
-                if (
-                    internal.casefold() in loot_asset_names
-                    and present[internal.casefold()] != local.read_bytes()
-                ):
-                    print(
-                        "%s preserves chapter-local asset variant: %s"
-                        % (chapter.name, internal),
-                        flush=True,
-                    )
                 continue
             inject += [
                 "--file", "%s=%s" % (local, internal),
@@ -1160,31 +1513,77 @@ def build(args: argparse.Namespace) -> int:
         run(inject)
         validate_chapter(
             chapter,
-            assets,
+            chapter_assets,
             config_module,
             campaign_loot=chapter_loot is not None,
             talent_cache_counts=talent_cache_counts,
         )
         validate_extra_script(chapter, extra_script)
+        if args.new_backpack:
+            BACKPACK.verify_map(
+                chapter,
+                backpack_panels,
+                args.universal_talents,
+            )
+        if args.deep_compact:
+            compacted = work / "release-compaction" / (
+                chapter.stem + chapter.suffix
+            )
+            compacted.parent.mkdir(parents=True, exist_ok=True)
+            report = COMPACT.compact_chapter(chapter, compacted)
+            if report["state"] == "failed":
+                raise SystemExit(
+                    "%s: pre-pack compaction failed: %s"
+                    % (chapter.name, report.get("error", "unknown"))
+                )
+            os.replace(compacted, chapter)
 
     CAMP.restore_campaign_chapters(
         preserve_source,
         base,
         set(skipped_cinematics),
     )
-    run(final_pack_args(source, work, output))
     background_record = None
+    root_patches = prepare_campaign_shared_assets(
+        source,
+        work,
+        campaign_shared_assets,
+    )
     if not args.skip_loading_art:
         background_patches, background_record = (
             LOADING_ART.campaign_background_patches(source)
         )
-        patch_campaign_root_files(output, background_patches, work)
+        for internal, data in background_patches:
+            local = work / "campaign-root" / (
+                hashlib.sha1(internal.encode("utf-8")).hexdigest()
+                + (Path(internal).suffix or ".bin")
+            )
+            local.parent.mkdir(parents=True, exist_ok=True)
+            local.write_bytes(data)
+            root_patches.append((local, internal))
         if background_record is not None:
             loading_art_records.append({
                 "chapter": "campaign-background",
                 **background_record,
             })
-    title = patch_title(output, work / "recover" / "alas_campaign_names")
+    if campaign_backpack_object is not None:
+        root_patches.append(
+            (campaign_backpack_object, "war3campaign.w3t")
+        )
+    title, title_patch = prepare_title_patch(source, output)
+    title_path = work / "campaign-root" / "war3campaign.w3f"
+    title_path.parent.mkdir(parents=True, exist_ok=True)
+    title_path.write_bytes(title_patch[1])
+    root_patches.append((title_path, title_patch[0]))
+    run(final_pack_args(
+        source,
+        work,
+        output,
+        root_patches,
+        [chapter.name for chapter in chapters],
+    ))
+    apply_title_header_and_verify(output, title)
+    validate_campaign_shared_assets(output, campaign_shared_assets)
     CAMP.verify_campaign_chapters(
         preserve_source,
         output,
@@ -1226,6 +1625,14 @@ def main() -> int:
     parser.add_argument("--extra-object", action="append", default=[])
     parser.add_argument("--extra-script-manifest", type=Path)
     parser.add_argument("--preserve-source", type=Path)
+    parser.add_argument("--reforged-data", action="store_true")
+    parser.add_argument("--new-backpack", action="store_true")
+    parser.add_argument(
+        "--new-backpack-panels",
+        default="inventory,equipment,stats,talents",
+    )
+    parser.add_argument("--universal-talents", action="store_true")
+    parser.add_argument("--deep-compact", action="store_true")
     parser.add_argument(
         "--include-cinematic-chapters",
         action="store_true",

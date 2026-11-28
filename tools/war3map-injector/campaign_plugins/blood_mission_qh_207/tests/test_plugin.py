@@ -16,6 +16,19 @@ from campaign_plugins.blood_mission_qh_207.patch import (  # noqa: E402
 
 
 class BloodMissionBackpackTests(unittest.TestCase):
+    def test_rewrites_stale_embedded_next_level_path(self) -> None:
+        text = (
+            'call SetNextLevelBJ("campaign//custom9//c2.w3x")\n'
+            "call CustomVictoryBJ(Player(0), true, false)\n"
+        )
+
+        patched, stats = patch(text, "c1.w3x")
+
+        self.assertIn('call SetNextLevelBJ("c2.w3x")', patched)
+        self.assertNotIn("campaign//custom9//", patched)
+        self.assertEqual(stats["campaign_patch_count"], 1)
+        self.assertEqual(verify(patched, stats), [])
+
     def test_replaces_slot_based_task_item_cleanup(self) -> None:
         text = """function Trig_orginsetActions takes nothing returns nothing
     if ( ( YDWEUnitHasItemOfTypeBJNull(udg_Jere , 'I62A') == true ) ) then

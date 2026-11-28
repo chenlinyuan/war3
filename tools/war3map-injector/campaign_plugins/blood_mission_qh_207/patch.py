@@ -47,6 +47,10 @@ RX_FINAL_AMULET_SLOT_REMOVE = re.compile(
     r"RemoveItem\(UnitItemInSlot\(udg_Jere,\s*0\)\)"
     r"[^\r\n]*(?P<eol>\r\n|\n|\r|$)"
 )
+RX_STALE_EMBEDDED_CHAPTER_LINK = re.compile(
+    r'call[ \t]+SetNextLevelBJ\('
+    r'"campaign//custom[0-9]+//(?P<map>c[0-9]+\.w3x)"\)'
+)
 TASK_ITEM_BY_SLOT = {
     "0": "I62A",
     "1": "I629",
@@ -229,6 +233,29 @@ def _patch_final_amulet_remove(
     ]
 
 
+def _patch_embedded_chapter_links(
+    text: str,
+    chapter: str,
+) -> tuple[str, list[dict[str, object]]]:
+    output, count = RX_STALE_EMBEDDED_CHAPTER_LINK.subn(
+        lambda match: (
+            'call SetNextLevelBJ("'
+            + match.group("map")
+            + '")'
+        ),
+        text,
+    )
+    if not count:
+        return output, []
+    return output, [
+        {
+            "rule": "blood-mission-embedded-next-level",
+            "chapter": _chapter_key(chapter),
+            "rewritten_links": count,
+        }
+    ]
+
+
 def _insert_helpers(
     text: str,
     chapter: str,
@@ -290,6 +317,8 @@ def verify_campaign_item_rules(text: str, chapter: str) -> list[str]:
         expected = "call " + REMOVE_ITEM + "(udg_Jere, 'I625')"
         if expected not in text:
             problems.append("c18-amulet-remove-missing")
+    if RX_STALE_EMBEDDED_CHAPTER_LINK.search(text):
+        problems.append("stale-embedded-next-level")
     return problems
 
 
@@ -304,6 +333,8 @@ def patch(
     records.extend(drop_records)
     text, final_records = _patch_final_amulet_remove(text, chapter)
     records.extend(final_records)
+    text, link_records = _patch_embedded_chapter_links(text, chapter)
+    records.extend(link_records)
     text = _insert_helpers(
         text,
         chapter,

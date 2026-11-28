@@ -198,10 +198,11 @@ def build(out_path, foot=True):
         ]))
 
     # --- 隐身"马甲"单位（灰烬雷暴专用；照抄燃烧之怒里的 e60C / e641）---
-    #   底子 = wisp `ewsp`；模型名故意写成非法名 '.mdl' → **不可见**；
-    #   Aloc（无碰撞/隐藏）+ Avul（无敌）= 经典马甲；不占人口、无音效无阴影。
+    #   底子 = wisp `ewsp`；保留合法基础模型，由 Aloc（无碰撞/隐藏）保证不可见；
+    #   不要写非法 '.mdl'，否则 Reforged 每次创建单位都会报 model creation failed。
+    #   Avul（无敌）= 经典马甲；不占人口、无音效无阴影。
     DUMMY_MODS = [
-        ("unam", 3, "马甲技能专用"), ("umdl", 3, ".mdl"), ("uhpm", 0, 500000),
+        ("unam", 3, "马甲技能专用"), ("uhpm", 0, 500000),
         ("umvt", 3, "fly"), ("upgr", 3, ""), ("ubui", 3, ""), ("uabi", 3, "Aloc,Avul"),
         ("utyp", 3, ""), ("utar", 3, ""), ("umpm", 0, 100000), ("umpr", 2, 1000.0),
         ("umpi", 0, 99999), ("uhpr", 2, 1000.0), ("uhrt", 3, "always"), ("ufoo", 0, 0),

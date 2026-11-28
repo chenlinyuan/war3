@@ -1,16 +1,81 @@
-function FR_GetEquippedItem takes unit u returns item
+function FR_GetEquippedItemOfType takes unit u, integer itemId returns item
+    local integer slot = 0
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
+        return null
+    endif
+    set slot = 0
+    loop
+        exitwhen slot >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
+        if it != null and GetItemTypeId(it) == itemId then
+            return it
+        endif
+        set slot = slot + 1
+    endloop
+    return null
+endfunction
+
+function FR_GetItemOfType takes unit u, integer itemId returns item
+    local integer slot = 0
+    local integer bagSize = 0
     local item it
     if u == null or GetUnitTypeId(u) == 0 then
         return null
     endif
     if FR_ITEM_ACTIVE then
-        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(8))
-        if it != null and GetItemTypeId(it) == FR_ITEM_ID then
+        return FR_GetEquippedItemOfType(u, itemId)
+    endif
+    loop
+        exitwhen slot > 5
+        set it = UnitItemInSlot(u, slot)
+        if it != null and GetItemTypeId(it) == itemId then
             return it
         endif
-        return null
+        set slot = slot + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set slot = 0
+    loop
+        exitwhen slot >= bagSize or slot >= 30
+        set it = UnitItemInBagSlot(u, slot)
+        if it != null and GetItemTypeId(it) == itemId then
+            return it
+        endif
+        set slot = slot + 1
+    endloop
+    set slot = 0
+    loop
+        exitwhen slot >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
+        if it != null and GetItemTypeId(it) == itemId then
+            return it
+        endif
+        set slot = slot + 1
+    endloop
+    return null
+endfunction
+
+function FR_GetEquippedItem takes unit u returns item
+    local item it = FR_GetItemOfType(u, FR_ITEM_ID)
+    if it != null then
+        return it
     endif
-    return GetItemOfTypeFromUnitBJ(u, FR_ITEM_ID)
+    return FR_GetItemOfType(u, 'I109')
+endfunction
+
+function FR_HasFullItem takes unit u returns boolean
+    local item it = FR_GetItemOfType(u, FR_ITEM_ID)
+    local boolean found = it != null
+    set it = null
+    return found
+endfunction
+
+function FR_HasSealedItem takes unit u returns boolean
+    local item it = FR_GetItemOfType(u, 'I109')
+    local boolean found = it != null
+    set it = null
+    return found
 endfunction
 
 function FR_HasItem takes unit u returns boolean
@@ -71,7 +136,11 @@ endfunction
 
 function FR_ShowSoulGain takes unit source returns nothing
     local texttag tt = CreateTextTag()
-    call SetTextTagText(tt, "霜之哀伤·噬魂：力量 +1", 0.023)
+    if FR_HasSealedItem(source) then
+        call SetTextTagText(tt, "封印·霜之哀伤·噬魂：力量 +1", 0.023)
+    else
+        call SetTextTagText(tt, "霜之哀伤·噬魂：力量 +1", 0.023)
+    endif
     call SetTextTagPosUnit(tt, source, 96.0)
     call SetTextTagColor(tt, 157, 92, 255, 255)
     call SetTextTagVelocity(tt, 0.0, 0.035)
@@ -107,7 +176,21 @@ function FR_OnSoulDeath takes nothing returns nothing
         set source = null
         return
     endif
-    if IsUnitType(victim, UNIT_TYPE_HERO) then
+    if FR_HasSealedItem(source) then
+        if IsUnitType(victim, UNIT_TYPE_HERO) then
+            if GetRandomReal(0.0, 1.0) > 0.25 then
+                set victim = null
+                set killer = null
+                set source = null
+                return
+            endif
+        elseif GetRandomReal(0.0, 1.0) > 0.02 then
+            set victim = null
+            set killer = null
+            set source = null
+            return
+        endif
+    elseif IsUnitType(victim, UNIT_TYPE_HERO) then
         if GetRandomReal(0.0, 1.0) > FR_SOUL_HERO_CHANCE then
             set victim = null
             set killer = null
@@ -127,10 +210,55 @@ function FR_OnSoulDeath takes nothing returns nothing
     set source = null
 endfunction
 
+function FR_SealedNovaDamageTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer key = GetHandleId(t)
+    local unit caster = LoadUnitHandle(fr_sealed_nova_table, key, 0)
+    local real x = LoadReal(fr_sealed_nova_table, key, 1)
+    local real y = LoadReal(fr_sealed_nova_table, key, 2)
+    local real damage = LoadReal(fr_sealed_nova_table, key, 3)
+    local player owner
+    local group targets
+    local unit target
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        set owner = GetOwningPlayer(caster)
+        set targets = CreateGroup()
+        call GroupEnumUnitsInRange(targets, x, y, 250.0, null)
+        loop
+            set target = FirstOfGroup(targets)
+            exitwhen target == null
+            call GroupRemoveUnit(targets, target)
+            if target != caster and GetUnitTypeId(target) != 0 and GetWidgetLife(target) > 0.405 and not IsUnitType(target, UNIT_TYPE_DEAD) and IsUnitEnemy(target, owner) and not IsUnitType(target, UNIT_TYPE_STRUCTURE) and not IsUnitType(target, UNIT_TYPE_MAGIC_IMMUNE) and not BlzIsUnitInvulnerable(target) and GetUnitAbilityLevel(target, 'Avul') == 0 then
+                call UnitDamageTarget(caster, target, damage, true, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
+            endif
+            set target = null
+        endloop
+        call DestroyGroup(targets)
+        set targets = null
+        set owner = null
+    endif
+    call FlushChildHashtable(fr_sealed_nova_table, key)
+    call DestroyTimer(t)
+    set t = null
+    set caster = null
+endfunction
+
+function FR_StartSealedNovaDamage takes unit caster, real x, real y returns nothing
+    local timer t = CreateTimer()
+    local integer key = GetHandleId(t)
+    call SaveUnitHandle(fr_sealed_nova_table, key, 0, caster)
+    call SaveReal(fr_sealed_nova_table, key, 1, x)
+    call SaveReal(fr_sealed_nova_table, key, 2, y)
+    call SaveReal(fr_sealed_nova_table, key, 3, 50.0 + I2R(GetHeroStr(caster, true)) * 2.0)
+    call TimerStart(t, 0.05, false, function FR_SealedNovaDamageTick)
+    set t = null
+endfunction
+
 function FR_OnAttack takes nothing returns nothing
     local unit attacker = GetAttacker()
     local unit victim = GetTriggerUnit()
     local unit dummy
+    local boolean hasSealed
     if attacker == null or victim == null then
         set attacker = null
         set victim = null
@@ -146,7 +274,15 @@ function FR_OnAttack takes nothing returns nothing
         set victim = null
         return
     endif
-    if GetRandomReal(0.0, 1.0) > FR_NOVA_CHANCE then
+    set hasSealed = FR_HasSealedItem(attacker)
+    if hasSealed then
+        if GetRandomReal(0.0, 1.0) > 0.15 then
+            set attacker = null
+            set victim = null
+            set dummy = null
+            return
+        endif
+    elseif GetRandomReal(0.0, 1.0) > FR_NOVA_CHANCE then
         set attacker = null
         set victim = null
         return
@@ -157,7 +293,12 @@ function FR_OnAttack takes nothing returns nothing
     call UnitAddAbility(dummy, 'Aloc')
     call SetUnitScale(dummy, 0.01, 0.01, 0.01)
     call SetUnitVertexColor(dummy, 255, 255, 255, 0)
-    call UnitAddAbility(dummy, FR_NOVA_ABILITY)
+    if hasSealed then
+        call UnitAddAbility(dummy, 'A18A')
+        call FR_StartSealedNovaDamage(attacker, GetUnitX(victim), GetUnitY(victim))
+    else
+        call UnitAddAbility(dummy, FR_NOVA_ABILITY)
+    endif
     call FR_TrackNovaSoulSource(attacker, dummy)
     call IssueTargetOrder(dummy, "frostnova", victim)
     call UnitApplyTimedLife(dummy, FR_NOVA_LIFE, 1.0)
@@ -180,7 +321,7 @@ function FR_SyncAbility takes unit u returns nothing
         return
     endif
     set key = GetHandleId(u)
-    if FR_HasItem(u) then
+    if FR_HasFullItem(u) then
         if GetUnitAbilityLevel(u, FR_SPELL_ID) == 0 then
             call UnitAddAbility(u, FR_SPELL_ID)
             call UnitMakeAbilityPermanent(u, true, FR_SPELL_ID)
@@ -523,6 +664,7 @@ function FR_Init takes nothing returns nothing
     set fr_freeze_timer_table = InitHashtable()
     set fr_soul_source_table = InitHashtable()
     set fr_soul_timer_table = InitHashtable()
+    set fr_sealed_nova_table = InitHashtable()
     set fr_cooldown_table = InitHashtable()
     set fr_active_fx_table = InitHashtable()
     set fr_clock = CreateTimer()

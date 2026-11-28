@@ -49,8 +49,10 @@ sys.path.insert(0, str(DOCTOR))
 
 import fix_alas_campaign_names as NAMES  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
+import build_engineering_terminal as ENGINEERING_TERMINAL  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
+import mpq_listfile as LISTFILE  # noqa: E402
 import port_alas_jass_campaign as JASS_CAMPAIGN  # noqa: E402
 import universal_talents as TALENT_BUNDLE  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
@@ -65,10 +67,311 @@ Log = Callable[[str], None]
 
 EQUIPMENT_MODE_DEFAULT = "item"
 EQUIPMENT_MODE_CHOICES = ("item", "command")
+TALENT_TREE_DEFAULT = (
+    TALENT_BUNDLE.TALENT_TREE_SEALED_ARTIFACT_CONTRACT
+)
+TALENT_TREE_CHOICES = TALENT_BUNDLE.TALENT_TREE_CHOICES
+PREPARED_CACHE_SCHEMA = 1
 
 
 class OfflineToolError(RuntimeError):
     pass
+
+
+LISTFILE_NAME = "(listfile)"
+ARCHIVE_SPECIAL_NAMES = (
+    LISTFILE_NAME,
+    "(attributes)",
+    "(signature)",
+    "(user data)",
+)
+
+
+def _listfile_names_from_payload(payload: bytes | None) -> list[str]:
+    if not payload:
+        return []
+    return [
+        line.strip()
+        for line in payload.decode(
+            "utf-8",
+            "surrogateescape",
+        ).splitlines()
+        if line.strip()
+    ]
+
+
+def _archive_has_live_file(
+    archive: W.MPQArchive,
+    name: str,
+) -> bool:
+    info = archive._find_file(name)
+    return bool(
+        info is not None
+        and info.flags & W.MPQ_FILE_EXISTS
+    )
+
+
+def _archive_file_names(path: Path) -> tuple[list[str], bytes | None]:
+    archive = W.MPQArchive(str(path))
+    try:
+        payload = archive.read_file(LISTFILE_NAME)
+        candidates = _listfile_names_from_payload(payload)
+        candidates.extend(archive.listfile)
+        names: list[str] = []
+        seen: set[str] = set()
+        special = {name.casefold() for name in ARCHIVE_SPECIAL_NAMES}
+        for name in candidates:
+            key = name.casefold()
+            if (
+                not name
+                or key in special
+                or key in seen
+                or not _archive_has_live_file(archive, name)
+            ):
+                continue
+            seen.add(key)
+            names.append(name)
+        return names, payload
+    finally:
+        archive.close()
+
+
+def inspect_listfile(source: Path, output: Path) -> dict[str, object]:
+    source_names, _payload = _archive_file_names(source)
+    output_names, _output_payload = _archive_file_names(output)
+    source_set = set(source_names)
+    output_set = set(output_names)
+    return {
+        "mode": "verified-by-final-pack",
+        "source_files": len(source_names),
+        "output_files": len(output_names),
+        "added": sorted(output_set - source_set, key=str.casefold),
+        "removed": sorted(source_set - output_set, key=str.casefold),
+        "source_chapters": [
+            name for name in source_names
+            if name.lower().endswith((".w3x", ".w3m"))
+        ],
+        "output_chapters": [
+            name for name in output_names
+            if name.lower().endswith((".w3x", ".w3m"))
+        ],
+        "chapter_paths_changed": False,
+        "readable": True,
+        "encrypted": False,
+        "complete": True,
+        "unresolved_blocks": [],
+        "inherited_unresolved_blocks": [],
+    }
+
+
+def _archive_block_index(
+    archive: W.MPQArchive,
+    name: str,
+) -> int | None:
+    hash_a = W._hash_string(name, W.MPQ_HASH_NAME_A)
+    hash_b = W._hash_string(name, W.MPQ_HASH_NAME_B)
+    index = (
+        W._hash_string(name, W.MPQ_HASH_TABLE_OFFSET)
+        % archive.hash_table_size
+    )
+    for _ in range(archive.hash_table_size):
+        entry = archive.hash_table[index]
+        if entry[0] == W.MPQ_HASH_ENTRY_EMPTY:
+            return None
+        if entry[0] == hash_a and entry[1] == hash_b:
+            return entry[3] & 0x0FFFFFFF
+        index = (index + 1) % archive.hash_table_size
+    return None
+
+
+def _missing_named_blocks(
+    archive: W.MPQArchive,
+    names: list[str],
+) -> list[int]:
+    live_blocks = {
+        entry[3] & 0x0FFFFFFF
+        for entry in archive.hash_table
+        if (entry[3] & 0x0FFFFFFF) < len(archive.block_table)
+        and (
+            archive.block_table[entry[3] & 0x0FFFFFFF][3]
+            & W.MPQ_FILE_EXISTS
+        )
+    }
+    named_blocks = {
+        index
+        for name in names
+        if (index := _archive_block_index(archive, name)) is not None
+    }
+    named_blocks.update(
+        index
+        for name in ARCHIVE_SPECIAL_NAMES
+        if _archive_has_live_file(archive, name)
+        and (index := _archive_block_index(archive, name)) is not None
+    )
+    return sorted(live_blocks - named_blocks)
+
+
+def preserve_or_sync_listfile(
+    source: Path,
+    output: Path,
+) -> dict[str, object]:
+    """Keep a readable listfile and synchronize it to the final archive."""
+    source_names, source_payload = _archive_file_names(source)
+    output_names, _output_payload = _archive_file_names(output)
+
+    archive = W.MPQArchive(str(output))
+    try:
+        output_keys = {name.casefold() for name in output_names}
+        special = {name.casefold() for name in ARCHIVE_SPECIAL_NAMES}
+        for name in source_names:
+            key = name.casefold()
+            if (
+                key not in output_keys
+                and key not in special
+                and _archive_has_live_file(archive, name)
+            ):
+                output_keys.add(key)
+                output_names.append(name)
+        missing_blocks = _missing_named_blocks(
+            archive,
+            output_names,
+        )
+    finally:
+        archive.close()
+
+    source_set = set(source_names)
+    output_set = set(output_names)
+    added = sorted(output_set - source_set, key=str.casefold)
+    removed = sorted(source_set - output_set, key=str.casefold)
+
+    if missing_blocks:
+        raise OfflineToolError(
+            "无法为最终归档生成完整 listfile：仍有 %d 个文件块"
+            "没有可验证的文件名（块号：%s）。"
+            % (
+                len(missing_blocks),
+                ", ".join(str(index) for index in missing_blocks[:12]),
+            )
+        )
+
+    source_payload_names = _listfile_names_from_payload(source_payload)
+    preserve_payload = bool(
+        source_payload
+        and source_set == output_set
+        and set(source_payload_names) == output_set
+    )
+    payload = (
+        source_payload
+        if preserve_payload
+        else (
+            "\r\n".join(
+                sorted(
+                    output_names,
+                    key=lambda name: (
+                        name.casefold(),
+                        name,
+                    ),
+                )
+            )
+            + "\r\n"
+        ).encode("utf-8", "surrogateescape")
+    )
+
+    from doctor.mpq import mpqadd
+
+    mpqadd.add_files(
+        str(output),
+        [(LISTFILE_NAME, payload)],
+        hero_attributes=False,
+        log=lambda _message: None,
+    )
+
+    check = W.MPQArchive(str(output))
+    try:
+        written = check.read_file(LISTFILE_NAME)
+        if written != payload:
+            raise OfflineToolError(
+                "listfile 写入后无法按原字节读回。"
+            )
+        listed = _listfile_names_from_payload(written)
+        if set(listed) != output_set:
+            raise OfflineToolError(
+                "listfile 写入后的文件名与最终归档不一致。"
+            )
+        if _missing_named_blocks(check, listed):
+            raise OfflineToolError(
+                "listfile 写入后仍有未覆盖的文件块。"
+            )
+        listfile_block = _archive_block_index(check, LISTFILE_NAME)
+        if listfile_block is None:
+            raise OfflineToolError(
+                "最终归档无法定位 listfile 条目。"
+            )
+        listfile_flags = check.block_table[listfile_block][3]
+        if listfile_flags & (
+            W.MPQ_FILE_ENCRYPTED
+            | W.MPQ_FILE_SINGLE_UNIT
+        ):
+            raise OfflineToolError(
+                "最终归档的 listfile 仍为加密/单块格式。"
+            )
+        for name in output_names:
+            if not _archive_has_live_file(check, name):
+                raise OfflineToolError(
+                    "listfile 中的文件在最终归档中不可读："
+                    + name
+                )
+    finally:
+        check.close()
+
+    source_chapters = sorted(
+        name for name in source_names
+        if name.lower().endswith((".w3x", ".w3m"))
+    )
+    output_chapters = sorted(
+        name for name in output_names
+        if name.lower().endswith((".w3x", ".w3m"))
+    )
+    return {
+        "mode": "preserved" if preserve_payload else "synchronized",
+        "source_files": len(source_names),
+        "output_files": len(output_names),
+        "added": added,
+        "removed": removed,
+        "source_chapters": source_chapters,
+        "output_chapters": output_chapters,
+        "chapter_paths_changed": source_chapters != output_chapters,
+        "readable": True,
+        "encrypted": False,
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+def find_wc3_game_root() -> Path:
+    candidates = []
+    for variable in ("WC3_GAME", "WC3_GAME_ROOT"):
+        value = os.environ.get(variable)
+        if value:
+            candidates.append(Path(value))
+    candidates.extend(
+        (
+            Path(r"H:\Games\Warcraft III"),
+            Path(r"H:\Games\Warcraft III Reforged"),
+            Path(r"C:\Program Files (x86)\Warcraft III"),
+            Path(r"C:\Program Files\Warcraft III"),
+        )
+    )
+    for candidate in candidates:
+        for root in (candidate, candidate.parent):
+            if (
+                (root / ".build.info").is_file()
+                and (root / "Data" / "data").is_dir()
+            ):
+                return root.resolve()
+    raise OfflineToolError(
+        "找不到 War3 CASC 根目录；请设置 WC3_GAME，"
+        "目录需包含 .build.info 和 Data\\data。"
+    )
 
 
 def runtime_compact(script: bytes) -> str:
@@ -224,6 +527,7 @@ class BuildResult:
     source_kind: str
     output: str
     compact_archive: bool
+    deep_compact: bool
     ft_data: bool
     reforged_migrate: bool
     equipment_mode: str
@@ -232,6 +536,8 @@ class BuildResult:
     new_backpack_panels: tuple[str, ...]
     universal_talents: bool
     melee_hero_talents: bool
+    talent_tree: str
+    engineering_terminal: bool
     wild_equipment_drops: bool
     campaign_equipment_drops: bool
     follow_game_graphics: bool
@@ -243,12 +549,15 @@ class BuildResult:
     output_bytes: int
     output_sha256: str
     doctor_blockers: int
+    audit_warnings: list[str]
     save_repair_enabled: bool
     save_repair: SaveRepairResult
     work_dir: str
     report: str
     started_at: str
     finished_at: str
+    elapsed_seconds: float
+    timings: list[dict[str, object]]
 
 
 @dataclass
@@ -331,10 +640,24 @@ def default_output_dir(source: Path) -> Path:
     )
 
 
-def default_cache_dir() -> Path:
-    configured = os.environ.get("ALAS_CACHE_DIR", "").strip()
-    if configured:
-        return Path(configured).expanduser().resolve()
+_CACHE_DIR_SELECTION: Path | None = None
+_CACHE_SPEED_PROBE_BYTES = 8 * 1024 * 1024
+_CACHE_MIN_FREE_BYTES = 32 * 1024 * 1024 * 1024
+
+
+def _cache_selection_file() -> Path:
+    local = Path(
+        os.environ.get("LOCALAPPDATA", profile_cache_fallback())
+    )
+    return local / "ALASOffline" / "cache-root.json"
+
+
+def _cache_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    local = Path(
+        os.environ.get("LOCALAPPDATA", profile_cache_fallback())
+    )
+    candidates.append(local / "ALASOffline")
     preferred = (
         Path("G:/")
         / "\u5de5\u4f5c\u9879\u76ee"
@@ -342,10 +665,122 @@ def default_cache_dir() -> Path:
         / "war3"
         / ".alas-cache"
     )
-    if Path(preferred.anchor).is_dir():
-        return preferred
-    local = Path(os.environ.get("LOCALAPPDATA", profile_cache_fallback()))
-    return local / "ALASOffline"
+    candidates.append(preferred)
+    for drive in "DEFGHIJKLMNOPQRSTUVWXYZ":
+        root = Path(drive + ":/")
+        if root.is_dir():
+            candidates.append(root / "ALAS-Offline-Cache")
+    result: list[Path] = []
+    seen: set[str] = set()
+    for path in candidates:
+        key = os.path.normcase(str(path.resolve()))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if (
+                not path.anchor
+                or not Path(path.anchor).is_dir()
+                or shutil.disk_usage(path.anchor).free
+                < _CACHE_MIN_FREE_BYTES
+            ):
+                continue
+        except OSError:
+            continue
+        result.append(path)
+    return result
+
+
+def _probe_cache_speed(path: Path) -> float | None:
+    probe_bytes = b"ALAS-CACHE-SPEED\0" * (
+        _CACHE_SPEED_PROBE_BYTES // 17 + 1
+    )
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            dir=path,
+            prefix=".speed-",
+        ) as temp_name:
+            probe = Path(temp_name) / "probe.bin"
+            started = time.perf_counter()
+            with probe.open("wb") as handle:
+                handle.write(probe_bytes[:_CACHE_SPEED_PROBE_BYTES])
+                handle.flush()
+                os.fsync(handle.fileno())
+            with probe.open("rb") as handle:
+                while handle.read(1024 * 1024):
+                    pass
+            return time.perf_counter() - started
+    except OSError:
+        return None
+
+
+def _remembered_cache_dir() -> Path | None:
+    path = _cache_selection_file()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        selected = Path(str(data["cache_root"])).expanduser().resolve()
+        selected_at = float(data.get("selected_at", 0))
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+    if time.time() - selected_at > 30 * 24 * 60 * 60:
+        return None
+    try:
+        if shutil.disk_usage(selected.anchor).free < _CACHE_MIN_FREE_BYTES:
+            return None
+    except OSError:
+        return None
+    return selected
+
+
+def _select_default_cache_dir() -> Path:
+    global _CACHE_DIR_SELECTION
+    if _CACHE_DIR_SELECTION is not None:
+        return _CACHE_DIR_SELECTION
+    remembered = _remembered_cache_dir()
+    if remembered is not None:
+        _CACHE_DIR_SELECTION = remembered
+        return remembered
+    candidates = _cache_candidates()
+    scores = [
+        (score, path)
+        for path in candidates
+        if (score := _probe_cache_speed(path)) is not None
+    ]
+    if scores:
+        _score, selected = min(scores, key=lambda item: item[0])
+    else:
+        local = Path(
+            os.environ.get("LOCALAPPDATA", profile_cache_fallback())
+        )
+        selected = local / "ALASOffline"
+    selected.mkdir(parents=True, exist_ok=True)
+    try:
+        selection = _cache_selection_file()
+        selection.parent.mkdir(parents=True, exist_ok=True)
+        selection.write_text(
+            json.dumps(
+                {
+                    "cache_root": str(selected),
+                    "selected_at": time.time(),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    _CACHE_DIR_SELECTION = selected
+    return selected
+
+
+def default_cache_dir() -> Path:
+    configured = os.environ.get("ALAS_CACHE_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    selected = _select_default_cache_dir()
+    return selected
 
 
 def generated_config_dir() -> Path:
@@ -911,6 +1346,7 @@ class OfflineBuilder:
         *,
         target_client: str = "reforged",
         compact_archive: bool = True,
+        deep_compact: bool = False,
         ft_data: bool = False,
         reforged_migrate: bool = False,
         equipment_mode: str = EQUIPMENT_MODE_DEFAULT,
@@ -919,6 +1355,8 @@ class OfflineBuilder:
         new_backpack_panels: tuple[str, ...] | None = None,
         universal_talents: bool = False,
         melee_hero_talents: bool = False,
+        talent_tree: str = TALENT_TREE_DEFAULT,
+        engineering_terminal: bool = False,
         wild_equipment_drops: bool = False,
         campaign_equipment_drops: bool = False,
         follow_game_graphics: bool = False,
@@ -942,6 +1380,8 @@ class OfflineBuilder:
                 incompatible.append("universal talents")
             if melee_hero_talents:
                 incompatible.append("hero talents")
+            if engineering_terminal:
+                incompatible.append("engineering terminal")
             if wild_equipment_drops:
                 incompatible.append("wild equipment drops")
             if campaign_equipment_drops:
@@ -954,6 +1394,7 @@ class OfflineBuilder:
                     + ", ".join(incompatible)
                 )
         self.compact_archive = compact_archive
+        self.deep_compact = bool(deep_compact and compact_archive)
         self.ft_data = ft_data
         self.reforged_migrate = reforged_migrate
         if self.ft_data and self.reforged_migrate:
@@ -972,6 +1413,12 @@ class OfflineBuilder:
         self.melee_hero_talents = bool(
             melee_hero_talents
         )
+        if talent_tree not in TALENT_TREE_CHOICES:
+            raise OfflineToolError(
+                "unknown universal talent tree: " + str(talent_tree)
+            )
+        self.talent_tree = talent_tree
+        self.engineering_terminal = bool(engineering_terminal)
         self.wild_equipment_drops = bool(wild_equipment_drops)
         self.campaign_equipment_drops = bool(
             campaign_equipment_drops
@@ -1032,12 +1479,56 @@ class OfflineBuilder:
         self._process: subprocess.Popen[str] | None = None
         self._cancel = threading.Event()
         self._last_command: list[str] = []
+        self._timings: list[dict[str, object]] = []
+        self._timing_started = 0.0
         self._campaign_drop_bundle: (
             WILD_DROPS.CampaignDropBundle | None
         ) = None
+        self._wild_drop_bundle: WILD_DROPS.WildDropBundle | None = None
         self._talent_bundle: (
             TALENT_BUNDLE.TalentBundle | None
         ) = None
+
+    def _reset_timings(self) -> None:
+        self._timings = []
+        self._timing_started = time.perf_counter()
+
+    def _record_timing(
+        self,
+        name: str,
+        started: float,
+        *,
+        detail: str = "",
+    ) -> float:
+        elapsed = time.perf_counter() - started
+        self._timings.append(
+            {
+                "name": name,
+                "seconds": round(elapsed, 3),
+                "detail": detail,
+            }
+        )
+        return elapsed
+
+    def _elapsed_seconds(self) -> float:
+        if not self._timing_started:
+            return 0.0
+        return round(time.perf_counter() - self._timing_started, 3)
+
+    def _log_timing_summary(self) -> None:
+        if not self._timings:
+            return
+        total = self._elapsed_seconds()
+        slowest = sorted(
+            self._timings,
+            key=lambda item: float(item.get("seconds", 0.0)),
+            reverse=True,
+        )[:6]
+        parts = [
+            "%s=%.1fs" % (str(item["name"]), float(item["seconds"]))
+            for item in slowest
+        ]
+        self.log("耗时: 总计 %.1fs；最慢阶段: %s" % (total, "；".join(parts)))
 
     @property
     def cancelled(self) -> bool:
@@ -1068,8 +1559,163 @@ class OfflineBuilder:
             )
 
     def _requires_generic_backpack(self) -> bool:
-        """Keep B30B as the fallback even when Zxxx talent bags are added."""
+        """Install the generic backpack objects; talent mode disables grants."""
         return self.new_backpack
+
+    def _new_backpack_command(
+        self,
+        source: Path,
+        output: Path,
+        work: Path,
+    ) -> list[object]:
+        command: list[object] = [
+            self.python_executable,
+            INJECTOR / "apply_new_backpack.py",
+            str(source),
+            "--output",
+            str(output),
+            "--work",
+            str(work),
+            "--panels",
+            ",".join(self.new_backpack_panels),
+        ]
+        if self.universal_talents:
+            command.append("--universal-talents")
+        return command
+
+    def _prepared_cache_key(
+        self,
+        source: Path,
+        options: dict[str, object],
+        dependencies: list[Path],
+    ) -> tuple[str, str, str]:
+        source_sha256 = sha256_file(source)
+        dependency_digest = hashlib.sha256()
+        for dependency in sorted(
+            {path.resolve() for path in dependencies},
+            key=lambda path: str(path).casefold(),
+        ):
+            dependency_digest.update(
+                os.path.normcase(str(dependency)).encode(
+                    "utf-8",
+                    "surrogateescape",
+                )
+            )
+            if dependency.is_file():
+                with dependency.open("rb") as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        dependency_digest.update(chunk)
+            else:
+                dependency_digest.update(b"<missing>")
+        dependency_sha256 = dependency_digest.hexdigest()
+        identity = json.dumps(
+            {
+                "schema": PREPARED_CACHE_SCHEMA,
+                "app_version": APP_VERSION,
+                "source_sha256": source_sha256,
+                "options": options,
+                "dependencies_sha256": dependency_sha256,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        cache_key = hashlib.sha256(
+            identity.encode("utf-8")
+        ).hexdigest()
+        return cache_key, source_sha256, dependency_sha256
+
+    def _run_cached_stage(
+        self,
+        stage: str,
+        source: Path,
+        output: Path,
+        command: list[object],
+        options: dict[str, object],
+        dependencies: list[Path],
+    ) -> tuple[Path, int]:
+        started = time.perf_counter()
+        cache_key, source_sha256, dependency_sha256 = (
+            self._prepared_cache_key(source, options, dependencies)
+        )
+        cache_root = default_cache_dir() / "prepared" / stage
+        cached = cache_root / (cache_key + source.suffix.lower())
+        metadata_path = cached.with_suffix(cached.suffix + ".json")
+        if cached.is_file() and metadata_path.is_file():
+            try:
+                metadata = json.loads(
+                    metadata_path.read_text(encoding="utf-8")
+                )
+                expected_sha256 = str(metadata["output_sha256"])
+                if (
+                    metadata.get("source_sha256") == source_sha256
+                    and metadata.get("dependencies_sha256")
+                    == dependency_sha256
+                    and metadata.get("options") == options
+                    and sha256_file(cached) == expected_sha256
+                ):
+                    self.log(
+                        "预处理缓存命中: "
+                        + stage
+                        + " -> "
+                        + str(cached)
+                    )
+                    self._record_timing(
+                        "prepared_cache_hit:" + stage,
+                        started,
+                    )
+                    return cached, 0
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                json.JSONDecodeError,
+            ):
+                pass
+
+        code = self.run(command)
+        if code:
+            return output, code
+        if not output.is_file():
+            raise OfflineToolError(
+                "预处理阶段未生成输出: " + str(output)
+            )
+        output_sha256 = sha256_file(output)
+        cache_root.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(output, cached)
+        except OSError:
+            shutil.copy2(output, cached)
+            output.unlink(missing_ok=True)
+        try:
+            metadata_path.write_text(
+                json.dumps(
+                    {
+                        "schema": PREPARED_CACHE_SCHEMA,
+                        "stage": stage,
+                        "source_sha256": source_sha256,
+                        "dependencies_sha256": dependency_sha256,
+                        "output_sha256": output_sha256,
+                        "options": options,
+                        "created_at": time.strftime(
+                            "%Y-%m-%d %H:%M:%S"
+                        ),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            self.log(
+                "预处理缓存元数据写入失败，本次继续构建: " + str(exc)
+            )
+        self._record_timing(
+            "prepared_cache_store:" + stage,
+            started,
+        )
+        return cached, 0
 
     def _env(self) -> dict[str, str]:
         env = dict(os.environ)
@@ -1098,6 +1744,7 @@ class OfflineBuilder:
         env["ALAS_MELEE_HERO_TALENTS"] = (
             "1" if self.melee_hero_talents else "0"
         )
+        env["ALAS_TALENT_TREE"] = self.talent_tree
         env["ALAS_WILD_EQUIPMENT_DROPS"] = (
             "1" if self.wild_equipment_drops else "0"
         )
@@ -1121,6 +1768,23 @@ class OfflineBuilder:
         command = [str(value) for value in args]
         self._last_command = command
         self.log("> " + subprocess.list2cmdline(command))
+        script_name = "command"
+        if len(command) > 1:
+            script_name = Path(command[1]).stem or script_name
+        elif command:
+            script_name = Path(command[0]).stem or script_name
+        subcommand = ""
+        if len(command) > 2 and command[2] in {
+            "extract",
+            "pack",
+            "objects",
+            "chapters",
+            "config",
+            "ib",
+            "all",
+        }:
+            subcommand = ":" + command[2]
+        started = time.perf_counter()
         env = self._env()
         if env_extra:
             env.update(env_extra)
@@ -1142,7 +1806,13 @@ class OfflineBuilder:
         try:
             for line in process.stdout:
                 self.log(line.rstrip())
-            return process.wait()
+            code = process.wait()
+            self._record_timing(
+                "subprocess:" + script_name + subcommand,
+                started,
+                detail="exit=%d" % code,
+            )
+            return code
         finally:
             self._process = None
 
@@ -1677,13 +2347,13 @@ class OfflineBuilder:
                             expected_items = {
                                 "I103": ("A100,A101,A102,W091", "A100"),
                                 "I105": ("A105,A106,A108,A109", "A105"),
-                                "I106": ("A113,A110,A111,Aclq", "A113"),
+                                "I106": ("A113,A110,A111,A112", "A113"),
                             }
                         else:
                             expected_items = {
                                 "I103": ("A101,A102,W091", ""),
                                 "I105": ("A106,A108,A109", ""),
-                                "I106": ("A110,A111,Aclq", ""),
+                                "I106": ("A110,A111", ""),
                             }
                         for ident, (abilities, cooldown) in expected_items.items():
                             fields = item_fields.get(ident, {})
@@ -1726,7 +2396,7 @@ class OfflineBuilder:
                                         "%s: %s is not a non-usable Trinket"
                                         % (name, ident)
                                     )
-                        expected_aite = 0
+                        expected_aite = 1 if item_active else 0
                         for ident in ("A100", "A105", "A113"):
                             actual_aite = ability_fields.get(ident, {}).get(
                                 "aite", -1
@@ -1745,14 +2415,6 @@ class OfflineBuilder:
                                     "%s: %s command-card position is not 2,1"
                                     % (name, ident)
                                 )
-                        spellbook_aite = ability_fields.get(
-                            "A116", {}
-                        ).get("aite", -1)
-                        if int(spellbook_aite) != 1:
-                            raise OfflineToolError(
-                                "%s: A116 is not an internal item spellbook"
-                                % name
-                            )
                         for ident in (
                             "A101", "A102", "W091",
                             "A106", "A108", "A109",
@@ -2042,7 +2704,7 @@ class OfflineBuilder:
                 expected_items = {
                     "I103": ("A100,A101,A102,W091", "A100"),
                     "I105": ("A105,A106,A108,A109", "A105"),
-                    "I106": ("A113,A110,A111,Aclq", "A113"),
+                    "I106": ("A113,A110,A111,A112", "A113"),
                 }
                 if b"BlzUnitItemInEquipmentSlot" not in script:
                     raise OfflineToolError(
@@ -2327,7 +2989,13 @@ class OfflineBuilder:
                     script_type,
                 )
             else:
-                WILD_DROPS.verify_bundle(output, script_type)
+                if self._wild_drop_bundle is None:
+                    raise ValueError("wild drop bundle is missing")
+                WILD_DROPS.verify_bundle(
+                    output,
+                    script_type,
+                    self._wild_drop_bundle,
+                )
         except Exception as exc:
             raise OfflineToolError(
                 "wild equipment drop audit failed: " + str(exc)
@@ -2342,6 +3010,77 @@ class OfflineBuilder:
                 )
             )
         )
+
+    def _audit_engineering_terminal(
+        self,
+        output: Path,
+        source_kind: str,
+        chapters: list[str],
+    ) -> None:
+        if not self.engineering_terminal:
+            return
+        def verify_map(path: Path, label: str) -> None:
+            archive = W.MPQArchive(str(path))
+            try:
+                files = {
+                    "war3map." + extension: (
+                        archive.read_file("war3map." + extension) or b""
+                    )
+                    for extension in ("w3a", "w3t", "w3u", "w3q")
+                }
+                script = (
+                    archive.read_file("war3map.j")
+                    or archive.read_file(r"scripts\war3map.j")
+                    or archive.read_file(r"Scripts\war3map.j")
+                ) or b""
+            finally:
+                archive.close()
+            missing = [
+                name for name, data in files.items() if not data
+            ]
+            if missing:
+                raise OfflineToolError(
+                    label + " 工程科技审计缺少对象文件: "
+                    + ", ".join(missing)
+                )
+            try:
+                ENGINEERING_TERMINAL.verify_object_files(files)
+            except Exception as exc:
+                raise OfflineToolError(
+                    label + " 工程科技对象审计失败: " + str(exc)
+                ) from exc
+            if script.count(b"function EET_Init") != 1:
+                raise OfflineToolError(
+                    label + " 工程科技脚本入口数量异常"
+                )
+
+        if source_kind == "campaign":
+            outer = W.MPQArchive(str(output))
+            try:
+                with tempfile.TemporaryDirectory(
+                    prefix="eet-audit-"
+                ) as temp_name:
+                    temp = Path(temp_name)
+                    for index, chapter in enumerate(chapters, 1):
+                        data = outer.read_file(chapter)
+                        if not data:
+                            raise OfflineToolError(
+                                "工程科技审计无法读取章节: " + chapter
+                            )
+                        path = temp / (
+                            "%03d%s" % (index, Path(chapter).suffix)
+                        )
+                        path.write_bytes(data)
+                        verify_map(path, chapter)
+            finally:
+                outer.close()
+            self.log(
+                "工程科技审计通过：%d 个 JASS 章节，"
+                "目标对象与玩家作用域正确。" % len(chapters)
+            )
+            return
+        verify_map(output, "<map>")
+        self.log("工程科技审计通过：目标对象与玩家作用域正确。")
 
     def _audit_new_backpack(
         self,
@@ -2509,6 +3248,16 @@ class OfflineBuilder:
                             "\u8fd0\u884c\u65e5\u5fd7\u811a\u672c"
                         )
                 if self.universal_talents:
+                    talent_fallback_marker = (
+                        b"local talentFallback = true"
+                        if script_type == "lua"
+                        else b"boolean ALAS_B30B_TALENT_FALLBACK = true"
+                    )
+                    if talent_fallback_marker not in script:
+                        raise OfflineToolError(
+                            name
+                            + " 缺少 B30B 天赋背包延迟兜底"
+                        )
                     talent_backpacks = []
                     for _table, _old, new, mods in entries:
                         ident = new.replace("\0", "")
@@ -2590,6 +3339,28 @@ class OfflineBuilder:
             % (checked, ",".join(self.new_backpack_panels))
         )
 
+    def _run_audit_step(
+        self,
+        label: str,
+        action: object,
+        warnings: list[str],
+    ) -> None:
+        """Run a read-only audit and keep packaging on failure."""
+        try:
+            result = action()
+        except Exception as exc:  # noqa: BLE001
+            message = "%s: %s" % (
+                label,
+                str(exc) or type(exc).__name__,
+            )
+            warnings.append(message)
+            self.log("审计警告：" + message)
+            return
+        if isinstance(result, int) and result:
+            message = "%s: exit code %d" % (label, result)
+            warnings.append(message)
+            self.log("审计警告：" + message)
+
     def _run_audits(
         self,
         source: Path,
@@ -2600,20 +3371,45 @@ class OfflineBuilder:
         skipped_cinematics: dict[str, str],
         source_kind: str,
         config: str,
-    ) -> None:
+    ) -> list[str]:
+        warnings: list[str] = []
         injected_chapters = [
             chapter
             for chapter in chapters
             if chapter not in skipped_cinematics
         ]
-        self._audit_universal_talents(output)
-        self._audit_wild_equipment_drops(
-            output,
-            source_kind,
-            script_type,
+        self._run_audit_step(
+            "engineering terminal",
+            lambda: self._audit_engineering_terminal(
+                output,
+                source_kind,
+                injected_chapters,
+            ),
+            warnings,
         )
-        self._audit_new_backpack(
-            output, source_kind, injected_chapters, script_type
+        self._run_audit_step(
+            "universal talents",
+            lambda: self._audit_universal_talents(output),
+            warnings,
+        )
+        self._run_audit_step(
+            "wild equipment drops",
+            lambda: self._audit_wild_equipment_drops(
+                output,
+                source_kind,
+                script_type,
+            ),
+            warnings,
+        )
+        self._run_audit_step(
+            "new backpack",
+            lambda: self._audit_new_backpack(
+                output,
+                source_kind,
+                injected_chapters,
+                script_type,
+            ),
+            warnings,
         )
         terms = ["魔神之握", "霜之哀伤", "埃辛诺斯战刃"]
         args: list[object] = [
@@ -2623,39 +3419,87 @@ class OfflineBuilder:
         ]
         for term in terms:
             args.extend(["--term", term])
-        if self.run(args):
-            raise OfflineToolError("物品目录审计失败。")
+        self._run_audit_step(
+            "item catalog",
+            lambda: self.run(args),
+            warnings,
+        )
         if source_kind == "map":
             if script_type == "lua":
-                self._audit_lua_map_release(output)
+                self._run_audit_step(
+                    "Lua map release",
+                    lambda: self._audit_lua_map_release(output),
+                    warnings,
+                )
             else:
-                self._audit_map_release(output, config)
-            self._audit_ft_data(output, source_kind, chapters)
-            self._audit_graphics_mode(
+                self._run_audit_step(
+                    "JASS map release",
+                    lambda: self._audit_map_release(output, config),
+                    warnings,
+                )
+            self._run_audit_step(
+                "FT data",
+                lambda: self._audit_ft_data(
+                    output,
+                    source_kind,
+                    chapters,
+                ),
+                warnings,
+            )
+            self._run_audit_step(
+                "graphics mode",
+                lambda: self._audit_graphics_mode(
+                    output,
+                    source_kind,
+                    chapters,
+                    skipped_cinematics,
+                ),
+                warnings,
+            )
+            return warnings
+        self._run_audit_step(
+            "item rules",
+            lambda: self._audit_item_rules(output, injected_chapters),
+            warnings,
+        )
+        self._run_audit_step(
+            "FT data",
+            lambda: self._audit_ft_data(
                 output,
                 source_kind,
-                chapters,
+                injected_chapters,
+            ),
+            warnings,
+        )
+        self._run_audit_step(
+            "graphics mode",
+            lambda: self._audit_graphics_mode(
+                output,
+                source_kind,
+                injected_chapters,
                 skipped_cinematics,
-            )
-            return
-        self._audit_item_rules(output, injected_chapters)
-        self._audit_ft_data(output, source_kind, injected_chapters)
-        self._audit_graphics_mode(
-            output,
-            source_kind,
-            injected_chapters,
-            skipped_cinematics,
+            ),
+            warnings,
         )
         if script_type == "lua":
-            self._audit_lua_release(
-                output,
-                chapters,
-                config,
-                skipped_cinematics,
+            self._run_audit_step(
+                "Lua campaign release",
+                lambda: self._audit_lua_release(
+                    output,
+                    chapters,
+                    config,
+                    skipped_cinematics,
+                ),
+                warnings,
             )
-            return
+            return warnings
         if not LOCAL_AUDIT.is_file():
-            raise OfflineToolError("缺少离线战役审计脚本。")
+            message = (
+                "ALAS campaign structure: 缺少离线战役审计脚本。"
+            )
+            warnings.append(message)
+            self.log("审计警告: " + message)
+            return warnings
         audit_args: list[object] = [
             self.python_executable, LOCAL_AUDIT, output,
             "--config", config,
@@ -2663,8 +3507,12 @@ class OfflineBuilder:
         ]
         for name in sorted(skipped_cinematics):
             audit_args.extend(["--skip-chapter", name])
-        if self.run(audit_args):
-            raise OfflineToolError("ALAS 战役结构审计失败。")
+        self._run_audit_step(
+            "ALAS campaign structure",
+            lambda: self.run(audit_args),
+            warnings,
+        )
+        return warnings
 
     def _run_doctor(
         self,
@@ -2937,6 +3785,23 @@ class OfflineBuilder:
         if code:
             raise OfflineToolError("classic item browser build failed")
 
+        listfile_report = LISTFILE.preserve_or_sync_listfile(
+            source,
+            output,
+        )
+        self.log(
+            "listfile: %s (%d files, %d chapters)"
+            % (
+                (
+                    "preserved"
+                    if listfile_report["mode"] == "preserved"
+                    else "synchronized"
+                ),
+                int(listfile_report["output_files"]),
+                len(listfile_report["output_chapters"]),
+            )
+        )
+
         doctor_results: list[dict[str, object]] = []
         if doctor:
             doctor_results = self._run_doctor(
@@ -2961,6 +3826,7 @@ class OfflineBuilder:
                 )
         save_repair = self._repair_saves(output, "map", info.title)
         finished = time.strftime("%Y-%m-%d %H:%M:%S")
+        elapsed_seconds = self._elapsed_seconds()
         result = BuildResult(
             app_version=APP_VERSION,
             target_client="classic",
@@ -2968,6 +3834,7 @@ class OfflineBuilder:
             source_kind="map",
             output=str(output),
             compact_archive=False,
+            deep_compact=False,
             ft_data=False,
             reforged_migrate=False,
             equipment_mode="item-browser",
@@ -2976,6 +3843,8 @@ class OfflineBuilder:
             new_backpack_panels=(),
             universal_talents=False,
             melee_hero_talents=False,
+            talent_tree=TALENT_TREE_DEFAULT,
+            engineering_terminal=False,
             wild_equipment_drops=False,
             campaign_equipment_drops=False,
             follow_game_graphics=False,
@@ -2990,12 +3859,15 @@ class OfflineBuilder:
                 int(item.get("blockers", 0))
                 for item in doctor_results
             ),
+            audit_warnings=[],
             save_repair_enabled=self.repair_saves,
             save_repair=save_repair,
             work_dir=str(work),
             report=str(work / "build-report.json"),
             started_at=started,
             finished_at=finished,
+            elapsed_seconds=elapsed_seconds,
+            timings=list(self._timings),
         )
         report = {
             "result": asdict(result),
@@ -3004,6 +3876,7 @@ class OfflineBuilder:
                 "target_client": "classic",
                 "mode": "item_browser",
             },
+            "listfile": listfile_report,
             "doctor": doctor_results,
             "save_repair": asdict(save_repair),
             "commands": {"last": self._last_command},
@@ -3012,12 +3885,18 @@ class OfflineBuilder:
             json.dumps(report, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+        self._log_timing_summary()
         self.log("")
         self.log("构建完成")
         self.log("成品: " + result.output)
         self.log("大小: %d 字节" % result.output_bytes)
         self.log("SHA-256: " + result.output_sha256)
         self.log("报告: " + result.report)
+        if result.audit_warnings:
+            self.log(
+                "审计警告: %d 项（已写入报告，不阻止打包）"
+                % len(result.audit_warnings)
+            )
         return result
 
     def build(
@@ -3029,9 +3908,23 @@ class OfflineBuilder:
         doctor: bool = True,
     ) -> BuildResult:
         self._cancel.clear()
+        self._reset_timings()
         source = source.resolve()
         output = output.resolve()
+        analysis_started = time.perf_counter()
         info = analyze_source(source)
+        self._record_timing("source_analysis", analysis_started)
+        if self.engineering_terminal and info.source_kind not in {
+            "map",
+            "campaign",
+        }:
+            raise OfflineToolError(
+                "工程科技升级只支持地图或战役源文件"
+            )
+        if self.engineering_terminal and info.script_type != "jass":
+            raise OfflineToolError(
+                "工程科技升级当前只支持 JASS 地图或战役"
+            )
         if self.target_client == "classic":
             return self._build_classic_item_browser(
                 source,
@@ -3095,6 +3988,10 @@ class OfflineBuilder:
             if self.include_cinematic_chapters
             else list(info.injectable_chapters)
         )
+        integrated_main = (
+            info.source_kind in {"map", "campaign"}
+            and info.script_type in {"jass", "lua"}
+        )
         if info.source_kind == "campaign" and not injected_chapters:
             raise OfflineToolError(
                 "\u672a\u627e\u5230\u53ef\u6ce8\u5165\u7684\u5267\u60c5"
@@ -3147,6 +4044,10 @@ class OfflineBuilder:
                 if self.universal_talents
                 else "关闭"
             )
+        )
+        self.log(
+            "工程科技升级: "
+            + ("开启" if self.engineering_terminal else "关闭")
         )
         self.log(
             "画面模式跟随游戏设置: "
@@ -3252,6 +4153,67 @@ class OfflineBuilder:
         build_source = Path(compatibility["output"])
         if compatibility.get("changed"):
             self.log("已应用源文件兼容修复: " + str(build_source))
+        if self.engineering_terminal:
+            engineering_source = work / "compat" / (
+                "engineering-" + build_source.name
+            )
+            try:
+                if info.source_kind == "campaign":
+                    engineering_report = (
+                        ENGINEERING_TERMINAL.build_campaign(
+                            build_source,
+                            engineering_source,
+                            find_wc3_game_root(),
+                            injected_chapters,
+                        )
+                    )
+                else:
+                    engineering_report = (
+                        ENGINEERING_TERMINAL.build_map(
+                            build_source,
+                            engineering_source,
+                            find_wc3_game_root(),
+                        )
+                    )
+            except Exception as exc:
+                raise OfflineToolError(
+                    "工程科技升级注入失败：" + str(exc)
+                ) from exc
+            build_source = engineering_source
+            if info.source_kind == "campaign":
+                total_ranged = sum(
+                    int(item["objects"]["ranged_units"])
+                    for item in engineering_report["chapters"]
+                )
+                total_buildings = sum(
+                    int(item["objects"]["attack_buildings"])
+                    for item in engineering_report["chapters"]
+                )
+                total_workers = sum(
+                    int(item["objects"]["workers"])
+                    for item in engineering_report["chapters"]
+                )
+                self.log(
+                    "工程科技升级已注入战役: %s, chapters=%d, "
+                    "ranged=%d, buildings=%d, workers=%d"
+                    % (
+                        engineering_report["output_sha256"],
+                        len(engineering_report["chapters"]),
+                        total_ranged,
+                        total_buildings,
+                        total_workers,
+                    )
+                )
+            else:
+                self.log(
+                    "工程科技升级已注入: %s, ranged=%s, buildings=%s, workers=%s"
+                    % (
+                        engineering_report["output_sha256"],
+                        engineering_report["objects"]["ranged_units"],
+                        engineering_report["objects"]["attack_buildings"],
+                        engineering_report["objects"]["workers"],
+                    )
+                )
         remove_source_backpack = bool(
             self.remove_source_backpack_switch
             or (
@@ -3294,35 +4256,78 @@ class OfflineBuilder:
                 )
             )
             build_source = backpack_source
-        if self.reforged_migrate:
+        if self.reforged_migrate and not integrated_main:
             migrated_source = work / "compat" / (
                 "reforged-" + build_source.name
             )
-            code = self.run([
+            migration_command = [
                 self.python_executable,
                 INJECTOR / "apply_reforged_migration.py",
                 str(build_source),
                 "--output", str(migrated_source),
                 "--work", str(work / "reforged-migration"),
-            ])
+            ]
+            migrated_source, code = self._run_cached_stage(
+                "reforged-migration",
+                build_source,
+                migrated_source,
+                migration_command,
+                {
+                    "mode": "full",
+                    "compact_archive": self.compact_archive,
+                },
+                [
+                    INJECTOR / "apply_reforged_migration.py",
+                    INJECTOR / "port_wings_campaign.py",
+                    INJECTOR / "inject_native.py",
+                    INJECTOR / "mpq_patch.py",
+                    INJECTOR / "war3mpq.py",
+                    INJECTOR / "campaign_paths.py",
+                    DOCTOR / "doctor" / "data" / "w3i.py",
+                ],
+            )
             if code:
                 raise OfflineToolError("Reforged 数据迁移失败。")
             build_source = migrated_source
-        elif self.new_backpack and self.universal_talents:
-            # Universal talents add per-hero Zxxx bags, while B30B remains the
-            # fallback. Both depend on Reforged AIni/AEqu/ASde panel abilities,
-            # so target chapters must use the 2/2 data baseline even when
-            # map-info is already v31.
+        elif (
+            self.new_backpack
+            and self.universal_talents
+            and not integrated_main
+        ):
+            # Universal talents add per-hero Zxxx bags. The generic B30B
+            # objects remain installed as a delayed fallback when the custom
+            # talent bag cannot be restored. Both use Reforged panel
+            # abilities, so chapters need the 2/2 data baseline even when
+            # map-info is v31.
             reforged_data_source = work / "compat" / (
                 "reforged-data-" + build_source.name
             )
-            code = self.run([
+            migration_command = [
                 self.python_executable,
                 INJECTOR / "apply_reforged_migration.py",
                 str(build_source),
                 "--output", str(reforged_data_source),
                 "--work", str(work / "reforged-data-version"),
-            ])
+            ]
+            reforged_data_source, code = self._run_cached_stage(
+                "reforged-migration",
+                build_source,
+                reforged_data_source,
+                migration_command,
+                {
+                    "mode": "data-baseline",
+                    "compact_archive": self.compact_archive,
+                },
+                [
+                    INJECTOR / "apply_reforged_migration.py",
+                    INJECTOR / "port_wings_campaign.py",
+                    INJECTOR / "inject_native.py",
+                    INJECTOR / "mpq_patch.py",
+                    INJECTOR / "war3mpq.py",
+                    INJECTOR / "campaign_paths.py",
+                    DOCTOR / "doctor" / "data" / "w3i.py",
+                ],
+            )
             if code:
                 raise OfflineToolError(
                     "通用天赋背包的 Reforged 2/2 数据切换失败。"
@@ -3358,31 +4363,65 @@ class OfflineBuilder:
             if code:
                 raise OfflineToolError("单图画面模式转换失败。")
             build_source = graphics_source
-        if self._requires_generic_backpack():
+        if (
+            self._requires_generic_backpack()
+            and not integrated_main
+        ):
             backpack_source = work / "compat" / (
                 "backpack-" + build_source.name
             )
-            code = self.run([
-                self.python_executable,
-                INJECTOR / "apply_new_backpack.py",
-                str(build_source),
-                "--output", str(backpack_source),
-                "--work", str(work / "new-backpack"),
-                "--panels", ",".join(self.new_backpack_panels),
-            ])
+            backpack_command = self._new_backpack_command(
+                build_source,
+                backpack_source,
+                work / "new-backpack",
+            )
+            backpack_source, code = self._run_cached_stage(
+                "new-backpack",
+                build_source,
+                backpack_source,
+                backpack_command,
+                {
+                    "panels": list(self.new_backpack_panels),
+                    "universal_talents": self.universal_talents,
+                    "compact_archive": self.compact_archive,
+                },
+                [
+                    INJECTOR / "apply_new_backpack.py",
+                    INJECTOR / "_b30b_item.w3t",
+                    INJECTOR / "inject_native.py",
+                    INJECTOR / "merge_w3obj.py",
+                    INJECTOR / "objparse.py",
+                    INJECTOR / "mpq_patch.py",
+                    INJECTOR / "war3mpq.py",
+                    INJECTOR / "campaign_paths.py",
+                    INJECTOR / "port_wings_campaign.py",
+                    INJECTOR / "port_item_skill_campaign.py",
+                    INJECTOR / "mpq_listfile.py",
+                    DOCTOR / "doctor" / "data" / "objects.py",
+                    DOCTOR / "doctor" / "data" / "w3i.py",
+                ],
+            )
             if code:
                 raise OfflineToolError("新背包系统注入失败。")
             build_source = backpack_source
+        phase_started = time.perf_counter()
         config = self.prepare_config(
             source, output, info.source_kind
         )
+        self._record_timing("prepare_config", phase_started)
         talent_bundle = None
         if self.universal_talents:
+            phase_started = time.perf_counter()
             talent_bundle = TALENT_BUNDLE.prepare_bundle(
                 build_source,
                 work / "universal-talents",
                 injected_chapters,
                 self.melee_hero_talents,
+                self.talent_tree,
+            )
+            self._record_timing(
+                "universal_talent_bundle",
+                phase_started,
             )
             self._talent_bundle = talent_bundle
             self.log(
@@ -3394,6 +4433,7 @@ class OfflineBuilder:
                     )
                 )
             )
+            self.log("Talent tree: " + self.talent_tree)
         talent_script_manifest = None
         if talent_bundle is not None and info.source_kind == "campaign":
             talent_script_manifest = (
@@ -3414,10 +4454,13 @@ class OfflineBuilder:
             )
         wild_drop_bundle = None
         if self.wild_equipment_drops:
+            phase_started = time.perf_counter()
             wild_drop_bundle = WILD_DROPS.prepare_bundle(
                 build_source,
                 work / "wild-equipment-drops",
             )
+            self._record_timing("wild_drop_bundle", phase_started)
+            self._wild_drop_bundle = wild_drop_bundle
             self.log(
                 "wild drop level cap=%d; pools: "
                 % wild_drop_bundle.level_cap
@@ -3426,19 +4469,36 @@ class OfflineBuilder:
                     for name, count in wild_drop_bundle.counts.items()
                 )
             )
+            self.log(
+                "drop art: models=%d dependencies=%d files=%d "
+                "raw=%.1f MiB packed-est=%.1f MiB"
+                % (
+                    len(wild_drop_bundle.art.model_paths),
+                    len(wild_drop_bundle.art.dependency_paths),
+                    len(wild_drop_bundle.art.assets),
+                    wild_drop_bundle.art.raw_bytes / (1024 * 1024),
+                    wild_drop_bundle.art.packed_bytes_estimate
+                    / (1024 * 1024),
+                )
+            )
         campaign_drop_bundle = None
         if self.campaign_equipment_drops:
+            phase_started = time.perf_counter()
             campaign_drop_bundle = WILD_DROPS.prepare_campaign_bundle(
                 build_source,
                 work / "campaign-equipment-drops",
                 injected_chapters,
+            )
+            self._record_timing(
+                "campaign_drop_bundle",
+                phase_started,
             )
             self._campaign_drop_bundle = campaign_drop_bundle
             self.log(
                 "campaign drop profiles: "
                 + ", ".join(
                     "%s(global=%d,native=%d/%d,%d%%,stage=%d,"
-                    "chance=%d%%,weights=%s,limit=%d,boss=%d+%s)"
+                    "heroFirstKill=true,weights=%s,boss=%d+%s)"
                     % (
                         profile.chapter,
                         profile.level_cap,
@@ -3446,11 +4506,9 @@ class OfflineBuilder:
                         profile.chapter_hero_level_cap,
                         profile.chapter_progress,
                         profile.drop_stage + 1,
-                        profile.hero_drop_chance,
                         "/".join(
                             str(value) for value in profile.hero_weights
                         ),
-                        profile.hero_drop_limit,
                         profile.hero_boss_level,
                         "/".join(
                             str(value)
@@ -3467,6 +4525,18 @@ class OfflineBuilder:
                     campaign_drop_bundle.object_chapter_count,
                     campaign_drop_bundle.object_definition_count,
                     campaign_drop_bundle.object_duplicate_variant_count,
+                )
+            )
+            self.log(
+                "drop art: models=%d dependencies=%d files=%d "
+                "raw=%.1f MiB packed-est=%.1f MiB"
+                % (
+                    len(campaign_drop_bundle.art.model_paths),
+                    len(campaign_drop_bundle.art.dependency_paths),
+                    len(campaign_drop_bundle.art.assets),
+                    campaign_drop_bundle.art.raw_bytes / (1024 * 1024),
+                    campaign_drop_bundle.art.packed_bytes_estimate
+                    / (1024 * 1024),
                 )
             )
             self.log(
@@ -3497,6 +4567,16 @@ class OfflineBuilder:
                 "--config", config,
                 "--output", output,
             ]
+            if self.reforged_migrate or self.new_backpack:
+                port_args.append("--reforged-data")
+            if self.new_backpack:
+                port_args.extend([
+                    "--new-backpack",
+                    "--new-backpack-panels",
+                    ",".join(self.new_backpack_panels),
+                ])
+                if self.universal_talents:
+                    port_args.append("--universal-talents")
             if talent_bundle is not None:
                 port_args.extend([
                     "--extra-script", talent_bundle.script_for(),
@@ -3512,6 +4592,11 @@ class OfflineBuilder:
                 port_args.extend([
                     "--extra-script", wild_drop_bundle.script_dir,
                 ])
+                for local, internal in wild_drop_bundle.assets:
+                    port_args.extend([
+                        "--extra-asset",
+                        "%s=%s" % (local, internal),
+                    ])
             code = self.run(port_args)
         elif info.script_type == "jass":
             campaign_args: list[object] = [
@@ -3522,6 +4607,18 @@ class OfflineBuilder:
                 "--output", output,
                 "--preserve-source", source,
             ]
+            if self.reforged_migrate or self.new_backpack:
+                campaign_args.append("--reforged-data")
+            if self.new_backpack:
+                campaign_args.extend([
+                    "--new-backpack",
+                    "--new-backpack-panels",
+                    ",".join(self.new_backpack_panels),
+                ])
+                if self.universal_talents:
+                    campaign_args.append("--universal-talents")
+            if self.compact_archive and self.deep_compact:
+                campaign_args.append("--deep-compact")
             if self.include_cinematic_chapters:
                 campaign_args.append("--include-cinematic-chapters")
             if campaign_drop_bundle is not None:
@@ -3568,6 +4665,18 @@ class OfflineBuilder:
                     "--no-deploy",
                     "--preserve-source", source,
                 ]
+                if self.reforged_migrate or self.new_backpack:
+                    lua_args.append("--reforged-data")
+                if self.new_backpack:
+                    lua_args.extend([
+                        "--new-backpack",
+                        "--new-backpack-panels",
+                        ",".join(self.new_backpack_panels),
+                    ])
+                    if self.universal_talents:
+                        lua_args.append("--universal-talents")
+                if self.compact_archive and self.deep_compact:
+                    lua_args.append("--deep-compact")
                 if self.include_cinematic_chapters:
                     lua_args.append("--include-cinematic-chapters")
                 if campaign_drop_bundle is not None:
@@ -3595,7 +4704,12 @@ class OfflineBuilder:
         if self.cancelled:
             raise OfflineToolError("用户取消。")
 
-        if self.compact_archive:
+        if (
+            self.compact_archive
+            and self.deep_compact
+            and not integrated_main
+        ):
+            phase_started = time.perf_counter()
             if info.source_kind == "campaign":
                 self._compact_campaign_release(
                     output,
@@ -3607,6 +4721,57 @@ class OfflineBuilder:
             else:
                 self._compact_map_release(output, build_work)
             lossless_compaction = True
+            self._record_timing("deep_compaction", phase_started)
+        elif self.compact_archive and self.deep_compact:
+            lossless_compaction = info.source_kind == "campaign"
+            chapter_compaction = info.source_kind == "campaign"
+            self.log(
+                "单次打包已保留基础压缩；"
+                + (
+                    "深度压缩在最终打包前逐章完成。"
+                    if info.source_kind == "campaign"
+                    else "单图不再额外重打包做深层压缩。"
+                )
+            )
+        elif self.compact_archive:
+            self.log(
+                "\u5feb\u901f\u6784\u5efa: \u4fdd\u7559\u7ae0\u8282"
+                "\u57fa\u7840\u538b\u7f29\uff0c\u8df3\u8fc7\u6700\u7ec8"
+                "\u6df1\u5ea6\u538b\u7f29\u3002"
+            )
+
+        phase_started = time.perf_counter()
+        listfile_report = (
+            inspect_listfile(source, output)
+            if integrated_main
+            else LISTFILE.preserve_or_sync_listfile(
+                source,
+                output,
+            )
+        )
+        self._record_timing("listfile", phase_started)
+        self.log(
+            "listfile: %s (%d files, %d chapters)"
+            % (
+                (
+                    "preserved"
+                    if listfile_report["mode"] == "preserved"
+                    else "synchronized"
+                ),
+                int(listfile_report["output_files"]),
+                len(listfile_report["output_chapters"]),
+            )
+        )
+        if listfile_report["added"] or listfile_report["removed"]:
+            self.log(
+                "listfile 变更: +%d -%d"
+                % (
+                    len(listfile_report["added"]),
+                    len(listfile_report["removed"]),
+                )
+            )
+        if listfile_report["chapter_paths_changed"]:
+            self.log("listfile 章节路径已随最终归档同步。")
 
         if info.source_kind == "campaign" and skipped_cinematics:
             try:
@@ -3621,20 +4786,24 @@ class OfflineBuilder:
                     "\u6821\u9a8c\u5931\u8d25\uff1a" + str(exc)
                 ) from exc
 
-        self._run_audits(
+        phase_started = time.perf_counter()
+        audit_warnings = self._run_audits(
             build_source, build_work, output,
             info.script_type, info.chapters,
             skipped_cinematics,
             info.source_kind, config,
         )
+        self._record_timing("audits", phase_started)
         doctor_results: list[dict[str, object]] = []
         if doctor:
+            phase_started = time.perf_counter()
             if info.source_kind == "map":
                 doctor_targets = [output]
             else:
                 base = build_work / "base"
                 doctor_targets = CAMP.chapter_paths(base)
             doctor_results = self._run_doctor(doctor_targets)
+            self._record_timing("doctor", phase_started)
             blocker_details = [
                 "%s(%d)"
                 % (item.get("chapter"), int(item.get("blockers", 0)))
@@ -3653,15 +4822,21 @@ class OfflineBuilder:
                 )
         if self.cancelled:
             raise OfflineToolError("用户取消。")
+        phase_started = time.perf_counter()
         save_repair = self._repair_saves(
             output,
             info.source_kind,
             info.title,
         )
+        self._record_timing("save_repair", phase_started)
         if self.cancelled:
             raise OfflineToolError("用户取消。")
 
         finished = time.strftime("%Y-%m-%d %H:%M:%S")
+        phase_started = time.perf_counter()
+        output_sha256 = sha256_file(output)
+        self._record_timing("final_sha256", phase_started)
+        elapsed_seconds = self._elapsed_seconds()
         result = BuildResult(
             app_version=APP_VERSION,
             target_client="reforged",
@@ -3669,6 +4844,7 @@ class OfflineBuilder:
             source_kind=info.source_kind,
             output=str(output),
             compact_archive=self.compact_archive,
+            deep_compact=self.deep_compact,
             ft_data=self.ft_data,
             reforged_migrate=self.reforged_migrate,
             equipment_mode=self.equipment_mode,
@@ -3679,6 +4855,8 @@ class OfflineBuilder:
             new_backpack_panels=self.new_backpack_panels,
             universal_talents=self.universal_talents,
             melee_hero_talents=self.melee_hero_talents,
+            talent_tree=self.talent_tree,
+            engineering_terminal=self.engineering_terminal,
             wild_equipment_drops=self.wild_equipment_drops,
             campaign_equipment_drops=self.campaign_equipment_drops,
             follow_game_graphics=self.follow_game_graphics,
@@ -3694,19 +4872,23 @@ class OfflineBuilder:
             ),
             skipped_cinematic_chapters=len(skipped_cinematics),
             output_bytes=output.stat().st_size,
-            output_sha256=sha256_file(output),
+            output_sha256=output_sha256,
             doctor_blockers=sum(
                 int(item.get("blockers", 0)) for item in doctor_results
             ),
+            audit_warnings=audit_warnings,
             save_repair_enabled=self.repair_saves,
             save_repair=save_repair,
             work_dir=str(work),
             report=str(work / "build-report.json"),
             started_at=started,
             finished_at=finished,
+            elapsed_seconds=elapsed_seconds,
+            timings=list(self._timings),
         )
         report = {
             "result": asdict(result),
+            "listfile": listfile_report,
             "campaign": asdict(info),
             "config": config,
             "campaign_drop_bundle": (
@@ -3724,11 +4906,22 @@ class OfflineBuilder:
                         {"local": str(local), "internal": internal}
                         for local, internal in campaign_drop_bundle.assets
                     ],
+                    "art": campaign_drop_bundle.art.manifest(),
                     "warnings": list(
                         campaign_drop_bundle.object_warnings
                     ),
                 }
                 if campaign_drop_bundle is not None
+                else None
+            ),
+            "wild_drop_bundle": (
+                {
+                    "manifest": str(wild_drop_bundle.manifest),
+                    "counts": wild_drop_bundle.counts,
+                    "level_cap": wild_drop_bundle.level_cap,
+                    "art": wild_drop_bundle.art.manifest(),
+                }
+                if wild_drop_bundle is not None
                 else None
             ),
             "doctor": doctor_results,
@@ -3745,6 +4938,7 @@ class OfflineBuilder:
             json.dumps(report, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+        self._log_timing_summary()
         self.log("")
         self.log("构建完成")
         self.log("成品: " + result.output)

@@ -36,7 +36,7 @@ timer wg_equipTimer = null
 //      （summon_count / summon_cd / summon_life）。**战役里把 summon_count 设 0 就关掉召唤。**
 // >>> GENERATED:BEGIN g_summon (wings_config.py) >>>
 // 每次英雄攻击最多召唤几只小龙（0 = 关掉召唤）
-integer WG_SUMMON_COUNT = 0
+integer WG_SUMMON_COUNT = 2
 // 召唤冷却（秒）
 real WG_SUMMON_CD = 15.0
 // 召唤物存活时间（秒）；0 = 不自动消失，只在下次召唤/卸下时替换
@@ -68,7 +68,7 @@ real WG_HERO_H = 144.0
 // 阿克蒙德之手的物品 ID（掠夺挂在它身上）
 // 1 = equipment skills are owned by the item; 0 = hero command card.
 boolean WG_ITEM_ACTIVE = false
-integer WG_HAND_ITEM = 'I103'
+integer WG_HAND_ITEM = 'I000'
 // 掠夺总开关（0 = 关掉这个被动）
 integer WG_PLUNDER_ENABLE = 1
 // 只掠夺最大生命 >= 这个值的单位（0 = 不限）
@@ -90,7 +90,8 @@ integer WG_HAND_SOUL_ELITE_CHANCE = 25
 integer WG_HAND_SOUL_MIN_LEVEL = 8
 real WG_HAND_SOUL_MIN_HP = 2000.0
 // --- 死亡之指（阿克蒙德之手的主动）---
-integer WG_FINGER_ABILITY = 'A100'
+integer WG_FINGER_ABILITY = 'A000'
+integer WG_SEALED_FINGER_ABILITY = 'A18C'
 // 对英雄/非英雄的伤害倍率（非英雄=翻倍）
 real WG_FINGER_HERO_MULT = 25.0
 real WG_FINGER_OTHER_MULT = 50.0
@@ -142,6 +143,8 @@ string WG_ASH_FX_CASTER = "ssw1.mdx"
 // 主属性取法：0 = 最高属性（含加成）；1/2/3 = 力量/敏捷/智力
 integer WG_ASH_STAT = 0
 // >>> GENERATED:END g_starfall <<<
+// 星魂之力献祭半径（脚本结算；与物品/技能说明保持一致）
+real WG_IMMOLATION_RADIUS = 500.0
 // >>> GENERATED:BEGIN g_aura_runtime (wings_config.py) >>>
 integer WG_FALLEN_ITEM = 'I100'
 integer WG_TELEPORT_ABILITY = 'W023'
@@ -155,7 +158,7 @@ integer WG_AVATAR_WING_ENDURANCE = 'W077'
 integer WG_AVATAR_WING_CRIT = 'W078'
 integer WG_AVATAR_DIVINE_DEFENSE = 6
 integer WG_AVATAR_CHAOS_ATTACK = 5
-integer WG_AVATAR_AIR_TARGET_FLAG = 4
+integer WG_AVATAR_AIR_TARGET_FLAG = 2
 integer WG_AVATAR_MAGIC_IMMUNITY = 'Amim'
 real WG_AVATAR_DURATION = 45.0
 real WG_AVATAR_LIFE_COST_PCT = 0.5

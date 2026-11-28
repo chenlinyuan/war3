@@ -31,6 +31,27 @@ def read_w3f_title(archive: W.MPQArchive) -> str:
     return data[12:end].decode("utf-8")
 
 
+def patch_title_if_needed(
+    output: Path,
+    desired_title: str,
+    old_w3f: bytes,
+    current_title: str,
+    work: Path,
+) -> bool:
+    if current_title == desired_title:
+        print(
+            "campaign title already current; skipped full archive rewrite",
+            flush=True,
+        )
+        return False
+    CAMPAIGN_NAMES.patch_with_mpq(
+        output,
+        CAMPAIGN_NAMES.make_w3f(old_w3f, desired_title),
+        work,
+    )
+    return True
+
+
 def chapter_skip_key(value: str | Path) -> str:
     return str(value).replace("\\", "/").strip("/").casefold()
 
@@ -233,11 +254,14 @@ def main() -> int:
     title_archive = W.MPQArchive(str(output))
     try:
         old_w3f = title_archive.read_file("war3campaign.w3f") or b""
+        current_title = read_w3f_title(title_archive)
     finally:
         title_archive.close()
-    CAMPAIGN_NAMES.patch_with_mpq(
+    patch_title_if_needed(
         output,
-        CAMPAIGN_NAMES.make_w3f(old_w3f, desired_title),
+        desired_title,
+        old_w3f,
+        current_title,
         work / "title_backup",
     )
 

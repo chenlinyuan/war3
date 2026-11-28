@@ -143,6 +143,7 @@ for name in (
     "reforged_compat.j",
     "_patch_hm3w_name.py",
     "_patch_backpack_switch.py",
+    "_campaign_patch_registry.py",
     "sfmpq_add_file.ps1",
 ):
     datas.append(

@@ -69,14 +69,14 @@ function IB_SearchStep takes nothing returns nothing
             if ib_itemCustom[ib_searchIdx] == 1 then
                 set ib_searchCusN = ib_searchCusN + 1
                 if ib_searchCusN > lowIndex and ib_searchCusN <= highIndex then
-                    set ib_searchCus = ib_searchCus + name + "  "
                     set ib_searchCusPageN = ib_searchCusPageN + 1
+                    call DisplayTextToPlayer(ib_searchPlayer, 0, 0, "|cff00ff00自定义|r " + name)
                 endif
             else
                 set ib_searchStdN = ib_searchStdN + 1
                 if ib_searchStdN > lowIndex and ib_searchStdN <= highIndex then
-                    set ib_searchStd = ib_searchStd + name + "  "
                     set ib_searchStdPageN = ib_searchStdPageN + 1
+                    call DisplayTextToPlayer(ib_searchPlayer, 0, 0, "|cffaaaaaa原版|r " + name)
                 endif
             endif
         endif
@@ -101,12 +101,6 @@ function IB_SearchStep takes nothing returns nothing
                 call IB_Message(ib_searchPlayer, "没有第 " + I2S(ib_searchPage) + " 页；共 " + I2S(ib_searchPages) + " 页")
             else
                 call DisplayTextToPlayer(ib_searchPlayer, 0, 0, "|cff00ff00[装备]|r 第 " + I2S(ib_searchPage) + "/" + I2S(ib_searchPages) + " 页，共找到 " + I2S(ib_searchFound) + " 件")
-                if ib_searchStdPageN > 0 then
-                    call DisplayTextToPlayer(ib_searchPlayer, 0, 0, "|cffaaaaaa原版(共" + I2S(ib_searchStdN) + "，本页" + I2S(ib_searchStdPageN) + "):|r " + ib_searchStd)
-                endif
-                if ib_searchCusPageN > 0 then
-                    call DisplayTextToPlayer(ib_searchPlayer, 0, 0, "|cff00ff00自定义(共" + I2S(ib_searchCusN) + "，本页" + I2S(ib_searchCusPageN) + "):|r " + ib_searchCus)
-                endif
                 if ib_searchPage < ib_searchPages then
                     call IB_Message(ib_searchPlayer, "下一页: search " + ib_searchKey + " " + I2S(ib_searchPage + 1))
                 endif

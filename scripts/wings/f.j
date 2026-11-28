@@ -140,19 +140,102 @@ function WG_Char takes integer c returns string
     return "?"
 endfunction
 
-function WG_GetHandItem takes unit u returns item
+function WG_GetEquippedItemOfType takes unit u, integer itemId returns item
+    local integer slot = 0
     local item it
     if u == null or GetUnitTypeId(u) == 0 then
         return null
     endif
-    if WG_ITEM_ACTIVE then
-        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(8))
-        if it != null and GetItemTypeId(it) == WG_HAND_ITEM then
+    set slot = 0
+    loop
+        exitwhen slot >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
+        if it != null and GetItemTypeId(it) == itemId then
             return it
         endif
+        set slot = slot + 1
+    endloop
+    return null
+endfunction
+
+function WG_GetItemOfType takes unit u, integer itemId returns item
+    local integer slot = 0
+    local integer bagSize = 0
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
         return null
     endif
-    return GetItemOfTypeFromUnitBJ(u, WG_HAND_ITEM)
+    loop
+        exitwhen slot > 5
+        set it = UnitItemInSlot(u, slot)
+        if it != null and GetItemTypeId(it) == itemId then
+            return it
+        endif
+        set slot = slot + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set slot = 0
+    loop
+        exitwhen slot >= bagSize or slot >= 30
+        set it = UnitItemInBagSlot(u, slot)
+        if it != null and GetItemTypeId(it) == itemId then
+            return it
+        endif
+        set slot = slot + 1
+    endloop
+    set slot = 0
+    loop
+        exitwhen slot >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
+        if it != null and GetItemTypeId(it) == itemId then
+            return it
+        endif
+        set slot = slot + 1
+    endloop
+    return null
+endfunction
+
+function WG_HasItemOfType takes unit u, integer itemId returns boolean
+    local item it = WG_GetItemOfType(u, itemId)
+    local boolean found = it != null
+    set it = null
+    return found
+endfunction
+
+function WG_GetHandItem takes unit u returns item
+    local item it
+    if WG_ITEM_ACTIVE then
+        set it = WG_GetEquippedItemOfType(u, WG_HAND_ITEM)
+        if it != null then
+            return it
+        endif
+        return WG_GetEquippedItemOfType(u, 'I107')
+    endif
+    set it = WG_GetItemOfType(u, WG_HAND_ITEM)
+    if it != null then
+        return it
+    endif
+    return WG_GetItemOfType(u, 'I107')
+endfunction
+
+function WG_HasSealedHandItem takes unit u returns boolean
+    local item it
+    local boolean found
+    if WG_ITEM_ACTIVE then
+        set it = WG_GetEquippedItemOfType(u, 'I107')
+    else
+        set it = WG_GetItemOfType(u, 'I107')
+    endif
+    set found = it != null
+    set it = null
+    return found
+endfunction
+
+function WG_FingerAbilityFor takes unit u returns integer
+    if WG_HasSealedHandItem(u) then
+        return WG_SEALED_FINGER_ABILITY
+    endif
+    return WG_FINGER_ABILITY
 endfunction
 
 function WG_HasHandItem takes unit u returns boolean
@@ -206,7 +289,7 @@ endfunction
 
 function WG_ListWings takes player p returns nothing
     // >>> GENERATED:BEGIN wing_list (wings_config.py) >>>
-    call WG_Message(p, "翅膀: I100 堕落天使之翼 / I101 炽天使之翼 / I102 恶魔之翼 / I104 星魂之力")
+    call WG_Message(p, "翅膀: I100 堕落天使之翼 / I101 炽天使之翼 / I102 恶魔之翼 / I104 星魂之力 / I130 试穿·纯白羽翼 / I131 试穿·冰蓝天使翼 / I132 试穿·彩虹羽翼 / I133 试穿·暗红骨翼 / I134 试穿·末日守卫翼")
     // >>> GENERATED:END wing_list <<<
     call WG_Message(p, "用法: wing <名称或ID>")
 endfunction
@@ -395,7 +478,7 @@ function WG_FindHeroWithEgg takes player p, integer eggIdx, integer selfSlot ret
         exitwhen u == null
         call GroupRemoveUnit(bj_lastCreatedGroup, u)
         if IsUnitType(u, UNIT_TYPE_HERO) and not IsUnitType(u, UNIT_TYPE_DEAD) then
-            if UnitHasItemOfTypeBJ(u, wg_eggItem[eggIdx]) then
+            if WG_HasItemOfType(u, wg_eggItem[eggIdx]) then
                 set s = WG_SlotOfExisting(u)
                 if s < 0 or s == selfSlot then
                     return u
@@ -738,6 +821,16 @@ function WG_GiveWingByName takes player p, string key returns nothing
         call WG_AddWing(p, 'I102')
     elseif WG_StrEqCI(key, "星魂之力") or WG_StrEqCI(key, "i104") then
         call WG_AddWing(p, 'I104')
+    elseif WG_StrEqCI(key, "试穿·纯白羽翼") or WG_StrEqCI(key, "i130") then
+        call WG_AddWing(p, 'I130')
+    elseif WG_StrEqCI(key, "试穿·冰蓝天使翼") or WG_StrEqCI(key, "i131") then
+        call WG_AddWing(p, 'I131')
+    elseif WG_StrEqCI(key, "试穿·彩虹羽翼") or WG_StrEqCI(key, "i132") then
+        call WG_AddWing(p, 'I132')
+    elseif WG_StrEqCI(key, "试穿·暗红骨翼") or WG_StrEqCI(key, "i133") then
+        call WG_AddWing(p, 'I133')
+    elseif WG_StrEqCI(key, "试穿·末日守卫翼") or WG_StrEqCI(key, "i134") then
+        call WG_AddWing(p, 'I134')
     // >>> GENERATED:END wing_names <<<
     else
         call WG_Message(p, "未找到翅膀: " + key + "（输入 wings 查看列表）")
@@ -814,11 +907,12 @@ function WG_OnDropItem takes nothing returns nothing
 endfunction
 
 function WG_IsExclusiveArtifact takes integer itemId returns boolean
-    return itemId == 'I103' or itemId == 'I105' or itemId == 'I106'
+    return itemId == 'I103' or itemId == 'I105' or itemId == 'I106' or itemId == 'I107' or itemId == 'I108' or itemId == 'I109'
 endfunction
 
 function WG_HasOtherExclusiveArtifact takes unit u, item except returns boolean
     local integer i = 0
+    local integer bagSize = 0
     local item current
     if u == null or GetUnitTypeId(u) == 0 then
         return false
@@ -832,18 +926,57 @@ function WG_HasOtherExclusiveArtifact takes unit u, item except returns boolean
         endif
         set i = i + 1
     endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        set current = UnitItemInBagSlot(u, i)
+        if current != null and current != except and WG_IsExclusiveArtifact(GetItemTypeId(current)) then
+            set current = null
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        set current = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
+        if current != null and current != except and WG_IsExclusiveArtifact(GetItemTypeId(current)) then
+            set current = null
+            return true
+        endif
+        set i = i + 1
+    endloop
     set current = null
     return false
 endfunction
 
 function WG_UnitCarriesItem takes unit u, item it returns boolean
     local integer i = 0
+    local integer bagSize = 0
     if u == null or it == null then
         return false
     endif
     loop
         exitwhen i >= 6
         if UnitItemInSlot(u, i) == it then
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        if UnitItemInBagSlot(u, i) == it then
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        if BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i)) == it then
             return true
         endif
         set i = i + 1
@@ -928,7 +1061,7 @@ function WG_ReportWings takes player p returns nothing
             set i = 0
             loop
                 exitwhen i >= wg_wingCount
-                if UnitHasItemOfTypeBJ(u, wg_wingItem[i]) then
+                if WG_HasItemOfType(u, wg_wingItem[i]) then
                     set s = s + " " + WG_IdStr(wg_wingItem[i])
                     // 有的翅膀没有书（wg_wingBook[i] = 0，例如星魂之力）→ 不打印这一项
                     if wg_wingBook[i] != 0 then
@@ -1000,12 +1133,6 @@ function WG_ReportWings takes player p returns nothing
             set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'BHab'))
             set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'BOac'))
             set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'BOae'))
-            set s = s + " 邪恶=" + I2S(GetUnitAbilityLevel(u, 'B646'))
-            set s = s + " 吸血=" + I2S(GetUnitAbilityLevel(u, 'B102'))
-            set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'B103'))
-            set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'B649'))
-            set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'B104'))
-            set s = s + " 蛮撞=" + I2S(GetUnitAbilityLevel(u, 'B64B'))
             // >>> GENERATED:END buff_debug <<<
             call WG_MountMessage(p, s)
             // 死亡之指自检：最近一次施法的落点信息（排查"闪电位置不对"用）
@@ -1053,7 +1180,7 @@ function WG_HpWing takes unit u returns integer
     endif
     loop
         exitwhen i >= wg_wingCount
-        if UnitHasItemOfTypeBJ(u, wg_wingItem[i]) then
+        if WG_HasItemOfType(u, wg_wingItem[i]) then
             return i
         endif
         set i = i + 1
@@ -1213,7 +1340,42 @@ function WG_InitData takes nothing returns nothing
     // 模型再放大 20% (玩家反馈偏小): 凤凰 0.78 -> 0.936, 龙 0.84 -> 1.008
     //   注意: 只放大坐骑本体; 召唤的小龙仍是 48%(绝对), 所以相对坐骑会更小一点。
     // >>> GENERATED:BEGIN mount_table (wings_config.py) >>>
-    set wg_eggCount = 0
+    set wg_eggCount = 5
+    set wg_eggItem[0] = 'I110'
+    set wg_eggUnit[0] = 'h01D'
+    set wg_eggOffItem[0] = 'I120'
+    set wg_eggName[0] = "火凤凰"
+    set wg_eggHeight[0] = WG_MOUNT_H
+    set wg_eggHeroHeight[0] = WG_HERO_H + 15.0
+    set wg_eggScale[0] = 0.936
+    set wg_eggItem[1] = 'I111'
+    set wg_eggUnit[1] = 'n02N'
+    set wg_eggOffItem[1] = 'I121'
+    set wg_eggName[1] = "蓝龙"
+    set wg_eggHeight[1] = WG_MOUNT_H
+    set wg_eggHeroHeight[1] = WG_HERO_H
+    set wg_eggScale[1] = 1.008
+    set wg_eggItem[2] = 'I112'
+    set wg_eggUnit[2] = 'n02M'
+    set wg_eggOffItem[2] = 'I122'
+    set wg_eggName[2] = "黑龙"
+    set wg_eggHeight[2] = WG_MOUNT_H
+    set wg_eggHeroHeight[2] = WG_HERO_H
+    set wg_eggScale[2] = 1.008
+    set wg_eggItem[3] = 'I113'
+    set wg_eggUnit[3] = 'n02P'
+    set wg_eggOffItem[3] = 'I123'
+    set wg_eggName[3] = "红龙"
+    set wg_eggHeight[3] = WG_MOUNT_H
+    set wg_eggHeroHeight[3] = WG_HERO_H + 5.0
+    set wg_eggScale[3] = 1.008
+    set wg_eggItem[4] = 'I114'
+    set wg_eggUnit[4] = 'n02L'
+    set wg_eggOffItem[4] = 'I124'
+    set wg_eggName[4] = "青铜龙"
+    set wg_eggHeight[4] = WG_MOUNT_H
+    set wg_eggHeroHeight[4] = WG_HERO_H
+    set wg_eggScale[4] = 1.008
     // >>> GENERATED:END mount_table <<<
     // 骑手槽位表: 英雄句柄 -> 槽位 (按英雄记状态, 见 WG_SlotOf)
     if wg_slotTable == null then
@@ -1224,7 +1386,7 @@ function WG_InitData takes nothing returns nothing
     //   ⚠ 翅膀物品里只放 主动+加速+模型(物品技能列表有 4 个上限);
     //     光环/被动装进下面的"隐藏魔法书", 由 WG_WingSync 加到英雄身上并隐藏。
     // >>> GENERATED:BEGIN wing_table (wings_config.py) >>>
-    set wg_wingCount = 4
+    set wg_wingCount = 9
     set wg_wingItem[0] = 'I100'
     set wg_wingBook[0] = 'W080'
     set wg_wingBook2[0] = 0
@@ -1241,6 +1403,26 @@ function WG_InitData takes nothing returns nothing
     set wg_wingBook[3] = 0
     set wg_wingBook2[3] = 0
     set wg_wingName[3] = "星魂之力"
+    set wg_wingItem[4] = 'I130'
+    set wg_wingBook[4] = 0
+    set wg_wingBook2[4] = 0
+    set wg_wingName[4] = "试穿·纯白羽翼"
+    set wg_wingItem[5] = 'I131'
+    set wg_wingBook[5] = 0
+    set wg_wingBook2[5] = 0
+    set wg_wingName[5] = "试穿·冰蓝天使翼"
+    set wg_wingItem[6] = 'I132'
+    set wg_wingBook[6] = 0
+    set wg_wingBook2[6] = 0
+    set wg_wingName[6] = "试穿·彩虹羽翼"
+    set wg_wingItem[7] = 'I133'
+    set wg_wingBook[7] = 0
+    set wg_wingBook2[7] = 0
+    set wg_wingName[7] = "试穿·暗红骨翼"
+    set wg_wingItem[8] = 'I134'
+    set wg_wingBook[8] = 0
+    set wg_wingBook2[8] = 0
+    set wg_wingName[8] = "试穿·末日守卫翼"
     // >>> GENERATED:END wing_table <<<
 endfunction
 
@@ -1473,14 +1655,14 @@ function WG_OnImmolationUnit takes nothing returns nothing
         set u = null
         return
     endif
-    if wg_wingItem[3] == 0 or not UnitHasItemOfTypeBJ(u, wg_wingItem[3]) then
+    if wg_wingItem[3] == 0 or not WG_HasItemOfType(u, wg_wingItem[3]) then
         set u = null
         return
     endif
     set p = GetOwningPlayer(u)
     set dmg = I2R(IMaxBJ(IMaxBJ(GetHeroStr(u, true), GetHeroAgi(u, true)), GetHeroInt(u, true))) * 0.5
     set g = CreateGroup()
-    call GroupEnumUnitsInRange(g, GetUnitX(u), GetUnitY(u), 300.0, null)
+    call GroupEnumUnitsInRange(g, GetUnitX(u), GetUnitY(u), WG_IMMOLATION_RADIUS, null)
     loop
         set t = FirstOfGroup(g)
         exitwhen t == null
@@ -1707,6 +1889,7 @@ function WG_OnAshFall takes nothing returns nothing
         set caster = null
         return
     endif
+    call PlaySound("Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.wav")
     if wg_ashTable == null then
         set wg_ashTable = InitHashtable()
     endif
@@ -1798,32 +1981,55 @@ endfunction
 
 function WG_FingerSync takes unit u returns nothing
     local integer lvl
+    local integer abilityId
+    local integer currentMana
     local item it
+    local ability itemAbility
+    local real cooldownValue
+    local real currentCooldown
     if u == null then
         return
     endif
     if WG_ITEM_ACTIVE then
         set it = WG_GetHandItem(u)
+        set abilityId = WG_FingerAbilityFor(u)
         if it != null then
-            if BlzGetItemAbility(it, WG_FINGER_ABILITY) != null then
-                call BlzSetAbilityRealLevelField(BlzGetItemAbility(it, WG_FINGER_ABILITY), ConvertAbilityRealLevelField('acdn'), 1, WG_FingerCooldown(u))
-                call BlzSetAbilityIntegerLevelField(BlzGetItemAbility(it, WG_FINGER_ABILITY), ConvertAbilityIntegerLevelField('amcs'), 1, WG_FingerMana(u))
+            set itemAbility = BlzGetItemAbility(it, abilityId)
+            if itemAbility != null then
+                set cooldownValue = WG_FingerCooldown(u)
+                if GetUnitAbilityLevel(u, 'T504') > 0 then
+                    set cooldownValue = cooldownValue - 5.0
+                    if cooldownValue < 0.5 then
+                        set cooldownValue = 0.5
+                    endif
+                endif
+                set currentCooldown = BlzGetAbilityRealLevelField(itemAbility, ConvertAbilityRealLevelField('acdn'), 1)
+                if R2I(currentCooldown * 100.0) != R2I(cooldownValue * 100.0) then
+                    call BlzSetAbilityRealLevelField(itemAbility, ConvertAbilityRealLevelField('acdn'), 1, cooldownValue)
+                endif
+                set currentMana = BlzGetAbilityIntegerLevelField(itemAbility, ConvertAbilityIntegerLevelField('amcs'), 1)
+                if currentMana != WG_FingerMana(u) then
+                    call BlzSetAbilityIntegerLevelField(itemAbility, ConvertAbilityIntegerLevelField('amcs'), 1, WG_FingerMana(u))
+                endif
             endif
+            set itemAbility = null
         endif
         set it = null
         return
     endif
-    if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) <= 0 then
+    set abilityId = WG_FingerAbilityFor(u)
+    if GetUnitAbilityLevel(u, abilityId) <= 0 then
         return
     endif
     set lvl = WG_FingerLevel(u)
-    if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) != lvl then
-        call SetUnitAbilityLevel(u, WG_FINGER_ABILITY, lvl)
+    if GetUnitAbilityLevel(u, abilityId) != lvl then
+        call SetUnitAbilityLevel(u, abilityId, lvl)
     endif
 endfunction
 
 function WG_HandSyncUnit takes unit u returns nothing
     local integer key
+    local integer abilityId
     local real cooldown
     local real expires
     if u == null or GetUnitTypeId(u) == 0 then
@@ -1838,27 +2044,44 @@ function WG_HandSyncUnit takes unit u returns nothing
     endif
     set key = GetHandleId(u)
     if WG_HasHandItem(u) then
-        if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) == 0 then
-            call UnitAddAbility(u, WG_FINGER_ABILITY)
-            call UnitMakeAbilityPermanent(u, true, WG_FINGER_ABILITY)
+        set abilityId = WG_FingerAbilityFor(u)
+        if abilityId == WG_FINGER_ABILITY then
+            if GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
+                call UnitRemoveAbility(u, WG_SEALED_FINGER_ABILITY)
+            endif
+        elseif GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
+            call UnitRemoveAbility(u, WG_FINGER_ABILITY)
+        endif
+        if GetUnitAbilityLevel(u, abilityId) == 0 then
+            call UnitAddAbility(u, abilityId)
+            call UnitMakeAbilityPermanent(u, true, abilityId)
             call WG_FingerSync(u)
             set expires = LoadReal(wg_handCooldownTable, key, 0)
             set cooldown = expires - TimerGetElapsed(wg_gameTimer)
             if cooldown > 0.0 then
-                call BlzStartUnitAbilityCooldown(u, WG_FINGER_ABILITY, cooldown)
+                call BlzStartUnitAbilityCooldown(u, abilityId, cooldown)
             endif
             call FlushChildHashtable(wg_handCooldownTable, key)
         else
             call WG_FingerSync(u)
         endif
-    elseif GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
-        set cooldown = BlzGetUnitAbilityCooldownRemaining(u, WG_FINGER_ABILITY)
+    else
+        set abilityId = WG_FINGER_ABILITY
+        if GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
+            set abilityId = WG_SEALED_FINGER_ABILITY
+        endif
+        set cooldown = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
         if cooldown > 0.0 then
             call SaveReal(wg_handCooldownTable, key, 0, TimerGetElapsed(wg_gameTimer) + cooldown)
         else
             call FlushChildHashtable(wg_handCooldownTable, key)
         endif
-        call UnitRemoveAbility(u, WG_FINGER_ABILITY)
+        if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
+            call UnitRemoveAbility(u, WG_FINGER_ABILITY)
+        endif
+        if GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
+            call UnitRemoveAbility(u, WG_SEALED_FINGER_ABILITY)
+        endif
     endif
 endfunction
 
@@ -1866,22 +2089,32 @@ function WG_OnHandItemEvent takes nothing returns nothing
     local unit u = GetTriggerUnit()
     local item it = GetManipulatedItem()
     local integer key
+    local integer abilityId
     local real cooldown
     if u == null or GetUnitTypeId(u) == 0 then
         set it = null
         set u = null
         return
     endif
-    if not WG_ITEM_ACTIVE and GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == WG_HAND_ITEM then
-        if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
+    if not WG_ITEM_ACTIVE and GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and (GetItemTypeId(it) == WG_HAND_ITEM or GetItemTypeId(it) == 'I107') then
+        set abilityId = WG_FINGER_ABILITY
+        if GetItemTypeId(it) == 'I107' then
+            set abilityId = WG_SEALED_FINGER_ABILITY
+        endif
+        if GetUnitAbilityLevel(u, abilityId) > 0 then
             set key = GetHandleId(u)
-            set cooldown = BlzGetUnitAbilityCooldownRemaining(u, WG_FINGER_ABILITY)
+            set cooldown = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
             if cooldown > 0.0 then
                 call SaveReal(wg_handCooldownTable, key, 0, TimerGetElapsed(wg_gameTimer) + cooldown)
             else
                 call FlushChildHashtable(wg_handCooldownTable, key)
             endif
-            call UnitRemoveAbility(u, WG_FINGER_ABILITY)
+            call UnitRemoveAbility(u, abilityId)
+            if abilityId == WG_FINGER_ABILITY and GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
+                call UnitRemoveAbility(u, WG_SEALED_FINGER_ABILITY)
+            elseif abilityId == WG_SEALED_FINGER_ABILITY and GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
+                call UnitRemoveAbility(u, WG_FINGER_ABILITY)
+            endif
         endif
         set it = null
         set u = null
@@ -1920,22 +2153,32 @@ function WG_IsFingerSoulTarget takes unit caster, unit target returns boolean
     return ownerId == PLAYER_NEUTRAL_AGGRESSIVE
 endfunction
 
-function WG_FingerSoulChance takes unit target returns integer
+function WG_FingerSoulChance takes unit caster, unit target returns integer
+    local integer heroChance = WG_HAND_SOUL_HERO_CHANCE
+    local integer eliteChance = WG_HAND_SOUL_ELITE_CHANCE
+    if WG_HasSealedHandItem(caster) then
+        set heroChance = 25
+        set eliteChance = 5
+    endif
     if IsUnitType(target, UNIT_TYPE_HERO) then
-        return WG_HAND_SOUL_HERO_CHANCE
+        return heroChance
     endif
     if GetUnitLevel(target) >= WG_HAND_SOUL_MIN_LEVEL then
-        return WG_HAND_SOUL_ELITE_CHANCE
+        return eliteChance
     endif
     if GetUnitState(target, UNIT_STATE_MAX_LIFE) >= WG_HAND_SOUL_MIN_HP then
-        return WG_HAND_SOUL_ELITE_CHANCE
+        return eliteChance
     endif
     return 0
 endfunction
 
 function WG_ShowFingerSoulGain takes unit caster returns nothing
     local texttag tt = CreateTextTag()
-    call SetTextTagText(tt, "魔神之握·夺魂：智力 +1", 0.023)
+    if WG_HasSealedHandItem(caster) then
+        call SetTextTagText(tt, "封印·魔神之握·夺魂：智力 +1", 0.023)
+    else
+        call SetTextTagText(tt, "魔神之握·夺魂：智力 +1", 0.023)
+    endif
     call SetTextTagPosUnit(tt, caster, 96.0)
     call SetTextTagColor(tt, 204, 0, 255, 255)
     call SetTextTagVelocity(tt, 0.0, 0.035)
@@ -1951,12 +2194,13 @@ function WG_OnFinger takes nothing returns nothing
     local unit target = GetSpellTargetUnit()
     local player p
     local integer stat
+    local integer abilityId = GetSpellAbilityId()
     local integer lvl
     local real dmg
     local real refund
     local lightning bolt
     local timer t
-    if GetSpellAbilityId() != WG_FINGER_ABILITY then
+    if abilityId != WG_FINGER_ABILITY and abilityId != WG_SEALED_FINGER_ABILITY then
         set caster = null
         return
     endif
@@ -1988,9 +2232,17 @@ function WG_OnFinger takes nothing returns nothing
     endif
     set stat = GetHeroInt(caster, true)
     if IsUnitType(target, UNIT_TYPE_HERO) then
-        set dmg = I2R(stat) * WG_FINGER_HERO_MULT
+        if WG_HasSealedHandItem(caster) then
+            set dmg = I2R(stat) * 5.0
+        else
+            set dmg = I2R(stat) * WG_FINGER_HERO_MULT
+        endif
     else
-        set dmg = I2R(stat) * WG_FINGER_OTHER_MULT
+        if WG_HasSealedHandItem(caster) then
+            set dmg = I2R(stat) * 10.0
+        else
+            set dmg = I2R(stat) * WG_FINGER_OTHER_MULT
+        endif
     endif
     if dmg < 1.0 then
         set dmg = 1.0
@@ -2017,7 +2269,7 @@ function WG_OnFinger takes nothing returns nothing
     endif
     call UnitDamageTarget(caster, target, dmg, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
     if WG_HAND_SOUL_GAIN > 0 and WG_HasHandItem(caster) and WG_IsFingerSoulTarget(caster, target) then
-        if GetRandomInt(1, 100) <= WG_FingerSoulChance(target) then
+        if GetRandomInt(1, 100) <= WG_FingerSoulChance(caster, target) then
             call SetHeroInt(caster, GetHeroInt(caster, false) + 1, true)
             call WG_FingerSync(caster)
             call WG_ShowFingerSoulGain(caster)
@@ -2039,7 +2291,7 @@ function WG_SyncUnit takes unit u returns nothing
     endif
     loop
         exitwhen i >= wg_wingCount
-        if UnitHasItemOfTypeBJ(u, wg_wingItem[i]) then
+        if WG_HasItemOfType(u, wg_wingItem[i]) then
             // wg_wingBook[i] = 0 表示这件翅膀没有隐藏魔法书（例如"试穿"款只挂模型）
             if wg_wingBook[i] != 0 then
                 if GetUnitAbilityLevel(u, wg_wingBook[i]) == 0 then
@@ -2079,15 +2331,18 @@ endfunction
 // 物品变化即时对账；周期自愈只处理装备了小集合中的英雄，不再枚举所有单位。
 function WG_HasManagedEquipment takes unit u returns boolean
     local integer i = 0
+    local item handItem
     if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
         return false
     endif
-    if UnitHasItemOfTypeBJ(u, WG_HAND_ITEM) then
+    set handItem = WG_GetHandItem(u)
+    if handItem != null then
+        set handItem = null
         return true
     endif
     loop
         exitwhen i >= wg_wingCount
-        if UnitHasItemOfTypeBJ(u, wg_wingItem[i]) then
+        if WG_HasItemOfType(u, wg_wingItem[i]) then
             return true
         endif
         set i = i + 1
@@ -2120,6 +2375,12 @@ function WG_OnEquipmentItemEvent takes nothing returns nothing
         call WG_TrackEquipmentUnit(u)
         call WG_SyncUnit(u)
         call WG_FingerSync(u)
+        call TriggerSleepAction(0.05)
+        if u != null and GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_HERO) then
+            call WG_TrackEquipmentUnit(u)
+            call WG_SyncUnit(u)
+            call WG_FingerSync(u)
+        endif
     endif
     set u = null
 endfunction
@@ -2127,21 +2388,27 @@ endfunction
 // Per-second reconciliation is limited to heroes that actually carry managed gear.
 function WG_WingSync takes nothing returns nothing
     local unit u
+    local group nextGroup = CreateGroup()
     loop
         set u = FirstOfGroup(wg_equipGroup)
         exitwhen u == null
         call GroupRemoveUnit(wg_equipGroup, u)
         if GetUnitTypeId(u) != 0 then
             call WG_SyncUnit(u)
-            call WG_FingerSync(u)
+            if WG_HasHandItem(u) then
+                call WG_FingerSync(u)
+            endif
         endif
         if WG_HasManagedEquipment(u) then
-            call GroupAddUnit(wg_equipGroup, u)
+            call GroupAddUnit(nextGroup, u)
         endif
     endloop
+    call GroupAddGroup(nextGroup, wg_equipGroup)
+    call DestroyGroup(nextGroup)
     if FirstOfGroup(wg_equipGroup) == null then
         call PauseTimer(GetExpiredTimer())
     endif
+    set nextGroup = null
     set u = null
 endfunction
 
@@ -2156,7 +2423,7 @@ function WG_AvatarItem takes unit u returns item
     if u == null or GetUnitTypeId(u) == 0 then
         return null
     endif
-    return GetItemOfTypeFromUnitBJ(u, WG_AVATAR_ITEM)
+    return WG_GetItemOfType(u, WG_AVATAR_ITEM)
 endfunction
 
 function WG_AvatarActive takes unit u returns boolean
@@ -2413,7 +2680,7 @@ function WG_AvatarWingBookReady takes unit u returns boolean
 endfunction
 
 function WG_EnsureAvatarWingBook takes unit u returns nothing
-    if u == null or GetUnitTypeId(u) == 0 or not UnitHasItemOfTypeBJ(u, WG_AVATAR_ITEM) then
+    if u == null or GetUnitTypeId(u) == 0 or not WG_HasItemOfType(u, WG_AVATAR_ITEM) then
         return
     endif
     if GetUnitAbilityLevel(u, WG_AVATAR_SPEED_ABILITY) == 0 then
@@ -2841,7 +3108,7 @@ function WG_HasFallenAuraNear takes unit source returns boolean
     if source == null or GetUnitTypeId(source) == 0 then
         return false
     endif
-    if UnitHasItemOfTypeBJ(source, WG_FALLEN_ITEM) then
+    if WG_HasItemOfType(source, WG_FALLEN_ITEM) then
         return true
     endif
     set p = GetOwningPlayer(source)
@@ -2852,7 +3119,7 @@ function WG_HasFallenAuraNear takes unit source returns boolean
     loop
         set u = FirstOfGroup(g)
         exitwhen u == null or found
-        if u != source and GetWidgetLife(u) > 0.405 and IsUnitAlly(u, p) and UnitHasItemOfTypeBJ(u, WG_FALLEN_ITEM) then
+        if u != source and GetWidgetLife(u) > 0.405 and IsUnitAlly(u, p) and WG_HasItemOfType(u, WG_FALLEN_ITEM) then
             set found = true
         endif
         call GroupRemoveUnit(g, u)

@@ -311,23 +311,67 @@ def verify_campaign_chapters(
     output: Path | str,
     chapter_keys: set[str] | list[str] | tuple[str, ...],
 ) -> None:
-    """Require selected nested chapters to remain byte-identical."""
+    """Require skipped chapters to keep every logical file but listfile."""
     if not chapter_keys:
         return
+    import tempfile
+
     import war3mpq as W
+
+    def content(data: bytes, path: Path) -> dict[str, bytes]:
+        path.write_bytes(data)
+        archive = W.MPQArchive(str(path))
+        try:
+            names = [
+                name
+                for name in archive.listfile
+                if name.casefold() != "(listfile)"
+            ]
+            names.extend(
+                name
+                for name in (
+                    "(attributes)",
+                    "(signature)",
+                    "(user data)",
+                )
+                if archive.read_file(name) is not None
+            )
+            return {
+                name: archive.read_file(name) or b""
+                for name in names
+            }
+        finally:
+            archive.close()
 
     original = W.MPQArchive(str(source))
     deployed = W.MPQArchive(str(output))
     try:
-        for key in sorted(chapter_keys):
-            expected = original.read_file(key)
-            actual = deployed.read_file(key)
-            if not expected:
-                raise ValueError("source chapter cannot be read: " + key)
-            if actual != expected:
-                raise ValueError(
-                    "skipped cinematic chapter changed: " + key
+        with tempfile.TemporaryDirectory(
+            prefix="alas-chapter-verify-"
+        ) as temp_name:
+            temp = Path(temp_name)
+            for index, key in enumerate(sorted(chapter_keys)):
+                expected = original.read_file(key)
+                actual = deployed.read_file(key)
+                if not expected:
+                    raise ValueError(
+                        "source chapter cannot be read: " + key
+                    )
+                if actual == expected:
+                    continue
+                suffix = Path(key).suffix or ".w3x"
+                expected_content = content(
+                    expected,
+                    temp / ("%03d-source%s" % (index, suffix)),
                 )
+                actual_content = content(
+                    actual or b"",
+                    temp / ("%03d-output%s" % (index, suffix)),
+                )
+                if actual_content != expected_content:
+                    raise ValueError(
+                        "skipped cinematic chapter changed: " + key
+                    )
     finally:
         original.close()
         deployed.close()

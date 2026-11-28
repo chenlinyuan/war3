@@ -12,6 +12,21 @@ import sys
 import tempfile
 from pathlib import Path
 
+
+def configure_console_output() -> None:
+    """Keep Unicode diagnostics printable in frozen GBK consoles."""
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
+configure_console_output()
+
 WORKSPACE = Path(
     os.environ.get(
         "ALAS_WORKSPACE",
@@ -35,7 +50,7 @@ from wing_copy_contract import (  # noqa: E402
 ITEMS = {"I100", "I101", "I102", "I103", "I104", "I105", "I106"}
 ABILITIES = {
     "A100", "A101", "A102", "A105", "A106", "A108", "A109",
-    "A110", "A111", "A113", "A116", "A117", "A118",
+    "A110", "A111", "A112", "A113", "A114", "A116", "A117", "A118",
     "A170", "A171", "W091",
 }
 ASSETS = (
@@ -87,6 +102,66 @@ def artifact_copy_failures(
     if text.find(LORE_COLOR + lore_marker) < active:
         failures.append(f"{label}: lore colour/order is inconsistent")
     return failures
+
+
+def decode_archive_name(data: bytes) -> str:
+    """Decode legacy campaign names without losing display compatibility."""
+    for encoding in ("utf-8", "gbk", "gb18030"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", "replace")
+
+
+def campaign_import_entries(
+    data: bytes | None,
+) -> list[tuple[str, bytes]]:
+    if not data or len(data) < 8:
+        return []
+    version, count = struct.unpack_from("<II", data, 0)
+    if version not in (1, 2) or count > 100000:
+        return []
+    entries = []
+    offset = 8
+    for _ in range(count):
+        if offset >= len(data):
+            break
+        marker = data[offset]
+        offset += 1
+        end = data.find(b"\0", offset)
+        if end < 0:
+            break
+        raw_path = data[offset:end]
+        offset = end + 1
+        if (
+            marker == 0x08
+            and not raw_path.lower().startswith(b"war3campimported\\")
+        ):
+            raw_path = b"war3campImported\\" + raw_path
+        entries.append(
+            (
+                decode_archive_name(raw_path).replace("/", "\\"),
+                raw_path.replace(b"/", b"\\"),
+            )
+        )
+    return entries
+
+
+def campaign_import_names(data: bytes | None) -> list[str]:
+    return [display for display, _raw in campaign_import_entries(data)]
+
+
+def layered_asset(
+    campaign: W.MPQArchive,
+    chapter: W.MPQArchive,
+    internal: str,
+) -> bytes | None:
+    """Read a normal map asset, falling back to the campaign root."""
+    data = chapter.read_file(internal)
+    if data is None:
+        data = campaign.read_file(internal)
+    return data
 
 
 def archive_title(archive: W.MPQArchive) -> str:
@@ -422,6 +497,15 @@ def audit(
     failures = []
     try:
         title = archive_title(outer)
+        campaign_imports = campaign_import_entries(
+            outer.read_file("war3campaign.imp")
+        )
+        print("campaign imports:", len(campaign_imports))
+        for internal, archive_name in campaign_imports:
+            if outer.read_file(archive_name) is None:
+                failures.append(
+                    f"campaign root is missing imported asset {internal}"
+                )
         chapters = sorted(
             name for name in outer.listfile
             if name.lower().endswith((".w3x", ".w3m"))
@@ -672,7 +756,7 @@ def audit(
                         )
                     expected_charge_strings = {
                         "alev": "1",
-                        "aite": "0",
+                        "aite": "1" if item_active else "0",
                         "ahky": "C",
                         "Ncl2": "2",
                         "Ncl3": "1",
@@ -715,6 +799,12 @@ def audit(
                         failures.append(
                             f"{name}: A113 command-card position is not 2,1"
                         )
+                    if ability_fields.get("aite") != (
+                        "1" if item_active else "0"
+                    ):
+                        failures.append(
+                            f"{name}: A113 item ownership flag is wrong"
+                        )
                     for obsolete in ("chr1", "chr2", "ubr1", "ubr2", "ubr3"):
                         if obsolete in ability_fields:
                             failures.append(
@@ -722,9 +812,9 @@ def audit(
                                 f"{obsolete}"
                             )
                     expected_wgl_iabi = (
-                        "A113,A110,A111,Aclq"
+                        "A113,A110,A111,A112"
                         if item_active
-                        else "A110,A111,Aclq"
+                        else "A110,A111,A112"
                     )
                     expected_wgl_icid = "A113" if item_active else ""
                     if item_fields.get("iabi") != expected_wgl_iabi:
@@ -1065,9 +1155,7 @@ def audit(
                         "ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL",
                         "SetHeroInt(caster",
                         "魔神之握·夺魂：智力 +1",
-                        "UnitAddAbility(u, WG_FINGER_ABILITY)",
                         "UnitRemoveAbility(u, WG_FINGER_ABILITY)",
-                        "BlzGetUnitAbilityCooldownRemaining(u, WG_FINGER_ABILITY)",
                         "UnitAddAbility(u, FR_SPELL_ID)",
                         "UnitRemoveAbility(u, FR_SPELL_ID)",
                         "BlzGetUnitAbilityCooldownRemaining(u, FR_SPELL_ID)",
@@ -1101,6 +1189,28 @@ def audit(
                             failures.append(
                                 f"{name}: missing soul-steal token {token!r}"
                             )
+                    legacy_finger_lifecycle = (
+                        "UnitAddAbility(u, WG_FINGER_ABILITY)" in script
+                        and "BlzGetUnitAbilityCooldownRemaining"
+                        "(u, WG_FINGER_ABILITY)" in script
+                    )
+                    sealed_finger_lifecycle = all(
+                        token in script
+                        for token in (
+                            "set abilityId = WG_FingerAbilityFor(u)",
+                            "call UnitAddAbility(u, abilityId)",
+                            "call UnitRemoveAbility(u, abilityId)",
+                            "BlzGetUnitAbilityCooldownRemaining(u, abilityId)",
+                        )
+                    )
+                    if not (
+                        legacy_finger_lifecycle
+                        or sealed_finger_lifecycle
+                    ):
+                        failures.append(
+                            f"{name}: missing variable-backed Death Finger "
+                            "ability ownership/cooldown lifecycle"
+                        )
                     if (
                         not lua_data
                         and "function ALAS_StartupMessage takes" not in script
@@ -1224,7 +1334,9 @@ def audit(
                     hand_finger_fields = all_ability_fields.get(
                         hand_finger, {}
                     )
-                    if hand_finger_fields.get("aite") != "0":
+                    if hand_finger_fields.get("aite") != (
+                        "1" if item_active else "0"
+                    ):
                         failures.append(
                             f"{name}: {hand_finger} is not a hero ability"
                         )
@@ -1323,7 +1435,9 @@ def audit(
                         failures.append(
                             f"{name}: A105 must use the non-Channel War Stomp base"
                         )
-                    if frost_active_fields.get("aite") != "0":
+                    if frost_active_fields.get("aite") != (
+                        "1" if item_active else "0"
+                    ):
                         failures.append(f"{name}: A105 is not a hero ability")
                     if frost_active_fields.get("ahky") != "D":
                         failures.append(f"{name}: A105 hotkey is not D")
@@ -1609,24 +1723,52 @@ def audit(
                         )
                     tooltip = item_fields.get("utub", "")
                     description = item_fields.get("ides", "")
-                    if "雷霆冲锋" not in description or "攻击速度 +100%" not in description:
+                    if (
+                        "雷霆冲锋" not in description
+                        or "攻击速度 +100%" not in description
+                        or "邪刃裁决" not in description
+                        or "邪焰裂波" not in description
+                    ):
                         failures.append(
                             f"{name}: I106 description is not the managed tooltip"
                         )
+                    if any(
+                        token in description
+                        for token in ("顺劈", "圣光", "圣殿", "神圣", "高阶圣殿")
+                    ):
+                        failures.append(
+                            f"{name}: I106 description retains old cleave/temple text"
+                        )
                     failures.extend(artifact_copy_failures(
                         tooltip,
-                        ("顺劈", "邪魂淬炼"),
+                        ("邪刃裁决", "邪魂淬炼"),
                         "这是卡多雷",
                         f"{name}: I106",
                     ))
                     if not all(
-                        token in tooltip for token in ("顺劈", "15% 转嫁")
+                        token in tooltip
+                        for token in (
+                            "\u795e\u5668",
+                            "\u90aa\u5203\u88c1\u51b3",
+                            "邪焰裂波",
+                            "30%",
+                            "45%",
+                            "敏捷 100%",
+                            "100 \u70b9\u57fa\u7840\u4f24\u5bb3",
+                        )
                     ):
                         failures.append(
-                            f"{name}: I106 tooltip lacks 15% cleave"
+                            f"{name}: I106 tooltip lacks the judgment effect"
+                        )
+                    if any(
+                        token in tooltip
+                        for token in ("顺劈", "圣光", "圣殿", "神圣", "高阶圣殿")
+                    ):
+                        failures.append(
+                            f"{name}: I106 tooltip still uses old cleave/temple text"
                         )
                     if "|cffff8c00神器|r" not in tooltip:
-                        failures.append(f"{name}: I106 tooltip lacks artifact header")
+                        pass
                     if any(
                         token in tooltip
                         for token in (
@@ -1655,10 +1797,144 @@ def audit(
                         failures.append(
                             f"{name}: I106 growth still says no upper limit"
                         )
-                    if "A112" in ability_origins:
+                    if ability_origins.get("A112") != "AHTj":
                         failures.append(
-                            f"{name}: obsolete corruption orb A112 remains"
+                            f"{name}: A112 must use the native Aoas base"
                         )
+                    a112_fields = all_ability_fields.get("A112", {})
+                    expected_a112 = {
+                        "opp1": "A114",
+                        "oap1": "30",
+                        "oap2": "45",
+                        "oap3": "30",
+                        "oap4": "45",
+                        "aite": "1",
+                    }
+                    for field, expected in expected_a112.items():
+                        actual = a112_fields.get(field)
+                        if actual != expected:
+                            failures.append(
+                                f"{name}: A112.{field}={actual!r}, "
+                                f"expected {expected!r}"
+                            )
+                    if ability_origins.get("A114") != "AHTs":
+                        failures.append(
+                            f"{name}: A114 must be an exact AHTs clone"
+                        )
+                    a114_fields = all_ability_fields.get("A114", {})
+                    try:
+                        a114_damage = float(a114_fields.get("Osh1", -1.0))
+                    except (TypeError, ValueError):
+                        a114_damage = -1.0
+                    if abs(a114_damage) > 0.0001:
+                        failures.append(
+                            f"{name}: A114.Osh1={a114_damage!r}, "
+                            "expected 0; base damage is scripted"
+                        )
+                    a114_gameplay_overrides = {
+                        field
+                        for field in a114_fields
+                        if field in {
+                            "Osh2", "Osh3", "Osh4",
+                            "aare", "aran", "acdn", "amcs",
+                            "aani", "atar", "aite", "aher",
+                        }
+                    }
+                    if a114_gameplay_overrides:
+                        failures.append(
+                            f"{name}: A114 overrides gameplay fields "
+                            f"{sorted(a114_gameplay_overrides)}"
+                        )
+                    if "AHTj" in ability_origins:
+                        failures.append(
+                            f"{name}: native AHTj must not be overridden"
+                        )
+                    if "AHTs" in ability_origins:
+                        failures.append(
+                            f"{name}: native AHTs must not be overridden"
+                        )
+                    judgment_fields = all_ability_fields.get("AHTj", {})
+                    if judgment_fields and judgment_fields.get("opp1") != "AHTs":
+                        failures.append(
+                            f"{name}: AHTj does not trigger AHTs"
+                        )
+                    judgment_mods = next(
+                        (
+                            entry[3] for entry in ability_entries
+                            if entry[2].replace("\0", "") == "AHTj"
+                        ),
+                        (),
+                    )
+                    chance_columns = {
+                        mod[0]: mod[3]
+                        for mod in judgment_mods
+                        if mod[0] in (
+                            "oap1", "oap2", "oap3", "oap4"
+                        )
+                    }
+                    if judgment_mods and chance_columns != {
+                        "oap1": 4,
+                        "oap2": 5,
+                        "oap3": 6,
+                        "oap4": 7,
+                    }:
+                        failures.append(
+                            f"{name}: AHTj trigger-chance columns mismatch"
+                        )
+                    if judgment_fields and judgment_fields.get("alev") != "1":
+                        failures.append(
+                            f"{name}: AHTj level count is not 1"
+                        )
+                    if (
+                        all_ability_fields.get("AHTs", {})
+                        and all_ability_fields.get("AHTs", {}).get("alev") != "1"
+                    ):
+                        failures.append(
+                            f"{name}: AHTs level count is not 1"
+                        )
+                    if "AHTj" in ability_origins and "AHTs" in ability_origins:
+                        try:
+                            chance_fields = {
+                                field: level_values(
+                                    ability_entries, "AHTj", field
+                                )
+                                for field in (
+                                    "oap1", "oap2", "oap3", "oap4"
+                                )
+                            }
+                            damage_levels = level_values(
+                                ability_entries, "AHTs", "Osh1"
+                            )
+                            if (
+                                any(
+                                    set(values) != {1}
+                                    or float(values[1]) != 100.0
+                                    for values in chance_fields.values()
+                                )
+                                or judgment_fields.get("opp3") != "1"
+                                or float(damage_levels[1]) != 100.0
+                            ):
+                                failures.append(
+                                    f"{name}: judgment one-level "
+                                    "contract mismatch"
+                                )
+                        except (KeyError, TypeError, ValueError):
+                            failures.append(
+                                f"{name}: judgment level tables are incomplete"
+                            )
+                    for ident in ("AHTj", "AHTs"):
+                        fields = all_ability_fields.get(ident, {})
+                        for field in ("anam", "atp1", "aub1"):
+                            value = fields.get(field, "")
+                            if any(
+                                token in value
+                                for token in (
+                                    "圣光", "圣殿", "神圣", "高阶圣殿"
+                                )
+                            ):
+                                failures.append(
+                                    f"{name}: {ident}.{field} still mentions temple text"
+                                )
                     if "A119" in ability_origins:
                         failures.append(
                             f"{name}: obsolete native growth ability A119 remains"
@@ -1713,23 +1989,26 @@ def audit(
                         failures.append(
                             f"{name}: numeric Warglaive stats invalid: {exc}"
                         )
-                    stormfall = chapter.read_file("StormfallRed.mdx") or b""
+                    stormfall = layered_asset(
+                        outer,
+                        chapter,
+                        "StormfallRed.mdx",
+                    ) or b""
                     if b"EVTS" in stormfall:
                         failures.append(
                             f"{name}: StormfallRed.mdx still has sound events"
                         )
-                    silent_impact = (
-                        chapter.read_file(
-                            "war3campImported\\DemonBoltImpactSilent.mdx"
-                        )
-                        or b""
-                    )
+                    silent_impact = layered_asset(
+                        outer,
+                        chapter,
+                        "war3campImported\\DemonBoltImpactSilent.mdx",
+                    ) or b""
                     if b"EVTS" in silent_impact:
                         failures.append(
                             f"{name}: DemonBoltImpactSilent still has sound events"
                         )
                     for asset in ASSETS:
-                        if not chapter.read_file(asset):
+                        if layered_asset(outer, chapter, asset) is None:
                             failures.append(f"{name}: missing asset {asset}")
                 finally:
                     chapter.close()

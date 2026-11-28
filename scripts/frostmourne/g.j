@@ -18,6 +18,7 @@ hashtable fr_freeze_table = null
 hashtable fr_freeze_timer_table = null
 hashtable fr_soul_source_table = null
 hashtable fr_soul_timer_table = null
+hashtable fr_sealed_nova_table = null
 hashtable fr_cooldown_table = null
 hashtable fr_active_fx_table = null
 timer fr_clock = null

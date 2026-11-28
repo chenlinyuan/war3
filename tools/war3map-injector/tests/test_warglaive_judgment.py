@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+INJECTOR = Path(__file__).resolve().parents[1]
+DOCTOR = INJECTOR.parent / "_devos-map-doctor" / "devos-map-doctor-main"
+sys.path.insert(0, str(INJECTOR))
+sys.path.insert(0, str(DOCTOR))
+
+import add_warglaive_lt30 as WGL  # noqa: E402
+import port_item_skill_campaign as ITEM  # noqa: E402
+
+
+def _objects_by_id(entries: list[tuple]) -> dict[str, tuple]:
+    return {
+        entry[2].replace("\0", ""): entry
+        for entry in entries
+    }
+
+
+class WarglaiveJudgmentTests(unittest.TestCase):
+    def test_judgment_uses_exact_ahts_clone_for_the_native_wave(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            ITEM.patch_warglaive_sources(sources)
+            _version, item_entries = ITEM.read_objects_from_path(
+                sources["w3t"], "w3t"
+            )
+            _version, ability_entries = ITEM.read_objects_from_path(
+                sources["w3a"], "w3a"
+            )
+
+        items = _objects_by_id(item_entries)
+        abilities = _objects_by_id(ability_entries)
+        item_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in items["I106"][3]
+        }
+
+        self.assertEqual(item_fields["iabi"], "A110,A111,A112")
+        self.assertEqual(item_fields["icid"], "")
+        self.assertNotIn("Aclq", item_fields["iabi"])
+        self.assertIn(WGL.JUDGMENT_NAME, item_fields["utub"])
+        self.assertIn(WGL.JUDGMENT_WAVE_NAME, item_fields["ides"])
+        self.assertIn("30%", item_fields["utub"])
+        self.assertIn("45%", item_fields["utub"])
+        self.assertIn("100 点基础伤害", item_fields["utub"])
+        self.assertIn("敏捷 100%", item_fields["utub"])
+        self.assertNotIn("顺劈", item_fields["utub"])
+        self.assertNotIn("圣光", item_fields["utub"])
+        self.assertEqual(abilities["A112"][1].replace("\0", ""), "AHTj")
+        judgment_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A112"][3]
+        }
+        self.assertEqual(judgment_fields["opp1"], "A114")
+        self.assertEqual(
+            judgment_fields["oap1"],
+            str(WGL.JUDGMENT_NORMAL_CHANCE),
+        )
+        self.assertEqual(
+            judgment_fields["oap2"],
+            str(WGL.JUDGMENT_HERO_CHANCE),
+        )
+        self.assertEqual(
+            judgment_fields["oap3"],
+            str(WGL.JUDGMENT_BACKUP_CHANCE),
+        )
+        self.assertEqual(
+            judgment_fields["oap4"],
+            str(WGL.JUDGMENT_CRITICAL_CHANCE),
+        )
+        self.assertEqual(judgment_fields["aite"], "1")
+        self.assertEqual(abilities["A114"][1].replace("\0", ""), "AHTs")
+        a114_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A114"][3]
+        }
+        self.assertAlmostEqual(
+            float(a114_fields.get("Osh1", "-1")),
+            WGL.JUDGMENT_WAVE_DAMAGE,
+        )
+        for field in (
+            "Osh2", "Osh3", "Osh4",
+            "aare", "aran", "acdn", "amcs",
+            "aani", "atar", "aite", "aher",
+        ):
+            self.assertNotIn(field, a114_fields)
+        self.assertNotIn("AHTj", abilities)
+        self.assertNotIn("AHTs", abilities)
+
+        script = (
+            INJECTOR.parent.parent
+            / "scripts"
+            / "warglaive"
+            / "f.j"
+        ).read_text(encoding="utf-8")
+        for runtime in (script, WGL.WGL_V3_FUNCTIONS):
+            self.assertNotIn("WGL_TryJudgment", runtime)
+            self.assertNotIn("WGL_SyncJudgmentLevel", runtime)
+            self.assertNotIn('OrderId("shockwave")', runtime)
+            self.assertNotIn("BlzSetAbilityRealLevelField", runtime)
+            self.assertNotIn("WGL_SyncJudgmentDamage", runtime)
+            self.assertNotIn("UnitAddAbility(u, 'AHTj')", runtime)
+            self.assertNotIn("UnitRemoveAbility(u, 'AHTj')", runtime)
+            self.assertNotIn("call BlzUnitHideAbility(u, 'AHTj', true)", runtime)
+            self.assertIn("UnitAddAbility(u, 'A114')", runtime)
+            self.assertIn("UnitRemoveAbility(u, 'A114')", runtime)
+            self.assertIn("call BlzUnitHideAbility(u, 'A114', true)", runtime)
+            self.assertIn("EVENT_PLAYER_HERO_LEVEL", runtime)
+            self.assertNotIn("ConvertAbilityRealLevelField('Osh1')", runtime)
+            self.assertNotIn("BlzGetAbilityRealLevelField", runtime)
+            self.assertNotIn("WGL_LogAppend", runtime)
+            self.assertIn("GetEventDamage()", runtime)
+            self.assertIn("EVENT_PLAYER_UNIT_SPELL_CAST", runtime)
+            self.assertIn("WGL_JUDGMENT_HT", runtime)
+            self.assertIn("WGL_JUDGMENT_CAST_HT", runtime)
+            self.assertIn("WGL_CAST_REGISTER_HT", runtime)
+            self.assertIn(
+                "GetTriggerEventId() == EVENT_PLAYER_UNIT_SPELL_CAST",
+                runtime,
+            )
+            self.assertNotIn("BlzSetEventDamage(judgmentBonus)", runtime)
+            self.assertIn(
+                "UnitDamageTarget(attacker, victim, judgmentDamage",
+                runtime,
+            )
+            self.assertIn(
+                "judgmentDamage, false, false",
+                runtime,
+            )
+            self.assertIn(
+                "WGL_JUDGMENT_BASE_DAMAGE + I2R(agility)",
+                runtime,
+            )
+            self.assertIn("WGL_APPLYING_JUDGMENT_DAMAGE", runtime)
+            self.assertIn(
+                "eventDamage >= 0.0 and judgmentHits > 0",
+                runtime,
+            )
+            self.assertIn("WGL_RegisterJudgmentTargets", runtime)
+            self.assertIn("WGL_JudgmentExpire", runtime)
+            self.assertIn("WGL_JUDGMENT_DAMAGE_WINDOW", runtime)
+
+        globals_text = (
+            INJECTOR.parent.parent
+            / "scripts"
+            / "warglaive"
+            / "g.j"
+        ).read_text(encoding="utf-8")
+        for runtime in (globals_text, WGL.WGL_V3_GLOBALS):
+            self.assertNotIn("WGL_LOG_FILE", runtime)
+            self.assertNotIn("WGL_LOG_TIMER", runtime)
+            self.assertNotIn("WGL_LOG_SAMPLE_HT", runtime)
+            self.assertNotIn("WGL_LogAppend", WGL.WGL_V3_FUNCTIONS)
+            self.assertIn("WGL_JUDGMENT_DAMAGE_WINDOW = 1.0", runtime)
+            self.assertIn("WGL_JUDGMENT_BASE_DAMAGE = 100.0", runtime)
+            self.assertIn("WGL_JUDGMENT_PATH_LENGTH = 900.0", runtime)
+
+    def test_item_mode_marks_the_active_ability_as_item_owned(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            ITEM.patch_warglaive_sources(sources)
+            shutil.copy2(sources["w3t"], work / "merged.w3t")
+            shutil.copy2(sources["w3a"], work / "merged.w3a")
+            real_set = ITEM.set_object_mod_value
+
+            def set_supported_object(
+                path, ext, ident, field, level, column, value
+            ):
+                if (ext, ident) in (("w3t", "I106"), ("w3a", "A113")):
+                    return real_set(
+                        path, ext, ident, field, level, column, value
+                    )
+                return None
+
+            with mock.patch.object(
+                ITEM, "set_object_mod_value", side_effect=set_supported_object
+            ):
+                ITEM.configure_equipment_ownership(work, item_active=True)
+            _version, item_entries = ITEM.read_objects_from_path(
+                work / "merged.w3t", "w3t"
+            )
+            _version, ability_entries = ITEM.read_objects_from_path(
+                work / "merged.w3a", "w3a"
+            )
+
+        items = _objects_by_id(item_entries)
+        abilities = _objects_by_id(ability_entries)
+        item_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in items["I106"][3]
+        }
+        charge_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A113"][3]
+        }
+        self.assertEqual(item_fields["iabi"], "A113,A110,A111,A112")
+        self.assertEqual(item_fields["icid"], "A113")
+        self.assertEqual(item_fields["icla"], "Equipment")
+        self.assertEqual(item_fields["iequ"], "Trinket")
+        self.assertEqual(item_fields["iusa"], "0")
+        self.assertEqual(charge_fields["aite"], "1")
+
+
+if __name__ == "__main__":
+    unittest.main()

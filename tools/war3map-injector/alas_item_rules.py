@@ -17,6 +17,8 @@ ARTIFACT_AND_WING_IDS = (
 TELEPORT_ABILITY_ID = "W023"
 TELEPORT_BASE_ABILITY = "AHmt"
 TELEPORT_COOLDOWN = 15.0
+WARGLAIVE_JUDGMENT_CHANCES = (30, 45, 30, 45)
+WARGLAIVE_JUDGMENT_WAVE_DAMAGE = 0.0
 
 
 def _replace_mods(mods, updates):
@@ -188,7 +190,68 @@ def validate_ability_bytes(data: bytes) -> None:
         charge_fields = {mod[0]: mod[4] for mod in charge[3]}
         if charge_fields.get("ahky") != b"C":
             raise ValueError("A113 hotkey is not C")
-    if any(entry[2].strip("\0") == "A112" for entry in entries):
-        raise ValueError("obsolete corruption orb A112 remains")
+    judgment = next(
+        (
+            entry for entry in entries
+            if entry[2].strip("\0") == "A112"
+        ),
+        None,
+    )
+    if judgment is None or judgment[1].strip("\0") != "AHTj":
+        raise ValueError("A112 must use the native Aoas trigger as its base")
+    judgment_fields = {mod[0]: mod[4] for mod in judgment[3]}
+    for field, expected in (
+        ("opp1", b"A114"),
+        ("oap1", WARGLAIVE_JUDGMENT_CHANCES[0]),
+        ("oap2", WARGLAIVE_JUDGMENT_CHANCES[1]),
+        ("oap3", WARGLAIVE_JUDGMENT_CHANCES[2]),
+        ("oap4", WARGLAIVE_JUDGMENT_CHANCES[3]),
+        ("aite", 1),
+    ):
+        if judgment_fields.get(field) != expected:
+            raise ValueError(
+                "A112.%s is %r, expected %r"
+                % (field, judgment_fields.get(field), expected)
+            )
+    judgment_wave = next(
+        (
+            entry for entry in entries
+            if entry[2].strip("\0") == "A114"
+        ),
+        None,
+    )
+    if judgment_wave is None or judgment_wave[1].strip("\0") != "AHTs":
+        raise ValueError("A114 must be an exact AHTs clone")
+    judgment_wave_fields = {
+        mod[0]: mod[4] for mod in judgment_wave[3]
+    }
+    if (
+        abs(
+            float(judgment_wave_fields.get("Osh1", -1.0))
+            - WARGLAIVE_JUDGMENT_WAVE_DAMAGE
+        )
+        > 0.0001
+    ):
+        raise ValueError(
+            "A114.Osh1 is %r, expected %r"
+            % (
+                judgment_wave_fields.get("Osh1"),
+                WARGLAIVE_JUDGMENT_WAVE_DAMAGE,
+            )
+        )
+    forbidden_wave_fields = set(judgment_wave_fields) & {
+        "Osh2", "Osh3", "Osh4", "aare", "aran",
+        "acdn", "amcs", "aani", "atar", "aite", "aher",
+    }
+    if forbidden_wave_fields:
+        raise ValueError(
+            "A114 overrides gameplay fields: "
+            + ", ".join(sorted(forbidden_wave_fields))
+        )
+    for native_id in ("AHTj", "AHTs"):
+        if any(entry[2].strip("\0") == native_id for entry in entries):
+            raise ValueError(
+                "native %s must remain inherited from game data" % native_id
+            )
     if any(entry[2].strip("\0") == "A119" for entry in entries):
         raise ValueError("obsolete native growth ability A119 remains")

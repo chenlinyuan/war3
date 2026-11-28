@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
-// Rewrites only a save's map identity: the encoded map checksum, its two
-// plain checksum references, and the two map SHA-1 references. Saved Lua is
-// intentionally left untouched.
+// Rewrites only a save's map identity: the encoded map checksum, its plain
+// checksum references, and its map SHA-1 references. Saved Lua is intentionally
+// left untouched.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -228,10 +228,11 @@ function main() {
         fail("save settings record is too short");
     }
 
-    // The encoded settings record is patched separately. There are two other
-    // plain identity references: the statstring near the prefix and the saved
-    // map metadata later in the stream. The old checksum can also occur by
-    // chance inside the encoded settings bytes, so exclude that record.
+    // The encoded settings record is patched separately. Normal saves can have
+    // two other plain identity references: the statstring near the prefix and
+    // the saved-map metadata later in the stream. QuickSave can omit the latter.
+    // The old checksum can also occur by chance inside the encoded settings
+    // bytes, so exclude that record.
     const checksumHits = findAll(raw, identity.checksum)
         .filter((offset) => offset < identity.start || offset >= identity.end);
     const mapName = Buffer.from(identity.map, "ascii");
@@ -269,12 +270,13 @@ function main() {
     }
     const sha1Hits = findAll(raw, identity.sha1)
         .filter((offset) => offset < identity.start || offset >= identity.end);
-    if (sha1Hits.length !== 2) {
+    if (sha1Hits.length < 1 || sha1Hits.length > 2) {
         fail(
-            "expected exactly two plain map SHA-1 references; found " +
+            "expected one or two plain map SHA-1 references; found " +
             sha1Hits.length
         );
     }
+    const expectedPlainSha1References = sha1Hits.length;
 
     const updatedSettings = Buffer.from(identity.decoded);
     newChecksum.copy(updatedSettings, 9);
@@ -338,7 +340,16 @@ function main() {
     if (findAll(verification.uncompressed, newChecksum).length < 2) {
         fail("rebuilt save is missing the new checksum references");
     }
-    if (findAll(verification.uncompressed, newSha1).length < 2) {
+    const verifiedPlainSha1References = findAll(
+        verification.uncompressed,
+        newSha1
+    ).filter(
+        (offset) => offset < verified.start || offset >= verified.end
+    );
+    if (
+        verifiedPlainSha1References.length
+        !== expectedPlainSha1References
+    ) {
         fail("rebuilt save is missing the new SHA-1 references");
     }
 

@@ -297,7 +297,7 @@ def build(out_path):
         WING_HEADER_ARTIFACT
         + "移动速度：最大|n"
         + wing_passive(
-            "献祭：300 范围内敌人每 0.5 秒受到最高属性×0.5 魔法伤害。|n"
+            "献祭：500 范围内敌人每 0.5 秒受到最高属性×0.5 魔法伤害。|n"
         )
         + wing_active(
             f"主动·灰烬雷暴：对 {int(_C['ash_radius'])} 范围内敌人造成 "

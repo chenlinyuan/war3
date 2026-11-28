@@ -3,6 +3,7 @@ group TT_SCAN_GROUP = null
 region TT_REGION = null
 rect TT_RECT = null
 trigger TT_ENTER_TRIGGER = null
+trigger TT_SELECT_TRIGGER = null
 trigger TT_TRAIN_TRIGGER = null
 trigger TT_SELL_TRIGGER = null
 trigger TT_DAMAGE_TRIGGER = null
@@ -11,6 +12,7 @@ trigger TT_SKILL_TRIGGER = null
 trigger TT_PANEL_TRIGGER = null
 trigger TT_DEATH_TRIGGER = null
 trigger TT_REVIVE_TRIGGER = null
+trigger TT_ARTIFACT_USE_TRIGGER = null
 trigger TT_DH_ORDER_TRIGGER = null
 trigger TT_DH_MB_CAST_TRIGGER = null
 trigger TT_DH_MB_EFFECT_TRIGGER = null
@@ -22,6 +24,7 @@ group TT_DH_GROUP = null
 boolean TT_INITED = false
 boolean TT_START_READY = false
 boolean TT_MELEE_HERO_TALENTS = false
+boolean TT_ARTIFACT_CONTRACT = false
 boolean TT_REPLACEMENT_ACTIVE = false
 boolean TT_REPLACEMENT_WAS_SELECTED = false
 unit TT_REPLACEMENT_OLD = null
@@ -34,7 +37,6 @@ unit array TT_HEROES
 boolean array TT_RANGED_HERO
 unit array TT_INCIN_TARGET
 integer array TT_INCIN_STACKS
-integer array TT_INCIN_LEVEL
 real array TT_INCIN_EXPIRE
 integer array TT_BARRAGE_GROUP_CACHE
 integer array TT_BARRAGE_CURRENT
@@ -50,6 +52,7 @@ integer array TT_TALENT_MASTER_LEVEL
 integer array TT_AWARDED_MASK
 integer array TT_UNSPENT_POINTS
 integer array TT_SELECTED_TIER_COUNT
+boolean array TT_RECONCILE_HEALTHY
 boolean array TT_CAMPAIGN_NATIVE_PRESERVED
 boolean array TT_CAMPAIGN_SNAPSHOT_PENDING
 boolean array TT_CAMPAIGN_NATIVE_POINTS_PENDING
@@ -72,6 +75,9 @@ integer array TT_POINT_GRANT_FAILED_LEVEL
 integer array TT_POINT_VERIFY_POINTS
 integer array TT_POINT_VERIFY_Q
 item array TT_POINT_TOME_ITEMS
+item TT_ARTIFACT_FOUND = null
+integer TT_ARTIFACT_CONTAINER = 0
+integer TT_ARTIFACT_SLOT = 0
 boolean array TT_CAMPAIGN_UI_REBUILD_PENDING
 unit array TT_DH_MB_TARGET
 real array TT_DH_MB_TARGET_MANA
@@ -110,9 +116,13 @@ integer TT_LOG_SIZE = 1024
 integer TT_LOG_COUNT = 0
 integer TT_LOG_NEXT = 0
 integer TT_LOG_SEQ = 0
+boolean TT_LOG_DIRTY = false
+real TT_LOG_LAST_WRITE = 0.0
 string array TT_LOG_LINES
 string TT_LOG_FILE = "ALAS-TalentLog.txt"
 timer TT_LOG_CLOCK = null
+integer TT_BACKPACK_LOG_SEQ = 0
+string TT_BACKPACK_LOG_FILE = "ALAS-BackpackDecision.txt"
 
 endglobals
 function TT_IsLiveHero takes unit u returns boolean
@@ -147,12 +157,14 @@ function TT_LogAppend takes string line returns nothing
     if TT_LOG_COUNT < TT_LOG_SIZE then
         set TT_LOG_COUNT = TT_LOG_COUNT + 1
     endif
+    set TT_LOG_DIRTY = true
 endfunction
 
-function TT_LogFlush takes nothing returns nothing
+function TT_LogFlushNow takes nothing returns nothing
     local integer i = 0
     local integer start = 0
     if TT_LOG_COUNT <= 0 then
+        set TT_LOG_DIRTY = false
         return
     endif
     set start = TT_LOG_NEXT - TT_LOG_COUNT
@@ -167,6 +179,28 @@ function TT_LogFlush takes nothing returns nothing
         set i = i + 1
     endloop
     call PreloadGenEnd(TT_LOG_FILE)
+    set TT_LOG_DIRTY = false
+    set TT_LOG_LAST_WRITE = TimerGetElapsed(TT_LOG_CLOCK)
+endfunction
+
+function TT_LogFlush takes nothing returns nothing
+    local real now = 0.0
+    if not TT_LOG_DIRTY or TT_LOG_COUNT <= 0 then
+        return
+    endif
+    set now = TimerGetElapsed(TT_LOG_CLOCK)
+    if TT_LOG_LAST_WRITE > 0.0 and now - TT_LOG_LAST_WRITE < 5.0 then
+        return
+    endif
+    call TT_LogFlushNow()
+endfunction
+
+function TT_BackpackLog takes string line returns nothing
+    set TT_BACKPACK_LOG_SEQ = TT_BACKPACK_LOG_SEQ + 1
+    call PreloadGenClear()
+    call PreloadGenStart()
+    call Preload("[BACKPACK " + I2S(TT_BACKPACK_LOG_SEQ) + "] t=" + R2S(TimerGetElapsed(TT_LOG_CLOCK)) + " chapter=" + I2S(TT_CAMPAIGN_CHAPTER) + " " + line)
+    call PreloadGenEnd(TT_BACKPACK_LOG_FILE)
 endfunction
 
 function TT_CampaignAuditBool takes boolean value returns string
@@ -582,6 +616,13 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
         endif
         set i = i + 1
     endloop
+    if oldBag == null and TT_FreeInventorySlots(u) <= 0 then
+        set TT_BACKPACK_ATTEMPTED[heroIndex] = false
+        call TT_LogAppend("event=BACKPACK_WAIT_FULL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId))
+        call TT_BackpackLog("event=WAIT_FULL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=0")
+        call TT_LogFlushNow()
+        return false
+    endif
     set it = UnitAddItemByIdSwapped(desiredId, u)
     if it != null and TT_InventoryCount(u, desiredId) > 0 then
         set TT_BACKPACK_ATTEMPTED[heroIndex] = true
@@ -589,15 +630,16 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
             call RemoveItem(oldBag)
             set oldBag = null
         endif
-        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cff32cd32[背包]|r 已发放英雄装备背包，点击物品栏中的背包打开。")
         call TT_LogAppend("event=BACKPACK_OK hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=" + I2S(TT_FreeInventorySlots(u)))
-        call TT_LogFlush()
+        call TT_BackpackLog("event=OK hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=" + I2S(TT_FreeInventorySlots(u)))
+        call TT_LogFlushNow()
         set it = null
         return true
     else
         set TT_BACKPACK_ATTEMPTED[heroIndex] = false
         call TT_LogAppend("event=BACKPACK_FAIL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=" + I2S(TT_FreeInventorySlots(u)))
-        call TT_LogFlush()
+        call TT_BackpackLog("event=FAIL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=" + I2S(TT_FreeInventorySlots(u)))
+        call TT_LogFlushNow()
         if it != null then
             call RemoveItem(it)
         endif
@@ -606,6 +648,7 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
                 call SetItemPosition(oldBag, GetUnitX(u), GetUnitY(u))
             endif
             call TT_LogAppend("event=BACKPACK_FALLBACK hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " restored=B30B")
+            call TT_BackpackLog("event=FALLBACK hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " restored=B30B")
             set oldBag = null
         endif
         set it = null
@@ -852,6 +895,21 @@ function TT_ResetNativeTalents takes unit u returns nothing
     call UnitRemoveAbility(u, 'ATul')
 endfunction
 
+function TT_HideFifthTierAbilities takes unit u returns nothing
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    call BlzUnitHideAbility(u, 'T112', true)
+    call BlzUnitHideAbility(u, 'T113', true)
+    call BlzUnitHideAbility(u, 'T114', true)
+    call BlzUnitHideAbility(u, 'T210', true)
+    call BlzUnitHideAbility(u, 'T211', true)
+    call BlzUnitHideAbility(u, 'T212', true)
+    call BlzUnitHideAbility(u, 'T213', true)
+    call BlzUnitHideAbility(u, 'T214', true)
+    call BlzUnitHideAbility(u, 'T215', true)
+endfunction
+
 function TT_HideTalentBooks takes unit u returns nothing
     if GetUnitAbilityLevel(u, 'T100') > 0 then
         call BlzUnitHideAbility(u, 'T100', true)
@@ -874,6 +932,25 @@ function TT_HideTalentBooks takes unit u returns nothing
     if GetUnitAbilityLevel(u, 'T114') > 0 then
         call BlzUnitHideAbility(u, 'T114', true)
     endif
+    if GetUnitAbilityLevel(u, 'T210') > 0 then
+        call BlzUnitHideAbility(u, 'T210', true)
+    endif
+    if GetUnitAbilityLevel(u, 'T211') > 0 then
+        call BlzUnitHideAbility(u, 'T211', true)
+    endif
+    if GetUnitAbilityLevel(u, 'T212') > 0 then
+        call BlzUnitHideAbility(u, 'T212', true)
+    endif
+    if GetUnitAbilityLevel(u, 'T213') > 0 then
+        call BlzUnitHideAbility(u, 'T213', true)
+    endif
+    if GetUnitAbilityLevel(u, 'T214') > 0 then
+        call BlzUnitHideAbility(u, 'T214', true)
+    endif
+    if GetUnitAbilityLevel(u, 'T215') > 0 then
+        call BlzUnitHideAbility(u, 'T215', true)
+    endif
+    call TT_HideFifthTierAbilities(u)
 endfunction
 
 function TT_DemonHunterHasNode takes unit u, integer index returns boolean
@@ -1371,8 +1448,8 @@ function TT_ChainRadius takes integer level returns real
     return I2R(400 + level * 10)
 endfunction
 
-function TT_BreakthroughDamage takes integer level returns integer
-    return 60 + level * 15
+function TT_BreakthroughDamage takes nothing returns integer
+    return 90
 endfunction
 
 function TT_AttributeTalentLevel takes integer statValue returns integer
@@ -1385,18 +1462,6 @@ function TT_AttributeTalentLevel takes integer statValue returns integer
         set level = 10
     endif
     return level
-endfunction
-
-function TT_SyncAttributeTalent takes unit u, integer abilityId, integer desiredLevel returns nothing
-    local integer currentLevel = GetUnitAbilityLevel(u, abilityId)
-    if currentLevel <= 0 then
-        return
-    endif
-    if currentLevel != desiredLevel then
-        call SetUnitAbilityLevel(u, abilityId, desiredLevel)
-    endif
-    call UnitMakeAbilityPermanent(u, true, abilityId)
-    call BlzUnitHideAbility(u, abilityId, true)
 endfunction
 
 function TT_ClearBreakthroughBuffs takes unit u returns nothing
@@ -1667,15 +1732,63 @@ function TT_SyncNativeBarrage takes unit u returns nothing
     endif
 endfunction
 
-function TT_SyncAttributeTalents takes unit u returns nothing
-    call TT_SyncAttributeTalent(u, 'T106', TT_AttributeTalentLevel(GetHeroStr(u, true)))
-    call TT_SyncAttributeTalent(u, 'T107', TT_AttributeTalentLevel(GetHeroAgi(u, true)))
-    call TT_SyncAttributeTalent(u, 'T108', TT_AttributeTalentLevel(GetHeroInt(u, true)))
-    call TT_SyncBreakthroughTalent(u)
+function TT_SyncTalentPassive takes unit u, integer abilityId, boolean desired returns nothing
+    if desired then
+        if GetUnitAbilityLevel(u, abilityId) == 0 then
+            call UnitAddAbility(u, abilityId)
+        endif
+        if GetUnitAbilityLevel(u, abilityId) > 0 then
+            call UnitMakeAbilityPermanent(u, true, abilityId)
+            call BlzUnitHideAbility(u, abilityId, true)
+        endif
+    elseif GetUnitAbilityLevel(u, abilityId) > 0 then
+        call UnitRemoveAbility(u, abilityId)
+    endif
 endfunction
 
-function TT_CleaveRadiusForLevel takes integer level returns real
-    return RMinBJ(500.0, 275.0 + I2R(level) * 25.0)
+function TT_PrimaryAttributeCode takes unit u returns integer
+    if u == null or GetUnitTypeId(u) == 0 then
+        return 0
+    endif
+    return BlzGetUnitIntegerField(u, ConvertUnitIntegerField('upra'))
+endfunction
+
+function TT_SyncContractAttributeTalents takes unit u returns nothing
+    local integer primary = TT_PrimaryAttributeCode(u)
+    local boolean focused = GetUnitAbilityLevel(u, 'T501') > 0
+    local boolean balanced = GetUnitAbilityLevel(u, 'T502') > 0
+    local boolean doubled = GetUnitAbilityLevel(u, 'T503') > 0
+    call TT_SyncTalentPassive(u, 'T250', focused and primary == 1)
+    call TT_SyncTalentPassive(u, 'T251', focused and primary == 3)
+    call TT_SyncTalentPassive(u, 'T252', focused and primary == 2)
+    call TT_SyncTalentPassive(u, 'T253', balanced)
+    call TT_SyncTalentPassive(u, 'T254', focused and doubled and primary == 1)
+    call TT_SyncTalentPassive(u, 'T255', focused and doubled and primary == 3)
+    call TT_SyncTalentPassive(u, 'T256', focused and doubled and primary == 2)
+    call TT_SyncTalentPassive(u, 'T259', balanced and doubled)
+endfunction
+
+function TT_SyncTalentChildren takes unit u returns nothing
+    local boolean critical = GetUnitAbilityLevel(u, 'T113') > 0
+    local boolean vampiric = GetUnitAbilityLevel(u, 'T114') > 0
+    local boolean immortal = GetUnitAbilityLevel(u, 'T112') > 0
+    local boolean spellCritical = GetUnitAbilityLevel(u, 'T505') > 0
+    call TT_SyncTalentPassive(u, 'T212', critical)
+    call TT_SyncTalentPassive(u, 'T210', vampiric)
+    call TT_SyncTalentPassive(u, 'T211', vampiric)
+    call TT_SyncTalentPassive(u, 'T213', immortal)
+    call TT_SyncTalentPassive(u, 'T214', immortal)
+    call TT_SyncTalentPassive(u, 'T215', spellCritical)
+    call TT_SyncContractAttributeTalents(u)
+endfunction
+
+function TT_SyncAttributeTalents takes unit u returns nothing
+    call TT_SyncBreakthroughTalent(u)
+    call TT_SyncTalentChildren(u)
+endfunction
+
+function TT_CleaveRadius takes nothing returns real
+    return 350.0
 endfunction
 
 function TT_IsTalentAoeTarget takes unit caster, unit target returns boolean
@@ -1770,12 +1883,10 @@ function TT_ApplyCleaveTalent takes unit caster, unit victim, real attackDamage 
     local real x
     local real y
     local real radius
-    local integer level
-    if TT_AOE_BUSY or caster == null or victim == null then
+    if TT_AOE_BUSY or caster == null or victim == null or not IsUnitType(caster, UNIT_TYPE_MELEE_ATTACKER) then
         return
     endif
-    set level = TT_AttributeTalentLevel(GetHeroStr(caster, true))
-    set radius = TT_CleaveRadiusForLevel(level)
+    set radius = TT_CleaveRadius()
     set x = GetUnitX(victim)
     set y = GetUnitY(victim)
     set g = CreateGroup()
@@ -1786,7 +1897,7 @@ function TT_ApplyCleaveTalent takes unit caster, unit victim, real attackDamage 
         exitwhen target == null
         call GroupRemoveUnit(g, target)
         if target != victim and TT_IsTalentAoeTarget(caster, target) then
-            call UnitDamageTarget(caster, target, attackDamage * 0.35, true, false, ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL, WEAPON_TYPE_WHOKNOWS)
+            call UnitDamageTarget(caster, target, attackDamage * 0.20, true, false, ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL, WEAPON_TYPE_WHOKNOWS)
             call TT_ShowTalentEffectAt("Abilities\\Spells\\Other\\Cleave\\CleaveDamageTarget.mdl", GetUnitX(target), GetUnitY(target))
         endif
     endloop
@@ -1915,7 +2026,6 @@ function TT_BreakthroughWarStomp takes unit caster, unit victim returns nothing
     local real x = GetUnitX(victim)
     local real y = GetUnitY(victim)
     local real damage
-    local integer level = TT_AttributeTalentLevel(GetHeroAgi(caster, true))
     local integer hitCount = 0
     local boolean wasBusy = TT_AOE_BUSY
     local real beforeLife
@@ -1923,7 +2033,7 @@ function TT_BreakthroughWarStomp takes unit caster, unit victim returns nothing
     if caster == null or victim == null then
         return
     endif
-    set damage = I2R(60 + level * 15)
+    set damage = I2R(TT_BreakthroughDamage())
     set g = CreateGroup()
     set TT_AOE_BUSY = true
     call GroupEnumUnitsInRange(g, x, y, 250.0, null)
@@ -1936,7 +2046,7 @@ function TT_BreakthroughWarStomp takes unit caster, unit victim returns nothing
             call UnitDamageTarget(caster, target, damage, true, false, ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL, WEAPON_TYPE_WHOKNOWS)
             set afterLife = GetWidgetLife(target)
             set hitCount = hitCount + 1
-            call TT_LogAppend("event=BREAKTHROUGH_HIT hero=" + GetUnitName(caster) + " victim=" + GetUnitName(target) + " agi=" + I2S(GetHeroAgi(caster, true)) + " level=" + I2S(level) + " damage=" + R2S(damage) + " lifeBefore=" + R2S(beforeLife) + " lifeAfter=" + R2S(afterLife))
+            call TT_LogAppend("event=BREAKTHROUGH_HIT hero=" + GetUnitName(caster) + " victim=" + GetUnitName(target) + " damage=" + R2S(damage) + " lifeBefore=" + R2S(beforeLife) + " lifeAfter=" + R2S(afterLife))
         endif
     endloop
     set TT_AOE_BUSY = wasBusy
@@ -1947,7 +2057,7 @@ function TT_BreakthroughWarStomp takes unit caster, unit victim returns nothing
         call UnitApplyTimedLife(dummy, 'BTLF', 0.50)
     endif
     call TT_ShowTalentEffectAt("Abilities\\Spells\\Orc\\WarStomp\\WarStompCaster.mdl", x, y)
-    call TT_LogAppend("event=BREAKTHROUGH_STOMP hero=" + GetUnitName(caster) + " level=" + I2S(level) + " damage=" + R2S(damage) + " radius=250.0 stun=1.5 hits=" + I2S(hitCount))
+    call TT_LogAppend("event=BREAKTHROUGH_STOMP hero=" + GetUnitName(caster) + " damage=" + R2S(damage) + " radius=250.0 stun=1.0 hits=" + I2S(hitCount))
     call TT_LogFlush()
     call DestroyGroup(g)
     set dummy = null
@@ -1973,13 +2083,12 @@ function TT_ApplyBreakthroughTalent takes unit caster, unit victim returns nothi
     set TT_BREAKTHROUGH_TARGET[heroIndex] = victim
     set TT_BREAKTHROUGH_EXPIRE[heroIndex] = now + 3.0
     call TT_SetBreakthroughStacks(caster, heroIndex, stacks)
-    call TT_LogAppend("event=BREAKTHROUGH_STACK hero=" + GetUnitName(caster) + " victim=" + GetUnitName(victim) + " agi=" + I2S(GetHeroAgi(caster, true)) + " stacks=" + I2S(stacks) + " attackSpeedPct=" + I2S(stacks * 10))
+    call TT_LogAppend("event=BREAKTHROUGH_STACK hero=" + GetUnitName(caster) + " victim=" + GetUnitName(victim) + " stacks=" + I2S(stacks) + " attackSpeedPct=" + I2S(stacks * 7))
     call TT_LogFlush()
 endfunction
 
 function TT_ApplyIncinerateTalent takes unit caster, unit victim returns nothing
     local integer heroIndex
-    local integer level
     local integer stacks
     local real now
     local real bonus
@@ -1992,21 +2101,19 @@ function TT_ApplyIncinerateTalent takes unit caster, unit victim returns nothing
     if heroIndex < 0 then
         return
     endif
-    set level = TT_AttributeTalentLevel(GetHeroInt(caster, true))
     set now = TimerGetElapsed(TT_LOG_CLOCK)
     if TT_INCIN_TARGET[heroIndex] != victim or now > TT_INCIN_EXPIRE[heroIndex] then
         set stacks = 1
     else
         set stacks = TT_INCIN_STACKS[heroIndex] + 1
     endif
-    if stacks > 6 then
-        set stacks = 6
+    if stacks > 5 then
+        set stacks = 5
     endif
     set TT_INCIN_TARGET[heroIndex] = victim
     set TT_INCIN_STACKS[heroIndex] = stacks
-    set TT_INCIN_LEVEL[heroIndex] = level
     set TT_INCIN_EXPIRE[heroIndex] = now + 4.0
-    set bonus = I2R(stacks * (3 + level))
+    set bonus = I2R(stacks * 6)
     set beforeLife = GetWidgetLife(victim)
     set TT_AOE_BUSY = true
     call UnitDamageTarget(caster, victim, bonus, true, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_FIRE, WEAPON_TYPE_WHOKNOWS)
@@ -2014,7 +2121,7 @@ function TT_ApplyIncinerateTalent takes unit caster, unit victim returns nothing
     set afterLife = GetWidgetLife(victim)
     call TT_ShowMagicTalentText(victim, I2S(R2I(bonus)))
     call TT_ShowTalentEffectTarget("Abilities\\Spells\\Other\\Incinerate\\IncinerateBuff.mdx", victim)
-    call TT_LogAppend("event=INCINERATE_HIT hero=" + GetUnitName(caster) + " victim=" + GetUnitName(victim) + " int=" + I2S(GetHeroInt(caster, true)) + " level=" + I2S(level) + " stack=" + I2S(stacks) + " bonus=" + R2S(bonus) + " lifeBefore=" + R2S(beforeLife) + " lifeAfter=" + R2S(afterLife))
+    call TT_LogAppend("event=INCINERATE_HIT hero=" + GetUnitName(caster) + " victim=" + GetUnitName(victim) + " stack=" + I2S(stacks) + " bonus=" + R2S(bonus) + " lifeBefore=" + R2S(beforeLife) + " lifeAfter=" + R2S(afterLife))
     call TT_LogFlush()
 endfunction
 
@@ -2024,7 +2131,6 @@ function TT_ExplodeIncinerateTalent takes unit caster, unit victim, integer hero
     local real x
     local real y
     local real damage
-    local integer level = TT_INCIN_LEVEL[heroIndex]
     local boolean wasBusy = TT_AOE_BUSY
     local integer hitCount = 0
     local real beforeLife
@@ -2034,11 +2140,11 @@ function TT_ExplodeIncinerateTalent takes unit caster, unit victim, integer hero
     endif
     set x = GetUnitX(victim)
     set y = GetUnitY(victim)
-    set damage = I2R(80 + level * 20)
+    set damage = 120.0
     set g = CreateGroup()
     set TT_AOE_BUSY = true
     call TT_ShowTalentEffectAt("Abilities\\Spells\\Other\\Incinerate\\FireLordDeathExplode.mdx", x, y)
-    call TT_LogAppend("event=INCINERATE_EXPLODE hero=" + GetUnitName(caster) + " victim=" + GetUnitName(victim) + " level=" + I2S(level) + " damage=" + R2S(damage))
+    call TT_LogAppend("event=INCINERATE_EXPLODE hero=" + GetUnitName(caster) + " victim=" + GetUnitName(victim) + " damage=" + R2S(damage))
     call GroupEnumUnitsInRange(g, x, y, 250.0, null)
     loop
         set target = FirstOfGroup(g)
@@ -2057,7 +2163,6 @@ function TT_ExplodeIncinerateTalent takes unit caster, unit victim, integer hero
     call DestroyGroup(g)
     set TT_INCIN_TARGET[heroIndex] = null
     set TT_INCIN_STACKS[heroIndex] = 0
-    set TT_INCIN_LEVEL[heroIndex] = 0
     set TT_INCIN_EXPIRE[heroIndex] = 0.0
     call TT_LogAppend("event=INCINERATE_EXPLODE_END hero=" + GetUnitName(caster) + " hits=" + I2S(hitCount))
     call TT_LogFlush()
@@ -2084,17 +2189,112 @@ function TT_OnAnyUnitDeath takes nothing returns nothing
     set victim = null
 endfunction
 
-function TT_ClearTalentArtifact takes unit u returns nothing
+function TT_IsArtifactItem takes integer itemId returns boolean
+    return itemId == 'I103' or itemId == 'I105' or itemId == 'I106' or itemId == 'I107' or itemId == 'I108' or itemId == 'I109'
+endfunction
+
+function TT_IsUnsealItem takes integer itemId returns boolean
+    return itemId == 'I10A'
+endfunction
+
+function TT_SealedArtifactFor takes integer itemId returns integer
+    if itemId == 'I107' then
+        return 'I103'
+    elseif itemId == 'I108' then
+        return 'I106'
+    elseif itemId == 'I109' then
+        return 'I105'
+    endif
+    return 0
+endfunction
+
+function TT_FullArtifactFor takes integer itemId returns integer
+    if itemId == 'I103' then
+        return 'I107'
+    elseif itemId == 'I106' then
+        return 'I108'
+    elseif itemId == 'I105' then
+        return 'I109'
+    endif
+    return 0
+endfunction
+
+function TT_InventoryCountAll takes unit u, integer itemId returns integer
     local integer i = 0
+    local integer bagSize = 0
+    local integer count = 0
     local item it
+    if u == null or GetUnitTypeId(u) == 0 then
+        return 0
+    endif
     loop
         exitwhen i > 5
         set it = UnitItemInSlot(u, i)
-        if it != null and (GetItemTypeId(it) == 'I103' or GetItemTypeId(it) == 'I105' or GetItemTypeId(it) == 'I106') then
+        if it != null and GetItemTypeId(it) == itemId then
+            set count = count + 1
+        endif
+        set i = i + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        set it = UnitItemInBagSlot(u, i)
+        if it != null and GetItemTypeId(it) == itemId then
+            set count = count + 1
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
+        if it != null and GetItemTypeId(it) == itemId then
+            set count = count + 1
+        endif
+        set i = i + 1
+    endloop
+    set it = null
+    return count
+endfunction
+
+function TT_ClearTalentArtifact takes unit u returns nothing
+    local integer i = 0
+    local integer bagSize = 0
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    loop
+        exitwhen i > 5
+        set it = UnitItemInSlot(u, i)
+        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it))) then
             call UnitRemoveItem(u, it)
             call RemoveItem(it)
             set it = null
-            return
+        endif
+        set i = i + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        set it = UnitItemInBagSlot(u, i)
+        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it))) then
+            call UnitRemoveItem(u, it)
+            call RemoveItem(it)
+            set it = null
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
+        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it))) then
+            call UnitRemoveItem(u, it)
+            call RemoveItem(it)
+            set it = null
         endif
         set i = i + 1
     endloop
@@ -2137,6 +2337,12 @@ function TT_TierSlot takes integer tier returns integer
 endfunction
 
 function TT_TierNodeCode takes integer tier, integer choice returns integer
+    if TT_ARTIFACT_CONTRACT and tier == 1 then
+        return 500 + choice
+    endif
+    if TT_ARTIFACT_CONTRACT and tier == 5 then
+        return 503 + choice
+    endif
     return 100 + TT_TierSlot(tier) * 3 + choice
 endfunction
 
@@ -2172,7 +2378,7 @@ function TT_SelectedTierCount takes unit u returns integer
     return count
 endfunction
 
-function TT_RevealSelectedTalentAbilities takes unit u returns nothing
+function TT_HideSelectedTalentAbilities takes unit u returns nothing
     local integer tier = 0
     local integer choice = 0
     local integer abilityId = 0
@@ -2182,12 +2388,13 @@ function TT_RevealSelectedTalentAbilities takes unit u returns nothing
         if choice > 0 then
             set abilityId = TT_TalentAbilityId(TT_UnitTierNodeCode(u, tier, choice - 1))
             if GetUnitAbilityLevel(u, abilityId) > 0 then
-                call BlzUnitHideAbility(u, abilityId, false)
-                call TT_LogAppend("event=TALENT_SELECTED_ABILITY_VISIBLE hero=" + GetUnitName(u) + " tier=" + I2S(tier) + " choice=" + I2S(choice) + " ability=" + I2S(abilityId))
+                call BlzUnitHideAbility(u, abilityId, true)
+                call TT_LogAppend("event=TALENT_SELECTED_ABILITY_HIDDEN hero=" + GetUnitName(u) + " tier=" + I2S(tier) + " choice=" + I2S(choice) + " ability=" + I2S(abilityId))
             endif
         endif
         set tier = tier + 1
     endloop
+    call TT_HideFifthTierAbilities(u)
 endfunction
 
 function TT_RecomputeUnspentPoints takes unit u, integer heroIndex, string reason returns nothing
@@ -2220,6 +2427,12 @@ function TT_PreserveTalentNodes takes unit u returns nothing
         call TT_MakeTalentPermanent(u, TT_TalentAbilityId(100 + i))
         set i = i + 1
     endloop
+    set i = 500
+    loop
+        exitwhen i > 505
+        call TT_MakeTalentPermanent(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
     set i = 0
     if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
         loop
@@ -2230,10 +2443,17 @@ function TT_PreserveTalentNodes takes unit u returns nothing
     endif
     set i = 0
     loop
-        exitwhen i >= 10
+        exitwhen i >= 16
         call TT_MakeTalentPermanent(u, TT_TalentAbilityId(200 + i))
         set i = i + 1
     endloop
+    set i = 250
+    loop
+        exitwhen i > 256
+        call TT_MakeTalentPermanent(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
+    call TT_MakeTalentPermanent(u, TT_TalentAbilityId(259))
 endfunction
 
 function TT_SelectionText takes unit u, integer heroIndex returns string
@@ -2287,6 +2507,7 @@ function TT_EnsureTalentChild takes unit u, integer abilityCode returns nothing
         call UnitAddAbility(u, abilityId)
     endif
     call TT_MakeTalentPermanent(u, abilityId)
+    call BlzUnitHideAbility(u, abilityId, true)
 endfunction
 
 function TT_CaptureTalentState takes unit u returns nothing
@@ -2333,6 +2554,7 @@ function TT_CaptureTalentState takes unit u returns nothing
         set TT_TALENT_MASTER_LEVEL[heroIndex] = level
     endif
     call TT_PreserveTalentNodes(u)
+    call TT_HideSelectedTalentAbilities(u)
 endfunction
 
 function TT_RestoreTalentState takes unit u returns nothing
@@ -2366,12 +2588,16 @@ function TT_RestoreTalentState takes unit u returns nothing
             elseif abilityId == 'T105' then
                 call TT_EnsureTalentChild(u, 208)
                 call TT_EnsureTalentChild(u, 209)
+            elseif abilityId == 'T114' then
+                call TT_EnsureTalentChild(u, 210)
+                call TT_EnsureTalentChild(u, 211)
             endif
         endif
         set tier = tier + 1
     endloop
     call TT_HideTalentBooks(u)
-    call TT_RevealSelectedTalentAbilities(u)
+    call TT_SyncTalentChildren(u)
+    call TT_HideSelectedTalentAbilities(u)
 endfunction
 
 function TT_EnsureTalentMaster takes unit u, integer heroIndex returns nothing
@@ -2435,12 +2661,25 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
         call UnitRemoveAbility(u, TT_TalentAbilityId(100 + i))
         set i = i + 1
     endloop
+    set i = 500
+    loop
+        exitwhen i > 505
+        call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
     set i = 0
     loop
-        exitwhen i >= 10
+        exitwhen i >= 16
         call UnitRemoveAbility(u, TT_TalentAbilityId(200 + i))
         set i = i + 1
     endloop
+    set i = 250
+    loop
+        exitwhen i > 256
+        call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
+    call UnitRemoveAbility(u, TT_TalentAbilityId(259))
     call UnitRemoveAbility(u, TT_TalentId(heroIndex))
     call UnitRemoveAbility(u, TT_DemonHunterTalentId(heroIndex))
     call UnitRemoveAbility(u, 'T405')
@@ -2472,6 +2711,9 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
             elseif abilityId == 'T105' then
                 call TT_EnsureTalentChild(u, 208)
                 call TT_EnsureTalentChild(u, 209)
+            elseif abilityId == 'T114' then
+                call TT_EnsureTalentChild(u, 210)
+                call TT_EnsureTalentChild(u, 211)
             endif
         endif
         set tier = tier + 1
@@ -2501,7 +2743,8 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
     call BlzUnitHideAbility(u, 'T405', true)
     call TT_PreserveTalentNodes(u)
     call TT_HideTalentBooks(u)
-    call TT_RevealSelectedTalentAbilities(u)
+    call TT_SyncTalentChildren(u)
+    call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
     set TT_TALENT_MASK[heroIndex] = mask
     set TT_AWARDED_MASK[heroIndex] = awarded
@@ -2541,7 +2784,8 @@ function TT_OnTalentUiRebuildTimer takes nothing returns nothing
     endif
     call TT_PreserveTalentNodes(u)
     call TT_HideTalentBooks(u)
-    call TT_RevealSelectedTalentAbilities(u)
+    call TT_SyncTalentChildren(u)
+    call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
     set selectedCount = TT_SelectedTierCount(u)
     call TT_RecomputeUnspentPoints(u, heroIndex, "UI_REFRESH")
@@ -2799,7 +3043,8 @@ function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string 
     call BlzUnitHideAbility(u, 'T405', true)
     call TT_PreserveTalentNodes(u)
     call TT_HideTalentBooks(u)
-    call TT_RevealSelectedTalentAbilities(u)
+    call TT_SyncTalentChildren(u)
+    call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
     call TT_LogAppend("event=CAMPAIGN_TALENT_SNAPSHOT_RESTORE mission=" + missionKey + " key=" + key + " mask=" + I2S(mask) + " awarded=" + I2S(awarded) + " earned=" + I2S(TT_EARNED_POINTS[heroIndex]) + " master=" + I2S(master) + " nativeMask=" + I2S(nativeMask) + " nativeQ=" + I2S(nativeQ) + " nativeSelected=" + I2S(nativeSelected) + " preserved=" + TT_CampaignAuditBool(nativePreserved) + " storedType=" + I2S(storedType) + " storedLevel=" + I2S(storedLevel) + " storedNative=" + I2S(storedPoints) + " unspent=" + I2S(unspent) + " source=" + unspentSource + " actual=" + TT_ActualSelectionText(u))
     call TT_LogFlush()
@@ -2836,6 +3081,12 @@ function TT_ResetTalents takes unit u returns nothing
         call UnitRemoveAbility(u, TT_TalentAbilityId(100 + i))
         set i = i + 1
     endloop
+    set i = 500
+    loop
+        exitwhen i > 505
+        call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
     set i = 0
     loop
         exitwhen i >= 12
@@ -2847,14 +3098,20 @@ function TT_ResetTalents takes unit u returns nothing
     set TT_BREAKTHROUGH_TARGET[heroIndex] = null
     set i = 0
     loop
-        exitwhen i >= 10
+        exitwhen i >= 16
         call UnitRemoveAbility(u, TT_TalentAbilityId(200 + i))
         set i = i + 1
     endloop
-    if GetUnitAbilityLevel(u, 'T480') > 0 then
-        call TT_ClearTalentArtifact(u)
-        call UnitRemoveAbility(u, 'T480')
-    endif
+    set i = 250
+    loop
+        exitwhen i > 256
+        call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
+    call UnitRemoveAbility(u, TT_TalentAbilityId(259))
+    call TT_ClearTalentArtifact(u)
+    call UnitRemoveAbility(u, 'T480')
+    call UnitRemoveAbility(u, 'T481')
     call UnitAddAbility(u, talentId)
     call UnitMakeAbilityPermanent(u, true, talentId)
     set TT_AWARDED_MASK[heroIndex] = 0
@@ -2877,7 +3134,6 @@ function TT_ResetTalents takes unit u returns nothing
     set TT_TALENT_MASTER_LEVEL[heroIndex] = GetUnitAbilityLevel(u, talentId)
     set TT_INCIN_TARGET[heroIndex] = null
     set TT_INCIN_STACKS[heroIndex] = 0
-    set TT_INCIN_LEVEL[heroIndex] = 0
     set TT_INCIN_EXPIRE[heroIndex] = 0.0
     call TT_LogHeroState(u, heroIndex, "RESET_FINISHED")
     call TT_LogFlush()
@@ -2944,6 +3200,7 @@ function TT_ValidateTalentPoints takes unit u returns nothing
         set highest = selected
     endif
     if highest > eligible then
+        set TT_RECONCILE_HEALTHY[heroIndex] = false
         call TT_LogHeroState(u, heroIndex, "POINT_RECONCILE_EXCESS")
         call TT_LogAppend("event=POINT_RECONCILE excess from=" + I2S(highest) + " to=" + I2S(eligible) + " award=" + I2S(awarded) + " earned=" + I2S(earned) + " master=" + I2S(master) + " selected=" + I2S(selected) + " level=" + I2S(level))
         call TT_TrimMilestonesToCount(u, eligible)
@@ -2956,13 +3213,14 @@ function TT_ValidateTalentPoints takes unit u returns nothing
     endif
     if awarded < eligible then
         set missing = eligible - awarded
+        set TT_RECONCILE_HEALTHY[heroIndex] = false
         call TT_LogHeroState(u, heroIndex, "POINT_RECONCILE_DEFICIT")
         call TT_LogAppend("event=POINT_RECONCILE missing=" + I2S(missing) + " awarded=" + I2S(awarded) + " eligible=" + I2S(eligible) + " level=" + I2S(level))
         call TT_GrantEarnedPoints(u)
-    else
+    elseif not TT_RECONCILE_HEALTHY[heroIndex] then
+        set TT_RECONCILE_HEALTHY[heroIndex] = true
         call TT_LogHeroState(u, heroIndex, "POINT_RECONCILE_OK")
     endif
-    call TT_LogFlush()
 endfunction
 
 function TT_EnsureHeroNow takes unit u returns nothing
@@ -2991,7 +3249,8 @@ function TT_EnsureHeroNow takes unit u returns nothing
         call TT_EnsureTalentMaster(u, heroIndex)
     endif
     call TT_HideTalentBooks(u)
-    call TT_RevealSelectedTalentAbilities(u)
+    call TT_SyncTalentChildren(u)
+    call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
     if GetUnitAbilityLevel(u, 'T405') > 0 then
         if TT_CAMPAIGN_NATIVE_POINTS_PENDING[heroIndex] then
@@ -3045,6 +3304,41 @@ function TT_OnLevel takes nothing returns nothing
     set u = null
 endfunction
 
+function TT_IsTalentNodeAbilityId takes integer abilityId returns boolean
+    if abilityId >= 'T100' and abilityId <= 'T15F' then
+        return true
+    endif
+    if abilityId >= 'T200' and abilityId <= 'T213' then
+        return true
+    endif
+    if abilityId >= 'T250' and abilityId <= 'T259' then
+        return true
+    endif
+    if abilityId >= 'T500' and abilityId <= 'T505' then
+        return true
+    endif
+    return false
+endfunction
+
+function TT_ApplyTalentSelectionImmediate takes unit u, string reason returns nothing
+    local integer heroIndex
+    if not TT_IsTalentHero(u) then
+        return
+    endif
+    set heroIndex = TT_RegisterHero(u)
+    if heroIndex < 0 then
+        return
+    endif
+    call TT_PreserveTalentNodes(u)
+    call TT_CaptureTalentState(u)
+    call TT_SyncTalentChildren(u)
+    call TT_HideSelectedTalentAbilities(u)
+    call TT_SyncAttributeTalents(u)
+    call ExecuteFunc("TT_SyncArtifacts")
+    call TT_LogAppend("event=TALENT_APPLY_IMMEDIATE hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " reason=" + reason + " actual=" + TT_ActualSelectionText(u))
+    call TT_LogFlush()
+endfunction
+
 function TT_OnHeroSkill takes nothing returns nothing
     local unit u = GetTriggerUnit()
     local integer heroIndex
@@ -3058,8 +3352,7 @@ function TT_OnHeroSkill takes nothing returns nothing
         return
     endif
     set heroIndex = TT_RegisterHero(u)
-    call TT_CaptureTalentState(u)
-    call TT_SyncAttributeTalents(u)
+    call TT_ApplyTalentSelectionImmediate(u, "HERO_SKILL")
     call TT_LogHeroState(u, heroIndex, "HERO_SKILL")
     call TT_LogFlush()
     set u = null
@@ -3077,13 +3370,38 @@ function TT_CampaignReconcilePanelPoints takes unit u returns nothing
     call TT_LogFlush()
 endfunction
 
+function TT_ApplyActiveCooldownTalent takes unit u, integer abilityId returns nothing
+    local real remaining
+    if u == null or abilityId == 0 or GetUnitAbilityLevel(u, 'T504') <= 0 then
+        return
+    endif
+    if abilityId == 'AIni' or abilityId == 'AEqu' or abilityId == 'ASde' or abilityId == 'ATal' then
+        return
+    endif
+    set remaining = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
+    if remaining <= 0.0 then
+        return
+    endif
+    if remaining > 5.0 then
+        set remaining = remaining - 5.0
+    else
+        set remaining = 0.01
+    endif
+    call BlzStartUnitAbilityCooldown(u, abilityId, remaining)
+    call TT_LogAppend("event=TALENT_COOLDOWN_ECHO hero=" + GetUnitName(u) + " ability=" + I2S(abilityId) + " remaining=" + R2S(remaining))
+    call TT_LogFlush()
+endfunction
+
 function TT_OnPanelAbility takes nothing returns nothing
     local integer abilityId = GetSpellAbilityId()
     local unit u = GetTriggerUnit()
+    call TT_ApplyActiveCooldownTalent(u, abilityId)
     if abilityId == 'AIni' or abilityId == 'AEqu' or abilityId == 'ASde' or abilityId == 'ATal' then
         call TT_LogAppend("event=PANEL_ABILITY hero=" + GetUnitName(u) + " id=" + I2S(abilityId))
         call TT_LogFlush()
         call TT_CampaignReconcilePanelPoints(u)
+    elseif TT_IsTalentNodeAbilityId(abilityId) then
+        call TT_ApplyTalentSelectionImmediate(u, "TALENT_NODE")
     endif
     set u = null
 endfunction
@@ -3097,7 +3415,6 @@ function TT_OnHeroDeath takes nothing returns nothing
         if heroIndex >= 0 then
             set TT_INCIN_TARGET[heroIndex] = null
             set TT_INCIN_STACKS[heroIndex] = 0
-            set TT_INCIN_LEVEL[heroIndex] = 0
             set TT_INCIN_EXPIRE[heroIndex] = 0.0
             call TT_DemonHunterResetState(u, heroIndex)
         endif
@@ -3141,25 +3458,37 @@ function TT_OnHeroRevive takes nothing returns nothing
 endfunction
 
 function TT_HasExclusiveArtifact takes unit u returns boolean
-    local integer i = 0
-    local item it
-    loop
-        exitwhen i > 5
-        set it = UnitItemInSlot(u, i)
-        if it != null and (GetItemTypeId(it) == 'I103' or GetItemTypeId(it) == 'I105' or GetItemTypeId(it) == 'I106') then
-            set it = null
-            return true
-        endif
-        set i = i + 1
-    endloop
-    set it = null
-    return false
+    return TT_InventoryCountAll(u, 'I103') > 0 or TT_InventoryCountAll(u, 'I105') > 0 or TT_InventoryCountAll(u, 'I106') > 0 or TT_InventoryCountAll(u, 'I107') > 0 or TT_InventoryCountAll(u, 'I108') > 0 or TT_InventoryCountAll(u, 'I109') > 0
+endfunction
+
+function TT_HasSealedArtifact takes unit u returns boolean
+    return TT_InventoryCountAll(u, 'I107') > 0 or TT_InventoryCountAll(u, 'I108') > 0 or TT_InventoryCountAll(u, 'I109') > 0
+endfunction
+
+function TT_HasFullArtifact takes unit u returns boolean
+    return TT_InventoryCountAll(u, 'I103') > 0 or TT_InventoryCountAll(u, 'I105') > 0 or TT_InventoryCountAll(u, 'I106') > 0
+endfunction
+
+function TT_SealedArtifactForPrimary takes unit u returns integer
+    local integer primary = TT_PrimaryAttributeCode(u)
+    if primary == 1 then
+        return 'I109'
+    elseif primary == 3 then
+        return 'I108'
+    elseif primary == 2 then
+        return 'I107'
+    endif
+    return 0
 endfunction
 
 function TT_GrantArtifact takes unit u, integer itemId returns nothing
     local real x = GetUnitX(u)
     local real y = GetUnitY(u)
-    local item it = CreateItem(itemId, x, y)
+    local item it
+    if itemId == 0 then
+        return
+    endif
+    set it = CreateItem(itemId, x, y)
     if it == null then
         return
     endif
@@ -3172,22 +3501,235 @@ function TT_GrantArtifact takes unit u, integer itemId returns nothing
     set it = null
 endfunction
 
+function TT_GrantUnsealItem takes unit u returns nothing
+    local real x
+    local real y
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 or GetUnitAbilityLevel(u, 'T481') > 0 then
+        return
+    endif
+    set x = GetUnitX(u)
+    set y = GetUnitY(u)
+    set it = CreateItem('I10A', x, y)
+    if it != null and not UnitAddItem(u, it) then
+        call SetItemPosition(it, x, y)
+    endif
+    call UnitAddAbility(u, 'T481')
+    call UnitMakeAbilityPermanent(u, true, 'T481')
+    call BlzUnitHideAbility(u, 'T481', true)
+    set it = null
+endfunction
+
+function TT_SyncArtifactForUnit takes unit u returns nothing
+    if not TT_IsLiveHero(u) then
+        return
+    endif
+    if TT_ARTIFACT_CONTRACT then
+        if GetUnitAbilityLevel(u, 'T480') == 0 and not TT_HasExclusiveArtifact(u) then
+            if GetUnitAbilityLevel(u, 'T500') > 0 then
+                call TT_GrantArtifact(u, TT_SealedArtifactForPrimary(u))
+            endif
+        endif
+        if GetUnitAbilityLevel(u, 'T500') > 0 and GetUnitAbilityLevel(u, 'T503') > 0 then
+            call TT_GrantUnsealItem(u)
+        endif
+        call TT_SyncAttributeTalents(u)
+    elseif GetUnitAbilityLevel(u, 'T480') == 0 and not TT_HasExclusiveArtifact(u) then
+        if GetUnitAbilityLevel(u, 'T115') > 0 then
+            call TT_GrantArtifact(u, 'I103')
+        elseif GetUnitAbilityLevel(u, 'T116') > 0 then
+            call TT_GrantArtifact(u, 'I106')
+        elseif GetUnitAbilityLevel(u, 'T117') > 0 then
+            call TT_GrantArtifact(u, 'I105')
+        endif
+    endif
+endfunction
+
+function TT_FindSingleSealedArtifact takes unit u returns integer
+    local integer i = 0
+    local integer bagSize = 0
+    local integer count = 0
+    local item it
+    set TT_ARTIFACT_FOUND = null
+    set TT_ARTIFACT_CONTAINER = 0
+    set TT_ARTIFACT_SLOT = 0
+    if u == null or GetUnitTypeId(u) == 0 then
+        return 0
+    endif
+    loop
+        exitwhen i > 5
+        set it = UnitItemInSlot(u, i)
+        if it != null and TT_SealedArtifactFor(GetItemTypeId(it)) != 0 then
+            set count = count + 1
+            if count == 1 then
+                set TT_ARTIFACT_FOUND = it
+                set TT_ARTIFACT_CONTAINER = 1
+                set TT_ARTIFACT_SLOT = i
+            endif
+        endif
+        set i = i + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        set it = UnitItemInBagSlot(u, i)
+        if it != null and TT_SealedArtifactFor(GetItemTypeId(it)) != 0 then
+            set count = count + 1
+            if count == 1 then
+                set TT_ARTIFACT_FOUND = it
+                set TT_ARTIFACT_CONTAINER = 2
+                set TT_ARTIFACT_SLOT = i
+            endif
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
+        if it != null and TT_SealedArtifactFor(GetItemTypeId(it)) != 0 then
+            set count = count + 1
+            if count == 1 then
+                set TT_ARTIFACT_FOUND = it
+                set TT_ARTIFACT_CONTAINER = 3
+                set TT_ARTIFACT_SLOT = i
+            endif
+        endif
+        set i = i + 1
+    endloop
+    set it = null
+    return count
+endfunction
+
+function TT_RestoreDetachedArtifact takes unit u, item it, integer container, integer slot returns nothing
+    local real x
+    local real y
+    if it == null then
+        return
+    endif
+    if container == 1 then
+        if not UnitAddItem(u, it) then
+            set x = GetUnitX(u)
+            set y = GetUnitY(u)
+            call SetItemPosition(it, x, y)
+        endif
+    elseif container == 3 and UnitEquipItem(u, it) then
+        return
+    elseif UnitAddItem(u, it) then
+        return
+    else
+        set x = GetUnitX(u)
+        set y = GetUnitY(u)
+        call SetItemPosition(it, x, y)
+    endif
+endfunction
+
+function TT_OnArtifactUnsealUse takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local item used = GetManipulatedItem()
+    local item sealed = null
+    local item created = null
+    local integer fullId = 0
+    local integer sealedCount = 0
+    local integer container = 0
+    local integer slot = 0
+    local real x
+    local real y
+    if u == null or GetUnitTypeId(u) == 0 or used == null or not TT_IsUnsealItem(GetItemTypeId(used)) then
+        set u = null
+        set used = null
+        return
+    endif
+    if TT_HasFullArtifact(u) then
+        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 已携带完整神器，无法解封。")
+        set u = null
+        set used = null
+        return
+    endif
+    set sealedCount = TT_FindSingleSealedArtifact(u)
+    if sealedCount != 1 then
+        if sealedCount == 0 then
+            call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 背包、扩展背包和装备栏中没有封印神器，未消耗。")
+        else
+            call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 同时存在多件封印神器，为避免丢失，未消耗。")
+        endif
+        set u = null
+        set used = null
+        return
+    endif
+    set sealed = TT_ARTIFACT_FOUND
+    set container = TT_ARTIFACT_CONTAINER
+    set slot = TT_ARTIFACT_SLOT
+    set fullId = TT_SealedArtifactFor(GetItemTypeId(sealed))
+    call UnitRemoveItem(u, sealed)
+    if container == 1 then
+        if UnitAddItemToSlotById(u, fullId, slot) then
+            set created = UnitItemInSlot(u, slot)
+        endif
+    else
+        set created = UnitAddItemByIdSwapped(fullId, u)
+        if container == 3 and created != null then
+            call UnitEquipItem(u, created)
+        endif
+    endif
+    if created == null or TT_InventoryCountAll(u, fullId) <= 0 then
+        if created != null then
+            call RemoveItem(created)
+        endif
+        call TT_RestoreDetachedArtifact(u, sealed, container, slot)
+        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 完整神器放置失败，封印神器已恢复，解封符未消耗。")
+        set u = null
+        set used = null
+        set sealed = null
+        set created = null
+        return
+    endif
+    call RemoveItem(sealed)
+    call UnitRemoveItem(u, used)
+    call RemoveItem(used)
+    if GetUnitAbilityLevel(u, 'T480') == 0 then
+        call UnitAddAbility(u, 'T480')
+        call UnitMakeAbilityPermanent(u, true, 'T480')
+        call BlzUnitHideAbility(u, 'T480', true)
+    endif
+    call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 神器已解封。")
+    set u = null
+    set used = null
+    set sealed = null
+    set created = null
+endfunction
+
 function TT_SyncArtifacts takes nothing returns nothing
     local integer i = 0
     local unit u
     loop
         exitwhen i >= TT_HERO_COUNT
         set u = TT_HEROES[i]
-        if TT_IsLiveHero(u) and GetUnitAbilityLevel(u, 'T480') == 0 and not TT_HasExclusiveArtifact(u) then
-            if GetUnitAbilityLevel(u, 'T115') > 0 then
-                call TT_GrantArtifact(u, 'I103')
-            elseif GetUnitAbilityLevel(u, 'T116') > 0 then
-                call TT_GrantArtifact(u, 'I106')
-            elseif GetUnitAbilityLevel(u, 'T117') > 0 then
-                call TT_GrantArtifact(u, 'I105')
-            endif
-        endif
+        call TT_SyncArtifactForUnit(u)
         set i = i + 1
+    endloop
+    set u = null
+endfunction
+
+function TT_ScanSelectedHeroes takes nothing returns nothing
+    local integer playerIndex = 0
+    local unit u
+    loop
+        exitwhen playerIndex >= bj_MAX_PLAYERS
+        if GetPlayerController(Player(playerIndex)) == MAP_CONTROL_USER and GetPlayerSlotState(Player(playerIndex)) == PLAYER_SLOT_STATE_PLAYING then
+            call GroupClear(TT_SCAN_GROUP)
+            call GroupEnumUnitsSelected(TT_SCAN_GROUP, Player(playerIndex), null)
+            loop
+                set u = FirstOfGroup(TT_SCAN_GROUP)
+                exitwhen u == null
+                call GroupRemoveUnit(TT_SCAN_GROUP, u)
+                if TT_RegisteredHeroIndex(u) < 0 then
+                    call TT_EnsureHero(u)
+                endif
+            endloop
+        endif
+        set playerIndex = playerIndex + 1
     endloop
     set u = null
 endfunction
@@ -3198,6 +3740,7 @@ function TT_SyncPlayers takes nothing returns nothing
     if not TT_START_READY then
         return
     endif
+    call TT_ScanSelectedHeroes()
     loop
         exitwhen heroIndex >= TT_HERO_COUNT or heroIndex >= 64
         set u = TT_HEROES[heroIndex]
@@ -3210,9 +3753,8 @@ function TT_SyncPlayers takes nothing returns nothing
                 call TT_ResetNativeTalents(u)
             endif
             call TT_SyncAttributeTalents(u)
-            call TT_PreserveTalentNodes(u)
             if GetUnitAbilityLevel(u, 'T405') > 0 then
-                if not TT_CAMPAIGN_UI_REBUILD_PENDING[heroIndex] then
+                if not TT_CAMPAIGN_UI_REBUILD_PENDING[heroIndex] and TT_SelectedTierCount(u) != TT_SELECTED_TIER_COUNT[heroIndex] then
                     call TT_CaptureTalentState(u)
                 endif
                 call TT_ValidateTalentPoints(u)
@@ -3224,6 +3766,7 @@ function TT_SyncPlayers takes nothing returns nothing
     call TT_DemonHunterSyncSlows()
     call TT_DemonHunterSyncAfterimages()
     call TT_SyncArtifacts()
+    call TT_LogFlush()
     set u = null
 endfunction
 
@@ -3232,7 +3775,8 @@ function TT_OnDamage takes nothing returns nothing
     local unit attacker = GetEventDamageSource()
     local real damage = GetEventDamage()
     local integer selected = 0
-    if TT_MELEE_HERO_TALENTS and victim != null and attacker != null and damage > 0.0 and BlzGetEventIsAttack() then
+    local boolean eventIsAttack = BlzGetEventIsAttack()
+    if TT_MELEE_HERO_TALENTS and victim != null and attacker != null and damage > 0.0 and eventIsAttack then
         if TT_DemonHunterTryEvade(victim, attacker) then
             set attacker = null
             set victim = null
@@ -3246,11 +3790,7 @@ function TT_OnDamage takes nothing returns nothing
     if TT_AOE_BUSY and victim != null and attacker != null and damage > 0.0 then
         call TT_LogAppend("event=TALENT_DAMAGE_EVENT source=" + GetUnitName(attacker) + " target=" + GetUnitName(victim) + " damage=" + R2S(damage))
     endif
-    if victim != null and damage > 0.0 and IsUnitType(victim, UNIT_TYPE_HERO) and GetUnitAbilityLevel(victim, 'T112') > 0 then
-        call BlzSetEventDamage(damage * 0.85)
-        set damage = GetEventDamage()
-    endif
-    if victim != null and attacker != null and damage > 0.0 and not TT_AOE_BUSY and BlzGetEventIsAttack() then
+    if victim != null and attacker != null and damage > 0.0 and not TT_AOE_BUSY and eventIsAttack then
         if IsUnitEnemy(victim, GetOwningPlayer(attacker)) and not IsUnitType(victim, UNIT_TYPE_STRUCTURE) then
             if GetUnitAbilityLevel(attacker, 'T106') > 0 then
                 set selected = 106
@@ -3318,6 +3858,29 @@ function TT_OnSold takes nothing returns nothing
     set u = null
 endfunction
 
+function TT_OnSelected takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
+    if u == null or heroIndex >= 0 then
+        set u = null
+        return
+    endif
+    call TT_LogAppend("event=HERO_SELECTED_CANDIDATE hero=" + GetUnitName(u) + " type=" + I2S(GetUnitTypeId(u)) + " live=" + TT_CampaignAuditBool(TT_IsLiveHero(u)) + " inventory=" + TT_CampaignAuditBool(TT_HasInventoryAbility(u)) + " user=" + TT_CampaignAuditBool(GetPlayerController(GetOwningPlayer(u)) == MAP_CONTROL_USER) + " playing=" + TT_CampaignAuditBool(GetPlayerSlotState(GetOwningPlayer(u)) == PLAYER_SLOT_STATE_PLAYING))
+    if not TT_IsTalentHero(u) then
+        call TT_LogAppend("event=HERO_SELECTED_SKIP hero=" + GetUnitName(u) + " reason=filter")
+        call TT_LogFlush()
+        set u = null
+        return
+    endif
+    call TT_EnsureHero(u)
+    set heroIndex = TT_RegisteredHeroIndex(u)
+    if heroIndex >= 0 then
+        call TT_LogHeroState(u, heroIndex, "HERO_SELECTED_REGISTERED")
+        call TT_LogFlush()
+    endif
+    set u = null
+endfunction
+
 function TT_OnChat takes nothing returns nothing
     local player p = GetTriggerPlayer()
     local group g = CreateGroup()
@@ -3327,11 +3890,10 @@ function TT_OnChat takes nothing returns nothing
     local integer strValue
     local integer agiValue
     local integer intValue
-    local integer derivedLevel
     local integer heroIndex
     if command == "talentlog" then
         call TT_LogAppend("event=MANUAL_FLUSH player=" + GetPlayerName(p))
-        call TT_LogFlush()
+        call TT_LogFlushNow()
         call DisplayTextToPlayer(p, 0, 0, "|cff32cd32[天赋日志]|r 已刷新 ALAS-TalentLog.txt。")
         call DestroyGroup(g)
         set g = null
@@ -3346,11 +3908,10 @@ function TT_OnChat takes nothing returns nothing
             set strValue = GetHeroStr(u, true)
             set agiValue = GetHeroAgi(u, true)
             set intValue = GetHeroInt(u, true)
-            set derivedLevel = TT_AttributeTalentLevel(intValue)
-            call TT_LogAppend("event=TALENT_STATS hero=" + GetUnitName(u) + " str=" + I2S(strValue) + " agi=" + I2S(agiValue) + " int=" + I2S(intValue) + " cleaveRadius=" + R2S(TT_CleaveRadiusForLevel(TT_AttributeTalentLevel(strValue))) + " breakthroughDamage=" + I2S(TT_BreakthroughDamage(TT_AttributeTalentLevel(agiValue))) + " burnStack=" + I2S(3 + derivedLevel) + " burnExplosion=" + I2S(80 + derivedLevel * 20))
+            call TT_LogAppend("event=TALENT_STATS hero=" + GetUnitName(u) + " str=" + I2S(strValue) + " agi=" + I2S(agiValue) + " int=" + I2S(intValue) + " cleaveRadius=350.0 breakthroughDamage=90 burnStack=6 burnExplosion=120")
             call TT_LogFlush()
             call DisplayTextToPlayer(p, 0, 0, "|cff32cd32[天赋属性]|r 力量 " + I2S(strValue) + "，敏捷 " + I2S(agiValue) + "，智力 " + I2S(intValue) + "。")
-            call DisplayTextToPlayer(p, 0, 0, "分裂半径 " + R2S(TT_CleaveRadiusForLevel(TT_AttributeTalentLevel(strValue))) + "；破势每层攻速 +10%，满层践踏伤害 " + I2S(TT_BreakthroughDamage(TT_AttributeTalentLevel(agiValue))) + "、眩晕 1.5 秒；燃灰每层 " + I2S(3 + derivedLevel) + "，爆炸 " + I2S(80 + derivedLevel * 20) + "。")
+            call DisplayTextToPlayer(p, 0, 0, "分裂半径 350，伤害 20%；破势每层攻速 +7%，满层践踏伤害 " + I2S(TT_BreakthroughDamage()) + "、眩晕 1 秒；燃灰每次追加层数×6，爆炸 120。")
             if heroIndex >= 0 then
                 call DisplayTextToPlayer(p, 0, 0, "当前选择 " + TT_ActualSelectionText(u) + "；破势层数 " + I2S(TT_BREAKTHROUGH_STACKS[heroIndex]) + "；燃灰层数 " + I2S(TT_INCIN_STACKS[heroIndex]) + "。")
             endif
@@ -3533,7 +4094,7 @@ function TT_BeginHeroReplacement takes unit u returns nothing
     endif
     set heroIndex = TT_RegisteredHeroIndex(u)
     if heroIndex < 0 then
-        set heroIndex = TT_RegisterHero(u)
+        set heroIndex = TT_RegisterHeroCore(u, true)
     endif
     if heroIndex < 0 then
         call TT_LogAppend("event=HERO_REPLACEMENT_BEGIN_SKIP hero=" + GetUnitName(u) + " reason=not_registered")
@@ -3710,6 +4271,7 @@ function TT_Init takes nothing returns nothing
     endif
     set TT_INITED = true
     set TT_LOG_FILE = "ALAS-TalentLog-" + I2S(TT_CAMPAIGN_CHAPTER) + ".txt"
+    set TT_BACKPACK_LOG_FILE = "ALAS-BackpackDecision-" + I2S(TT_CAMPAIGN_CHAPTER) + ".txt"
     set TT_LOG_CLOCK = CreateTimer()
     call TimerStart(TT_LOG_CLOCK, 8640000.0, false, function TT_NoOp)
     call TT_LogAppend("event=INIT version=v142 chapter=" + I2S(TT_CAMPAIGN_CHAPTER) + " maxLevel=" + I2S(TT_MAX_LEVEL) + " points=" + I2S(TT_POINT_COUNT))
@@ -3748,6 +4310,9 @@ function TT_Init takes nothing returns nothing
     set TT_ENTER_TRIGGER = CreateTrigger()
     call TriggerRegisterEnterRegion(TT_ENTER_TRIGGER, TT_REGION, null)
     call TriggerAddAction(TT_ENTER_TRIGGER, function TT_OnEnter)
+    set TT_SELECT_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(TT_SELECT_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
+    call TriggerAddAction(TT_SELECT_TRIGGER, function TT_OnSelected)
     set TT_TRAIN_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_TRAIN_TRIGGER, EVENT_PLAYER_UNIT_TRAIN_FINISH)
     call TriggerAddAction(TT_TRAIN_TRIGGER, function TT_OnTrained)
@@ -3768,6 +4333,9 @@ function TT_Init takes nothing returns nothing
     set TT_PANEL_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_PANEL_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)
     call TriggerAddAction(TT_PANEL_TRIGGER, function TT_OnPanelAbility)
+    set TT_ARTIFACT_USE_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(TT_ARTIFACT_USE_TRIGGER, EVENT_PLAYER_UNIT_USE_ITEM)
+    call TriggerAddAction(TT_ARTIFACT_USE_TRIGGER, function TT_OnArtifactUnsealUse)
     set TT_DEATH_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_DEATH_TRIGGER, EVENT_PLAYER_UNIT_DEATH)
     call TriggerAddAction(TT_DEATH_TRIGGER, function TT_OnHeroDeath)
@@ -3788,7 +4356,6 @@ function TT_Init takes nothing returns nothing
     endif
     call TimerStart(CreateTimer(), 1.50, false, function TT_MarkStartReady)
     call TimerStart(CreateTimer(), 1.00, true, function TT_SyncPlayers)
-    call DisplayTextToPlayer(GetLocalPlayer(), 0, 0, "|cff32cd32[天赋]|r 通用天赋已启用，最高 " + I2S(TT_MAX_LEVEL) + " 级共提供 " + I2S(TT_POINT_COUNT) + " 点，按等级平滑分配。")
     set chatTrigger = null
 endfunction
 

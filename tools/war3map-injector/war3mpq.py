@@ -148,7 +148,9 @@ CRYPT_TABLE = _build_crypt_table()
 def _hash_string(name, hash_type):
     """MPQ 文件名哈希。"""
     if isinstance(name, str):
-        name = name.encode("utf-8")
+        # Legacy MPQ names may not be valid UTF-8. `surrogateescape` restores
+        # the exact original bytes used by the archive hash table.
+        name = name.encode("utf-8", "surrogateescape")
     name = name.upper().replace(b"/", b"\\")
     seed1 = 0x7FED7FED
     seed2 = 0xEEEEEEEE

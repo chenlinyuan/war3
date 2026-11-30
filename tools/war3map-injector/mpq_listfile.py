@@ -39,14 +39,13 @@ class ListfileError(RuntimeError):
 def names_from_payload(payload: bytes | None) -> list[str]:
     if not payload:
         return []
-    return [
-        line.strip()
-        for line in payload.decode(
-            "utf-8",
-            "surrogateescape",
-        ).splitlines()
-        if line.strip()
-    ]
+    text = payload.decode("utf-8", "surrogateescape")
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    # MPQ entry names may legitimately begin or end with spaces. Only discard
+    # blank lines; trimming the name itself makes the written listfile disagree
+    # with the exact names stored in the archive.
+    return [line for line in text.splitlines() if line.strip()]
 
 
 def _archive_has_live_file(
@@ -414,8 +413,19 @@ def preserve_or_sync_listfile(
             )
         listed = names_from_payload(written)
         if set(listed) != output_set:
+            listed_set = set(listed)
+            unexpected = sorted(
+                listed_set - output_set,
+                key=str.casefold,
+            )
+            missing = sorted(
+                output_set - listed_set,
+                key=str.casefold,
+            )
             raise ListfileError(
                 "listfile 写入后的文件名与最终归档不一致。"
+                " unexpected=%r missing=%r"
+                % (unexpected[:12], missing[:12])
             )
         missing_after = _missing_named_blocks(check, listed)
         if missing_after:

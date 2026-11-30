@@ -29,6 +29,16 @@ from port_item_skill_campaign import set_object_mod_value  # noqa: E402
 
 
 BACKPACK_ID = "B30B"
+JASS_SCRIPT_NAMES = (
+    "war3map.j",
+    r"scripts\war3map.j",
+    r"Scripts\war3map.j",
+)
+LUA_SCRIPT_NAMES = (
+    "war3map.lua",
+    r"scripts\war3map.lua",
+    r"Scripts\war3map.lua",
+)
 PANEL_ABILITIES = {
     "inventory": "AIni",
     "equipment": "AEqu",
@@ -496,14 +506,39 @@ def lua_runtime(universal_talents: bool | None = None) -> str:
     )
 
 
+def talent_fallback_markers(universal_talents: bool) -> tuple[str, str]:
+    value = "true" if universal_talents else "false"
+    return (
+        "local talentFallback = " + value,
+        "ALAS_B30B_TALENT_FALLBACK = " + value,
+    )
+
+
+def fourcc_literal_id(token: str) -> int:
+    if len(token) != 4:
+        raise ValueError("FourCC tokens must contain exactly four characters")
+    return sum(
+        ord(character) << ((3 - index) * 8)
+        for index, character in enumerate(token)
+    )
+
+
+def read_first_archive_file(archive, names: tuple[str, ...]) -> bytes:
+    for name in names:
+        data = archive.read_file(name)
+        if data is not None:
+            return data
+    return b""
+
+
 def extract_map_data(map_path: Path, work: Path) -> tuple[Path | None, Path | None, str, bytes]:
     work.mkdir(parents=True, exist_ok=True)
     archive = W.MPQArchive(str(map_path))
     try:
         item = archive.read_file("war3map.w3t")
         info = archive.read_file("war3map.w3i")
-        jass = archive.read_file("war3map.j") or archive.read_file(r"scripts\war3map.j") or archive.read_file(r"Scripts\war3map.j")
-        lua = archive.read_file("war3map.lua") or archive.read_file(r"scripts\war3map.lua") or archive.read_file(r"Scripts\war3map.lua")
+        jass = read_first_archive_file(archive, JASS_SCRIPT_NAMES)
+        lua = read_first_archive_file(archive, LUA_SCRIPT_NAMES)
         if lua:
             script_kind = "lua"
             script = lua
@@ -644,8 +679,14 @@ def verify_map(
     try:
         item_data = archive.read_file("war3map.w3t") or b""
         info_data = archive.read_file("war3map.w3i") or b""
-        jass = (archive.read_file("war3map.j") or b"").decode("utf-8", "replace")
-        lua = (archive.read_file("war3map.lua") or b"").decode("utf-8", "replace")
+        jass = read_first_archive_file(
+            archive,
+            JASS_SCRIPT_NAMES,
+        ).decode("utf-8", "replace")
+        lua = read_first_archive_file(
+            archive,
+            LUA_SCRIPT_NAMES,
+        ).decode("utf-8", "replace")
     finally:
         archive.close()
     _version, entries, _consumed = OBJ.read_objects_bytes(
@@ -673,19 +714,11 @@ def verify_map(
         raise SystemExit("map-info is not Reforged 2/2")
     script = jass or lua
     script_is_lua = bool(lua) and not bool(jass)
-    fallback_marker = (
-        "local talentFallback = true"
-        if universal_talents
-        else "local talentFallback = false"
-    ) if script_is_lua else (
-        "boolean ALAS_B30B_TALENT_FALLBACK = true"
-        if universal_talents
-        else "boolean ALAS_B30B_TALENT_FALLBACK = false"
-    )
-    if fallback_marker not in script:
+    fallback_markers = talent_fallback_markers(universal_talents)
+    if not any(marker in script for marker in fallback_markers):
         raise SystemExit(
             "new-backpack universal-talents grant mode mismatch: "
-            + fallback_marker
+            + " or ".join(fallback_markers)
         )
     if "ALAS_B30B_EnsureHero" not in script and "local function ensureHero" not in script:
         raise SystemExit("new-backpack hero runtime missing")
@@ -708,27 +741,35 @@ def verify_map(
                 "new-backpack player-owned hero filter missing: "
                 + marker
             )
-    ownership_markers = (
-        ('FourCC("Z000")', 'FourCC("Z063")')
-        if script_is_lua
-        else ("'Z000'", "'Z063'")
-    )
-    for marker in ownership_markers:
-        if marker not in script:
-            raise SystemExit(
-                "new-backpack talent-backpack ownership check missing: "
-                + marker
-            )
-    late_hero_markers = (
-        ("orderTrigger", "EVENT_PLAYER_UNIT_ISSUED_ORDER")
-        if script_is_lua
-        else ("ALAS_B30B_OnOrder", "ALAS_B30B_ORDER_TRIGGER")
-    )
-    for marker in late_hero_markers:
-        if marker not in script:
-            raise SystemExit(
-                "new-backpack late-hero order hook missing: " + marker
-            )
+    if script_is_lua:
+        ownership_options = (
+            ('FourCC("Z000")', 'FourCC("Z063")'),
+            (
+                str(fourcc_literal_id("Z000")),
+                str(fourcc_literal_id("Z063")),
+            ),
+        )
+        late_hero_options = (
+            ("orderTrigger", "EVENT_PLAYER_UNIT_ISSUED_ORDER"),
+            ("ALAS_B30B_OnOrder", "ALAS_B30B_ORDER_TRIGGER"),
+        )
+    else:
+        ownership_options = (("'Z000'", "'Z063'"),)
+        late_hero_options = (
+            ("ALAS_B30B_OnOrder", "ALAS_B30B_ORDER_TRIGGER"),
+        )
+    if not any(
+        all(marker in script for marker in option)
+        for option in ownership_options
+    ):
+        raise SystemExit(
+            "new-backpack talent-backpack ownership check missing"
+        )
+    if not any(
+        all(marker in script for marker in option)
+        for option in late_hero_options
+    ):
+        raise SystemExit("new-backpack late-hero order hook missing")
     for marker in (
         "ALAS-BackpackLog.txt",
         "BACKPACK_ADD_OK",

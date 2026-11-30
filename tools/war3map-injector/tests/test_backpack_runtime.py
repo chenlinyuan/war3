@@ -18,6 +18,58 @@ import objparse as OBJECTS  # noqa: E402
 
 
 class BackpackRuntimeTests(unittest.TestCase):
+    def test_talent_fallback_audit_accepts_native_and_translated_lua(self) -> None:
+        self.assertEqual(
+            BACKPACK.talent_fallback_markers(True),
+            (
+                "local talentFallback = true",
+                "ALAS_B30B_TALENT_FALLBACK = true",
+            ),
+        )
+        self.assertEqual(
+            BACKPACK.talent_fallback_markers(False),
+            (
+                "local talentFallback = false",
+                "ALAS_B30B_TALENT_FALLBACK = false",
+            ),
+        )
+
+    def test_translated_lua_fourcc_audit_uses_numeric_item_ids(self) -> None:
+        self.assertEqual(
+            BACKPACK.fourcc_literal_id("Z000"),
+            1513107504,
+        )
+        self.assertEqual(
+            BACKPACK.fourcc_literal_id("Z063"),
+            1513109043,
+        )
+
+    def test_script_lookup_accepts_nested_standard_path(self) -> None:
+        class Archive:
+            @staticmethod
+            def read_file(name: str) -> bytes | None:
+                files = {
+                    r"scripts\war3map.j": b"nested-jass",
+                    r"Scripts\war3map.lua": b"nested-lua",
+                }
+                return files.get(name)
+
+        archive = Archive()
+        self.assertEqual(
+            BACKPACK.read_first_archive_file(
+                archive,
+                BACKPACK.JASS_SCRIPT_NAMES,
+            ),
+            b"nested-jass",
+        )
+        self.assertEqual(
+            BACKPACK.read_first_archive_file(
+                archive,
+                BACKPACK.LUA_SCRIPT_NAMES,
+            ),
+            b"nested-lua",
+        )
+
     def test_windowed_import_tolerates_missing_console_streams(self) -> None:
         env = os.environ.copy()
         env["PYTHONUTF8"] = "1"

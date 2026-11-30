@@ -88,16 +88,7 @@ ARCHIVE_SPECIAL_NAMES = (
 
 
 def _listfile_names_from_payload(payload: bytes | None) -> list[str]:
-    if not payload:
-        return []
-    return [
-        line.strip()
-        for line in payload.decode(
-            "utf-8",
-            "surrogateescape",
-        ).splitlines()
-        if line.strip()
-    ]
+    return LISTFILE.names_from_payload(payload)
 
 
 def _archive_has_live_file(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -45,6 +46,200 @@ class _Label:
 
 
 class TalentPanelDependencyTests(unittest.TestCase):
+    def test_drop_option_is_enabled_before_preflight(self) -> None:
+        app = SimpleNamespace(
+            wild_equipment_drops_var=_Var(False),
+            wild_equipment_drops_check=_Control(),
+            wild_equipment_drops_hint_var=_Var(""),
+            wild_equipment_drops_hint_label=_Label(),
+            update_campaign_equipment_drops_capability=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.update_wild_equipment_drops_capability(
+            app,
+            None,
+        )
+
+        self.assertEqual(app.wild_equipment_drops_check.state, "normal")
+        self.assertIn("可以直接勾选", app.wild_equipment_drops_hint_var.get())
+
+    def test_drop_toggle_before_preflight_enables_required_options(
+        self,
+    ) -> None:
+        app = SimpleNamespace(
+            preflight_info=None,
+            new_backpack_option_available=mock.Mock(return_value=False),
+            wild_equipment_drops_var=_Var(True),
+            campaign_equipment_drops_var=_Var(False),
+            reforged_migrate_var=_Var(False),
+            new_backpack_var=_Var(False),
+            new_backpack_inventory_var=_Var(False),
+            new_backpack_stats_var=_Var(False),
+            new_backpack_equipment_var=_Var(False),
+            update_new_backpack_capability=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.on_wild_equipment_drops_toggle(app)
+
+        self.assertTrue(app.new_backpack_var.get())
+        self.assertTrue(app.new_backpack_inventory_var.get())
+        self.assertTrue(app.new_backpack_stats_var.get())
+        self.assertTrue(app.new_backpack_equipment_var.get())
+        app.update_new_backpack_capability.assert_called_once_with(None)
+
+    def test_preflight_keeps_drop_choice_and_enables_migration(
+        self,
+    ) -> None:
+        info = SimpleNamespace(
+            new_backpack_supported=False,
+            new_backpack_reason="需要迁移",
+            source_backpack_switch_ids=(),
+            reforged_migration_required=True,
+            reforged_migration_supported=True,
+            reforged_migration_reason="可迁移",
+        )
+        app = SimpleNamespace(
+            target_client_var=_Var("reforged"),
+            wild_equipment_drops_var=_Var(True),
+            campaign_equipment_drops_var=_Var(False),
+            reforged_migrate_var=_Var(False),
+            reforged_migrate_check=_Control(),
+            reforged_migrate_hint_var=_Var(""),
+            reforged_migrate_hint_label=_Label(),
+            remove_source_backpack_switch_var=_Var(False),
+            remove_source_backpack_check=_Control(),
+            new_backpack_var=_Var(True),
+            new_backpack_check=_Control(),
+            new_backpack_hint_var=_Var(""),
+            new_backpack_hint_label=_Label(),
+            update_universal_talents_capability=mock.Mock(),
+            on_new_backpack_toggle=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.update_new_backpack_capability(app, info)
+
+        self.assertTrue(app.wild_equipment_drops_var.get())
+        self.assertTrue(app.reforged_migrate_var.get())
+        self.assertTrue(app.new_backpack_var.get())
+        self.assertEqual(app.new_backpack_check.state, "normal")
+        app.on_new_backpack_toggle.assert_called_once_with()
+
+    def test_wild_drop_option_is_enabled_before_new_backpack(self) -> None:
+        info = SimpleNamespace(
+            source_kind="map",
+            script_type="jass",
+            new_backpack_supported=False,
+            reforged_migration_required=True,
+            reforged_migration_supported=True,
+        )
+        app = SimpleNamespace(
+            new_backpack_var=_Var(False),
+            new_backpack_option_available=mock.Mock(return_value=True),
+            wild_equipment_drops_var=_Var(False),
+            wild_equipment_drops_check=_Control(),
+            wild_equipment_drops_hint_var=_Var(""),
+            wild_equipment_drops_hint_label=_Label(),
+            update_campaign_equipment_drops_capability=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.update_wild_equipment_drops_capability(
+            app,
+            info,
+        )
+
+        self.assertEqual(app.wild_equipment_drops_check.state, "normal")
+        self.assertIn("可以直接勾选", app.wild_equipment_drops_hint_var.get())
+
+    def test_wild_drop_stays_enabled_for_mixed_map_batch(self) -> None:
+        info = SimpleNamespace(
+            source_kind="map",
+            script_type="mixed",
+            items=[
+                SimpleNamespace(source_kind="map", script_type="jass"),
+                SimpleNamespace(source_kind="map", script_type="lua"),
+            ],
+            new_backpack_supported=True,
+            new_backpack_direct_supported=True,
+            reforged_migration_required=False,
+            reforged_migration_supported=False,
+        )
+        app = SimpleNamespace(
+            new_backpack_var=_Var(False),
+            new_backpack_option_available=mock.Mock(return_value=True),
+            wild_equipment_drops_var=_Var(False),
+            wild_equipment_drops_check=_Control(),
+            wild_equipment_drops_hint_var=_Var(""),
+            wild_equipment_drops_hint_label=_Label(),
+            update_campaign_equipment_drops_capability=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.update_wild_equipment_drops_capability(
+            app,
+            info,
+        )
+
+        self.assertEqual(app.wild_equipment_drops_check.state, "normal")
+
+    def test_wild_drop_toggle_enables_its_required_options(self) -> None:
+        info = SimpleNamespace(
+            source_kind="map",
+            script_type="jass",
+            new_backpack_supported=False,
+            reforged_migration_required=True,
+            reforged_migration_supported=True,
+        )
+        app = SimpleNamespace(
+            preflight_info=info,
+            new_backpack_option_available=mock.Mock(return_value=True),
+            wild_equipment_drops_var=_Var(True),
+            campaign_equipment_drops_var=_Var(False),
+            reforged_migrate_var=_Var(False),
+            new_backpack_var=_Var(False),
+            new_backpack_inventory_var=_Var(False),
+            new_backpack_stats_var=_Var(False),
+            new_backpack_equipment_var=_Var(False),
+            update_new_backpack_capability=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.on_wild_equipment_drops_toggle(app)
+
+        self.assertTrue(app.reforged_migrate_var.get())
+        self.assertTrue(app.new_backpack_var.get())
+        self.assertTrue(app.new_backpack_inventory_var.get())
+        self.assertTrue(app.new_backpack_stats_var.get())
+        self.assertTrue(app.new_backpack_equipment_var.get())
+        app.update_new_backpack_capability.assert_called_once_with(info)
+
+    def test_campaign_drop_toggle_enables_its_required_options(self) -> None:
+        info = SimpleNamespace(
+            source_kind="campaign",
+            script_type="jass",
+            new_backpack_supported=False,
+            reforged_migration_required=True,
+            reforged_migration_supported=True,
+        )
+        app = SimpleNamespace(
+            preflight_info=info,
+            new_backpack_option_available=mock.Mock(return_value=True),
+            campaign_equipment_drops_var=_Var(True),
+            wild_equipment_drops_var=_Var(False),
+            reforged_migrate_var=_Var(False),
+            new_backpack_var=_Var(False),
+            new_backpack_inventory_var=_Var(False),
+            new_backpack_stats_var=_Var(False),
+            new_backpack_equipment_var=_Var(False),
+            update_new_backpack_capability=mock.Mock(),
+        )
+
+        alas_offline.OfflineApp.on_campaign_equipment_drops_toggle(app)
+
+        self.assertTrue(app.reforged_migrate_var.get())
+        self.assertTrue(app.new_backpack_var.get())
+        self.assertTrue(app.new_backpack_inventory_var.get())
+        self.assertTrue(app.new_backpack_stats_var.get())
+        self.assertTrue(app.new_backpack_equipment_var.get())
+        app.update_new_backpack_capability.assert_called_once_with(info)
+
     def test_backpack_base_panels_are_fixed_and_disabled(self) -> None:
         app = type("App", (), {})()
         app.preflight_info = type(

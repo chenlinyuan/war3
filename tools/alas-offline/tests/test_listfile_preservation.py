@@ -16,6 +16,7 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import mpq_listfile as LISTFILE  # noqa: E402
+import offline_core as CORE  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.mpq import mpq_rebuild  # noqa: E402
 
@@ -99,6 +100,65 @@ def _listed_names(path: Path) -> list[str]:
 
 
 class ListfilePreservationTests(unittest.TestCase):
+    def test_mpq_name_hash_preserves_non_utf8_bytes(self) -> None:
+        raw_name = b"units\\legacy\xa3file.blp"
+        decoded = raw_name.decode("utf-8", "surrogateescape")
+
+        for hash_type in (
+            W.MPQ_HASH_TABLE_OFFSET,
+            W.MPQ_HASH_NAME_A,
+            W.MPQ_HASH_NAME_B,
+        ):
+            self.assertEqual(
+                W._hash_string(decoded, hash_type),
+                W._hash_string(raw_name, hash_type),
+            )
+
+    def test_listfile_names_preserve_significant_spaces(self) -> None:
+        payload = (
+            b"\xef\xbb\xbf leading-space.blp\r\n"
+            b"normal.blp\r\n"
+            b"trailing-space.blp \r\n"
+            b"   \r\n"
+        )
+
+        expected = [
+            " leading-space.blp",
+            "normal.blp",
+            "trailing-space.blp ",
+        ]
+        self.assertEqual(LISTFILE.names_from_payload(payload), expected)
+        self.assertEqual(CORE._listfile_names_from_payload(payload), expected)
+
+    def test_sync_preserves_names_with_leading_space(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            temp = Path(temp_name)
+            source = temp / "source.w3n"
+            output = temp / "output.w3n"
+            _write_archive(
+                source,
+                chapter="c1.w3x",
+                imported=" leading-space.blp",
+                listfile=True,
+            )
+            _write_archive(
+                output,
+                chapter="c1.w3x",
+                imported=" leading-space.blp",
+                listfile=False,
+            )
+
+            report = LISTFILE.preserve_or_sync_listfile(
+                source,
+                output,
+            )
+
+            self.assertTrue(report["readable"])
+            self.assertIn(
+                " leading-space.blp",
+                _listed_names(output),
+            )
+
     def test_unchanged_names_preserve_source_listfile(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             temp = Path(temp_name)

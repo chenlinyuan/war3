@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import traceback
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from offline_core import (
@@ -40,6 +40,241 @@ TALENT_TREE_LABELS = {
 TALENT_TREE_LABEL_TO_VALUE = {
     label: value for value, label in TALENT_TREE_LABELS.items()
 }
+SOURCE_SUFFIXES = frozenset({".w3x", ".w3m", ".w3n"})
+BATCH_OUTPUT_FOLDER_NAME = "ALAS-output"
+
+
+@dataclass(frozen=True)
+class BatchJob:
+    source: Path
+    output: Path
+    relative_parent: Path
+
+
+@dataclass(frozen=True)
+class BatchFailure:
+    source: Path
+    message: str
+
+
+@dataclass
+class BatchBuildSummary:
+    source_folder: Path
+    output_folder: Path
+    total: int
+    results: list[object] = field(default_factory=list)
+    failures: list[BatchFailure] = field(default_factory=list)
+    cancelled: bool = False
+
+
+@dataclass
+class BatchPreflight:
+    source: str
+    title: str
+    source_kind: str
+    script_type: str
+    chapters: list[str]
+    source_bytes: int
+    source_sha256: str
+    source_backpack_switch_ids: list[str]
+    reforged_migration_required: bool
+    reforged_migration_supported: bool
+    reforged_migration_reason: str
+    new_backpack_supported: bool
+    new_backpack_direct_supported: bool
+    new_backpack_reason: str
+    universal_talents_supported: bool
+    universal_talents_reason: str
+    items: list[object] = field(default_factory=list)
+    failures: list[BatchFailure] = field(default_factory=list)
+
+
+def default_batch_output_dir(source_folder: Path) -> Path:
+    return Path(source_folder).expanduser().resolve() / BATCH_OUTPUT_FOLDER_NAME
+
+
+def discover_batch_sources(
+    source_folder: Path,
+    *,
+    recursive: bool = False,
+    exclude_folder: Path | None = None,
+) -> list[Path]:
+    folder = Path(source_folder).expanduser().resolve()
+    if not folder.is_dir():
+        raise OfflineToolError("批量源文件夹不存在: " + str(folder))
+    excluded = (
+        Path(exclude_folder).expanduser().resolve()
+        if exclude_folder is not None
+        else None
+    )
+    candidates = folder.rglob("*") if recursive else folder.iterdir()
+    sources: list[Path] = []
+    for candidate in candidates:
+        if (
+            not candidate.is_file()
+            or candidate.suffix.lower() not in SOURCE_SUFFIXES
+        ):
+            continue
+        resolved = candidate.resolve()
+        if excluded is not None and excluded != folder:
+            try:
+                resolved.relative_to(excluded)
+            except ValueError:
+                pass
+            else:
+                continue
+        sources.append(resolved)
+    return sorted(
+        sources,
+        key=lambda path: path.relative_to(folder).as_posix().casefold(),
+    )
+
+
+def _batch_output_name(source: Path) -> str:
+    try:
+        return suggested_output_name(source)
+    except Exception:
+        stem = source.stem
+        if not stem.casefold().startswith("alas "):
+            stem = "alas " + stem
+        return stem + source.suffix.lower()
+
+
+def plan_batch_jobs(
+    source_folder: Path,
+    output_folder: Path,
+    *,
+    recursive: bool = False,
+) -> list[BatchJob]:
+    folder = Path(source_folder).expanduser().resolve()
+    output_root = Path(output_folder).expanduser().resolve()
+    sources = discover_batch_sources(
+        folder,
+        recursive=recursive,
+        exclude_folder=output_root,
+    )
+    source_set = set(sources)
+    candidates: list[tuple[Path, Path, Path]] = []
+    self_generated: set[Path] = set()
+    for source in sources:
+        relative_parent = source.relative_to(folder).parent
+        target = output_root / relative_parent / _batch_output_name(source)
+        if target.resolve() == source:
+            self_generated.add(source)
+            continue
+        candidates.append((source, target, relative_parent))
+    targets = {target.resolve() for _source, target, _parent in candidates}
+    if len(targets) != len(candidates):
+        raise OfflineToolError("批量成品中出现了重复输出路径。")
+    jobs: list[BatchJob] = []
+    for source, target, relative_parent in candidates:
+        if target.resolve() in source_set - self_generated:
+            raise OfflineToolError(
+                "成品名称会覆盖另一个源文件，请更换成品目录: "
+                + str(target)
+            )
+        jobs.append(
+            BatchJob(
+                source=source,
+                output=target,
+                relative_parent=relative_parent,
+            )
+        )
+    return jobs
+
+
+def aggregate_batch_preflight(
+    source_folder: Path,
+    infos: list[object],
+    failures: list[BatchFailure],
+) -> BatchPreflight:
+    kinds = {str(getattr(info, "source_kind", "")) for info in infos}
+    script_types = {str(getattr(info, "script_type", "")) for info in infos}
+    source_kind = next(iter(kinds)) if len(kinds) == 1 else "folder"
+    script_type = (
+        next(iter(script_types)) if len(script_types) == 1 else "mixed"
+    )
+    migration_required = any(
+        bool(getattr(info, "reforged_migration_required", False))
+        for info in infos
+    )
+    complete_batch = bool(infos) and not failures
+    migration_supported = complete_batch and all(
+        not bool(getattr(info, "reforged_migration_required", False))
+        or bool(getattr(info, "reforged_migration_supported", False))
+        for info in infos
+    )
+    new_backpack_supported = complete_batch and all(
+        bool(getattr(info, "new_backpack_supported", False))
+        or (
+            bool(getattr(info, "reforged_migration_required", False))
+            and bool(getattr(info, "reforged_migration_supported", False))
+        )
+        for info in infos
+    )
+    new_backpack_direct_supported = complete_batch and all(
+        bool(getattr(info, "new_backpack_supported", False))
+        for info in infos
+    )
+    universal_talents_supported = complete_batch and all(
+        bool(getattr(info, "universal_talents_supported", False))
+        for info in infos
+    )
+    backpack_ids = sorted(
+        {
+            str(ability_id)
+            for info in infos
+            for ability_id in getattr(info, "source_backpack_switch_ids", ())
+        }
+    )
+    total = len(infos) + len(failures)
+    title = "%d 个源文件" % total if total else "空文件夹"
+    failure_note = (
+        "；%d 个文件预检查失败" % len(failures) if failures else ""
+    )
+    if new_backpack_direct_supported:
+        new_backpack_reason = "全部可识别文件均支持新背包"
+    elif new_backpack_supported:
+        new_backpack_reason = "部分文件需先执行 Reforged 数据迁移"
+    elif infos:
+        new_backpack_reason = "部分文件不支持新背包"
+    else:
+        new_backpack_reason = "没有完成预检查的源文件"
+    if universal_talents_supported:
+        universal_talents_reason = "全部可识别文件均支持天赋系统"
+    else:
+        universal_talents_reason = "需要全部源文件都支持天赋系统"
+    return BatchPreflight(
+        source=str(Path(source_folder).expanduser().resolve()),
+        title=title,
+        source_kind=source_kind,
+        script_type=script_type,
+        chapters=[
+            str(chapter)
+            for info in infos
+            for chapter in getattr(info, "chapters", ())
+        ],
+        source_bytes=sum(
+            int(getattr(info, "source_bytes", 0)) for info in infos
+        ),
+        source_sha256="",
+        source_backpack_switch_ids=backpack_ids,
+        reforged_migration_required=migration_required,
+        reforged_migration_supported=migration_supported,
+        reforged_migration_reason=(
+            "批量中有文件需要 Reforged 数据迁移"
+            if migration_required
+            else "批量源文件无需 Reforged 数据迁移"
+        )
+        + failure_note,
+        new_backpack_supported=new_backpack_supported,
+        new_backpack_direct_supported=new_backpack_direct_supported,
+        new_backpack_reason=new_backpack_reason + failure_note,
+        universal_talents_supported=universal_talents_supported,
+        universal_talents_reason=universal_talents_reason + failure_note,
+        items=list(infos),
+        failures=list(failures),
+    )
 
 
 def safe_console_log(text: str) -> None:
@@ -317,6 +552,8 @@ class OfflineApp:
         self.builder: OfflineBuilder | None = None
         self.worker: threading.Thread | None = None
         self.last_output: Path | None = None
+        self.last_output_dir: Path | None = None
+        self.cancel_event = threading.Event()
         self.preflight_info = None
 
         root.title(f"ALAS 离线改图工具 {APP_VERSION}")
@@ -352,24 +589,33 @@ class OfflineApp:
             foreground="#355b32",
         ).grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 16))
 
-        ttk.Label(frame, text="源战役或地图").grid(
+        ttk.Label(frame, text="源战役、地图或文件夹").grid(
             row=2, column=0, sticky="w", pady=4
         )
         self.source_var = tk.StringVar()
         self.source_entry = ttk.Entry(frame, textvariable=self.source_var)
-        self.source_entry.grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
-        ttk.Button(
+        self.source_entry.grid(row=2, column=1, sticky="ew", padx=8)
+        self.source_folder_button = ttk.Button(
+            frame, text="选择文件夹…", command=self.choose_source_folder
+        )
+        self.source_folder_button.grid(row=2, column=2, sticky="ew", padx=(0, 4))
+        self.source_button = ttk.Button(
             frame, text="选择文件…", command=self.choose_source
-        ).grid(row=2, column=3, sticky="ew")
+        )
+        self.source_button.grid(row=2, column=3, sticky="ew")
 
-        ttk.Label(frame, text="成品路径").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Label(frame, text="成品路径或目录").grid(
+            row=3, column=0, sticky="w", pady=4
+        )
         self.output_var = tk.StringVar()
-        ttk.Entry(frame, textvariable=self.output_var).grid(
+        self.output_entry = ttk.Entry(frame, textvariable=self.output_var)
+        self.output_entry.grid(
             row=3, column=1, columnspan=2, sticky="ew", padx=8
         )
-        ttk.Button(
+        self.output_button = ttk.Button(
             frame, text="另存为…", command=self.choose_output
-        ).grid(row=3, column=3, sticky="ew")
+        )
+        self.output_button.grid(row=3, column=3, sticky="ew")
 
         self.info_var = tk.StringVar(
             value="选择 .w3n 战役或 .w3x/.w3m 单图后，将自动识别脚本类型。"
@@ -378,7 +624,15 @@ class OfflineApp:
             frame,
             textvariable=self.info_var,
             foreground="#555555",
-        ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(8, 8))
+        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 8))
+        self.recursive_var = tk.BooleanVar(value=False)
+        self.recursive_check = ttk.Checkbutton(
+            frame,
+            text="包含子文件夹",
+            variable=self.recursive_var,
+            state="disabled",
+        )
+        self.recursive_check.grid(row=4, column=3, sticky="e", pady=(8, 8))
 
         options = ttk.Frame(frame)
         options.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(0, 10))
@@ -733,15 +987,55 @@ class OfflineApp:
         if not path:
             return
         source = Path(path)
+        self.recursive_var.set(False)
         self.source_var.set(str(source))
         self.output_var.set(
             str(default_output_dir(source) / suggested_output_name(source))
         )
         self.start_preflight()
 
+    def choose_source_folder(self) -> None:
+        current = Path(self.source_var.get().strip())
+        if current.is_dir():
+            initial = current
+        elif current.parent.is_dir():
+            initial = current.parent
+        else:
+            initial = Path.home()
+        path = self.filedialog.askdirectory(
+            title="选择包含 War3 地图或战役的文件夹",
+            initialdir=str(initial),
+            mustexist=True,
+        )
+        if not path:
+            return
+        source = Path(path)
+        self.recursive_var.set(False)
+        self.source_var.set(str(source))
+        self.output_var.set(str(default_batch_output_dir(source)))
+        self.start_preflight()
+
     def choose_output(self) -> None:
         current = Path(self.output_var.get()) if self.output_var.get() else None
         source = Path(self.source_var.get().strip())
+        if source.is_dir():
+            folder = (
+                current
+                if current is not None and current.is_dir()
+                else (
+                    current.parent
+                    if current is not None and current.parent.is_dir()
+                    else default_batch_output_dir(source)
+                )
+            )
+            path = self.filedialog.askdirectory(
+                title="选择批量成品文件夹",
+                initialdir=str(folder if folder.is_dir() else source),
+                mustexist=False,
+            )
+            if path:
+                self.output_var.set(path)
+            return
         suffix = (
             source.suffix.lower()
             if source.suffix.lower() in (".w3x", ".w3m")
@@ -773,6 +1067,8 @@ class OfflineApp:
             self.melee_hero_talents_var.set(False)
             self.wild_equipment_drops_var.set(False)
             self.campaign_equipment_drops_var.set(False)
+            self.wild_equipment_drops_check.configure(state="disabled")
+            self.campaign_equipment_drops_check.configure(state="disabled")
             self.follow_graphics_var.set(False)
             self.compact_var.set(False)
             self.deep_compact_var.set(False)
@@ -816,6 +1112,13 @@ class OfflineApp:
 
     def on_new_backpack_toggle(self) -> None:
         info = self.preflight_info
+        drops_pending = bool(
+            info is None
+            and (
+                self.wild_equipment_drops_var.get()
+                or self.campaign_equipment_drops_var.get()
+            )
+        )
         direct = bool(
             info is not None
             and getattr(info, "new_backpack_supported", False)
@@ -825,10 +1128,13 @@ class OfflineApp:
             and getattr(info, "reforged_migration_supported", False)
             and self.reforged_migrate_var.get()
         )
-        available = direct or migrated
+        available = direct or migrated or drops_pending
         enabled = self.new_backpack_var.get() and available
         if self.new_backpack_var.get() and not available:
             self.new_backpack_var.set(False)
+        if not self.new_backpack_var.get():
+            self.wild_equipment_drops_var.set(False)
+            self.campaign_equipment_drops_var.set(False)
         source_switch = bool(
             info is not None
             and getattr(info, "source_backpack_switch_ids", ())
@@ -898,19 +1204,106 @@ class OfflineApp:
     def on_wild_equipment_drops_toggle(self) -> None:
         if self.wild_equipment_drops_var.get():
             self.campaign_equipment_drops_var.set(False)
+            info = self.preflight_info
+            if (
+                info is not None
+                and getattr(info, "reforged_migration_required", False)
+                and getattr(info, "reforged_migration_supported", False)
+            ):
+                self.reforged_migrate_var.set(True)
+            if (
+                info is None
+                or self.new_backpack_option_available(info)
+            ):
+                self.new_backpack_var.set(True)
+            self.new_backpack_inventory_var.set(True)
+            self.new_backpack_stats_var.set(True)
             self.new_backpack_equipment_var.set(True)
-        self.update_wild_equipment_drops_capability(self.preflight_info)
+            self.update_new_backpack_capability(info)
+        else:
+            self.update_wild_equipment_drops_capability(
+                self.preflight_info
+            )
 
     def on_campaign_equipment_drops_toggle(self) -> None:
         if self.campaign_equipment_drops_var.get():
             self.wild_equipment_drops_var.set(False)
+            info = self.preflight_info
+            if (
+                info is not None
+                and getattr(info, "reforged_migration_required", False)
+                and getattr(info, "reforged_migration_supported", False)
+            ):
+                self.reforged_migrate_var.set(True)
+            if (
+                info is None
+                or self.new_backpack_option_available(info)
+            ):
+                self.new_backpack_var.set(True)
+            self.new_backpack_inventory_var.set(True)
+            self.new_backpack_stats_var.set(True)
             self.new_backpack_equipment_var.set(True)
-        self.update_campaign_equipment_drops_capability(
-            self.preflight_info
+            self.update_new_backpack_capability(info)
+        else:
+            self.update_campaign_equipment_drops_capability(
+                self.preflight_info
+            )
+
+    @staticmethod
+    def new_backpack_option_available(info: object | None) -> bool:
+        if info is None:
+            return False
+        direct = bool(
+            getattr(info, "new_backpack_supported", False)
+            and getattr(info, "new_backpack_direct_supported", True)
+        )
+        migrated = bool(
+            getattr(info, "reforged_migration_required", False)
+            and getattr(info, "reforged_migration_supported", False)
+        )
+        return direct or migrated
+
+    @staticmethod
+    def option_choice_value(label: str) -> str:
+        value = str(label).strip()
+        for separator in ("\uff08", "("):
+            value = value.split(separator, 1)[0]
+        return value.strip().lower()
+
+    @staticmethod
+    def source_group_supports(
+        info: object | None,
+        expected_kind: str,
+    ) -> bool:
+        if (
+            info is None
+            or getattr(info, "source_kind", "") != expected_kind
+        ):
+            return False
+        items = getattr(info, "items", None)
+        candidates = (
+            list(items)
+            if isinstance(items, (list, tuple)) and items
+            else [info]
+        )
+        return all(
+            getattr(item, "source_kind", "") == expected_kind
+            and getattr(item, "script_type", "") in ("jass", "lua")
+            for item in candidates
         )
 
     def on_source_path_changed(self, *_args: object) -> None:
         self.preflight_info = None
+        value = self.source_var.get().strip()
+        folder_mode = bool(value) and Path(value).is_dir()
+        self.recursive_check.configure(
+            state="normal" if folder_mode else "disabled"
+        )
+        if not folder_mode:
+            self.recursive_var.set(False)
+        self.output_button.configure(
+            text="选择目录…" if folder_mode else "另存为…"
+        )
         self.update_new_backpack_capability(None)
 
     def update_new_backpack_capability(self, info: object | None) -> None:
@@ -918,6 +1311,10 @@ class OfflineApp:
         if self.target_client_var.get().startswith("classic"):
             self.on_target_client_change()
             return
+        drops_selected = bool(
+            self.wild_equipment_drops_var.get()
+            or self.campaign_equipment_drops_var.get()
+        )
         migration_required = bool(
             info is not None
             and getattr(info, "reforged_migration_required", False)
@@ -927,6 +1324,8 @@ class OfflineApp:
             and getattr(info, "reforged_migration_supported", False)
         )
         migration_available = migration_required and migration_supported
+        if migration_available and drops_selected:
+            self.reforged_migrate_var.set(True)
         if not migration_available:
             self.reforged_migrate_var.set(False)
         self.reforged_migrate_check.configure(
@@ -973,12 +1372,15 @@ class OfflineApp:
                 foreground="#a33a32"
             )
         direct = bool(
-            info is not None and getattr(info, "new_backpack_supported", False)
+            info is not None
+            and getattr(info, "new_backpack_supported", False)
+            and getattr(info, "new_backpack_direct_supported", True)
         )
         migrated = (
             migration_available and self.reforged_migrate_var.get()
         )
-        available = direct or migrated
+        pending = info is None and drops_selected
+        available = direct or migrated or pending
         if not available:
             self.new_backpack_var.set(False)
         self.new_backpack_check.configure(
@@ -1131,27 +1533,41 @@ class OfflineApp:
     def update_wild_equipment_drops_capability(
         self, info: object | None
     ) -> None:
-        source_supported = bool(
-            info is not None
-            and getattr(info, "source_kind", "") == "map"
-            and getattr(info, "script_type", "") in ("jass", "lua")
+        source_supported = OfflineApp.source_group_supports(
+            info,
+            "map",
         )
-        supported = source_supported and self.new_backpack_var.get()
-        if not supported:
-            self.wild_equipment_drops_var.set(False)
+        available = bool(
+            info is None
+            or (
+                source_supported
+                and self.new_backpack_option_available(info)
+            )
+        )
+        if not available:
+            if info is not None:
+                self.wild_equipment_drops_var.set(False)
         self.wild_equipment_drops_check.configure(
-            state="normal" if supported else "disabled"
+            state="normal" if available else "disabled"
         )
         if info is None:
             self.wild_equipment_drops_hint_var.set(
-                "野怪装备掉落：请先预检 JASS/Lua 单图。"
+                "野怪装备掉落：可以直接勾选；预检后会检查地图是否支持。"
             )
             self.wild_equipment_drops_hint_label.configure(
-                foreground="#666666"
+                foreground="#8a5a00"
             )
         elif not source_supported:
             self.wild_equipment_drops_hint_var.set(
                 "仅支持 JASS/Lua 单图；战役请使用下一项“战役装备掉落”。"
+            )
+            self.wild_equipment_drops_hint_label.configure(
+                foreground="#8a5a00"
+            )
+        elif available and not self.new_backpack_var.get():
+            self.wild_equipment_drops_hint_var.set(
+                "可以直接勾选；会自动启用 Reforged 迁移、"
+                "新背包和装备栏。"
             )
             self.wild_equipment_drops_hint_label.configure(
                 foreground="#8a5a00"
@@ -1175,27 +1591,40 @@ class OfflineApp:
     def update_campaign_equipment_drops_capability(
         self, info: object | None
     ) -> None:
-        source_supported = bool(
-            info is not None
-            and getattr(info, "source_kind", "") == "campaign"
-            and getattr(info, "script_type", "") in ("jass", "lua")
+        source_supported = OfflineApp.source_group_supports(
+            info,
+            "campaign",
         )
-        supported = source_supported and self.new_backpack_var.get()
-        if not supported:
-            self.campaign_equipment_drops_var.set(False)
+        available = bool(
+            info is None
+            or (
+                source_supported
+                and self.new_backpack_option_available(info)
+            )
+        )
+        if not available:
+            if info is not None:
+                self.campaign_equipment_drops_var.set(False)
         self.campaign_equipment_drops_check.configure(
-            state="normal" if supported else "disabled"
+            state="normal" if available else "disabled"
         )
         if info is None:
             self.campaign_equipment_drops_hint_var.set(
-                "战役掉落：请先预检 JASS 或 Lua 战役。"
+                "战役装备掉落：可以直接勾选；预检后会检查战役是否支持。"
             )
             self.campaign_equipment_drops_hint_label.configure(
-                foreground="#666666"
+                foreground="#8a5a00"
             )
         elif not source_supported:
             self.campaign_equipment_drops_hint_var.set(
                 "仅战役可用；对战图请使用上一项野怪掉落。"
+            )
+            self.campaign_equipment_drops_hint_label.configure(
+                foreground="#8a5a00"
+            )
+        elif available and not self.new_backpack_var.get():
+            self.campaign_equipment_drops_hint_var.set(
+                "可以直接勾选；会自动启用必要的新背包功能。"
             )
             self.campaign_equipment_drops_hint_label.configure(
                 foreground="#8a5a00"
@@ -1220,15 +1649,74 @@ class OfflineApp:
         self.preflight_button.configure(state=state)
         self.build_button.configure(state=state)
         self.clear_cache_button.configure(state=state)
+        self.source_button.configure(state=state)
+        self.source_folder_button.configure(state=state)
+        self.output_button.configure(state=state)
+        self.source_entry.configure(state=state)
+        self.output_entry.configure(state=state)
+        source_is_folder = Path(self.source_var.get().strip()).is_dir()
+        self.recursive_check.configure(
+            state=(
+                "normal"
+                if not busy and source_is_folder
+                else "disabled"
+            )
+        )
         self.cancel_button.configure(state="normal" if busy else "disabled")
 
     def start_preflight(self) -> None:
         if self.worker and self.worker.is_alive():
             return
         source = Path(self.source_var.get().strip())
+        self.cancel_event.clear()
         self.preflight_info = None
         self.update_new_backpack_capability(None)
         self.set_busy(True)
+        if source.is_dir():
+            output_text = self.output_var.get().strip()
+            output_folder = (
+                Path(output_text)
+                if output_text
+                else default_batch_output_dir(source)
+            )
+            recursive = self.recursive_var.get()
+            try:
+                sources = discover_batch_sources(
+                    source,
+                    recursive=recursive,
+                    exclude_folder=output_folder,
+                )
+                if not sources:
+                    raise OfflineToolError(
+                        "所选文件夹中没有 .w3x/.w3m/.w3n 文件。"
+                    )
+            except Exception as exc:  # noqa: BLE001
+                self.status_var.set("预检查失败")
+                self.set_busy(False)
+                self.messagebox.showerror("预检查失败", str(exc))
+                return
+            self.status_var.set("正在批量预检查 %d 个文件…" % len(sources))
+
+            def work_batch() -> None:
+                infos = []
+                failures: list[BatchFailure] = []
+                for item in sources:
+                    if self.cancel_event.is_set():
+                        break
+                    try:
+                        infos.append(analyze_source(item))
+                    except Exception as exc:  # noqa: BLE001
+                        failures.append(BatchFailure(item, str(exc)))
+                payload = aggregate_batch_preflight(
+                    source,
+                    infos,
+                    failures,
+                )
+                self.events.put(("batch-preflight", payload))
+
+            self.worker = threading.Thread(target=work_batch, daemon=True)
+            self.worker.start()
+            return
         self.status_var.set("正在识别源文件…")
 
         def work() -> None:
@@ -1249,10 +1737,175 @@ class OfflineApp:
             return False
         return os.path.normcase(str(current)) == os.path.normcase(str(expected))
 
+    def start_batch_build(self, source: Path) -> None:
+        output = Path(self.output_var.get().strip())
+        if not output.name:
+            self.messagebox.showerror("路径错误", "请选择批量成品目录。")
+            return
+        if (
+            output.suffix.lower() in SOURCE_SUFFIXES
+            or (output.exists() and not output.is_dir())
+        ):
+            self.messagebox.showerror(
+                "路径错误",
+                "批量模式的成品路径必须是文件夹。",
+            )
+            return
+        try:
+            jobs = plan_batch_jobs(
+                source,
+                output,
+                recursive=self.recursive_var.get(),
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.messagebox.showerror("批量源错误", str(exc))
+            return
+        if not jobs:
+            self.messagebox.showerror(
+                "没有可处理文件",
+                "所选文件夹中没有 .w3x/.w3m/.w3n 文件。",
+            )
+            return
+        collisions = [job.output for job in jobs if job.output.exists()]
+        if collisions and not self.overwrite_var.get():
+            answer = self.messagebox.askyesno(
+                "批量成品已存在",
+                "有 %d 个目标文件已存在。是否将旧成品移入"
+                "可恢复目录后继续生成？" % len(collisions),
+            )
+            if not answer:
+                return
+            self.overwrite_var.set(True)
+        new_backpack = self.new_backpack_var.get()
+        new_backpack_panels = []
+        if new_backpack:
+            if (
+                self.wild_equipment_drops_var.get()
+                or self.campaign_equipment_drops_var.get()
+            ):
+                self.new_backpack_equipment_var.set(True)
+            for key, variable in (
+                ("inventory", self.new_backpack_inventory_var),
+                ("equipment", self.new_backpack_equipment_var),
+                ("stats", self.new_backpack_stats_var),
+                ("talents", self.new_backpack_talents_var),
+            ):
+                if variable.get():
+                    new_backpack_panels.append(key)
+            if not new_backpack_panels:
+                self.messagebox.showerror(
+                    "新背包设置",
+                    "新背包系统至少需要选择一个页签。",
+                )
+                return
+        target_client = OfflineApp.option_choice_value(
+            self.target_client_var.get()
+        )
+        builder_options = dict(
+            target_client=target_client,
+            compact_archive=self.compact_var.get(),
+            deep_compact=self.deep_compact_var.get(),
+            reforged_migrate=self.reforged_migrate_var.get(),
+            equipment_mode=OfflineApp.option_choice_value(
+                self.equipment_mode_var.get()
+            ),
+            remove_source_backpack_switch=(
+                self.remove_source_backpack_switch_var.get()
+            ),
+            new_backpack=new_backpack,
+            new_backpack_panels=tuple(new_backpack_panels),
+            universal_talents=self.universal_talents_var.get(),
+            talent_tree=TALENT_TREE_LABEL_TO_VALUE.get(
+                self.talent_tree_var.get(),
+                TALENT_TREE_DEFAULT,
+            ),
+            melee_hero_talents=self.melee_hero_talents_var.get(),
+            engineering_terminal=self.engineering_terminal_var.get(),
+            wild_equipment_drops=self.wild_equipment_drops_var.get(),
+            campaign_equipment_drops=(
+                self.campaign_equipment_drops_var.get()
+            ),
+            follow_game_graphics=self.follow_graphics_var.get(),
+            include_cinematic_chapters=(
+                self.include_cinematic_chapters_var.get()
+            ),
+            repair_saves=self.repair_saves_var.get(),
+        )
+        overwrite = self.overwrite_var.get()
+        doctor = self.doctor_var.get()
+        self.cancel_event.clear()
+        self.last_output = None
+        self.last_output_dir = output.resolve()
+        self.set_busy(True)
+        self.status_var.set("正在批量构建 0/%d…" % len(jobs))
+        self.append_log("=" * 72)
+        self.append_log(
+            "开始批量构建: %s（%d 个文件）" % (source, len(jobs))
+        )
+
+        def work() -> None:
+            summary = BatchBuildSummary(
+                source_folder=source.resolve(),
+                output_folder=output.resolve(),
+                total=len(jobs),
+            )
+            for index, job in enumerate(jobs, start=1):
+                if self.cancel_event.is_set():
+                    summary.cancelled = True
+                    break
+                self.events.put(
+                    ("batch-progress", (index, len(jobs), job.source))
+                )
+                self.put_log(
+                    "[%d/%d] %s"
+                    % (index, len(jobs), job.source.name)
+                )
+                try:
+                    builder = OfflineBuilder(
+                        self.put_log,
+                        **builder_options,
+                    )
+                    self.builder = builder
+                    result = builder.build(
+                        job.source,
+                        job.output,
+                        overwrite=overwrite,
+                        doctor=doctor,
+                    )
+                    summary.results.append(result)
+                    self.put_log(
+                        "[%d/%d] 成功: %s"
+                        % (index, len(jobs), job.output)
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    if self.cancel_event.is_set():
+                        summary.cancelled = True
+                    else:
+                        summary.failures.append(
+                            BatchFailure(job.source, str(exc))
+                        )
+                        self.put_log(
+                            "[%d/%d] 失败: %s"
+                            % (index, len(jobs), exc)
+                        )
+                finally:
+                    self.builder = None
+                if summary.cancelled:
+                    break
+            self.events.put(("batch-done", summary))
+
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
+
     def start_build(self) -> None:
         if self.worker and self.worker.is_alive():
             return
         source = Path(self.source_var.get().strip())
+        if source.is_dir():
+            self.start_batch_build(source)
+            return
+        self.cancel_event.clear()
+        self.last_output_dir = None
         output = Path(self.output_var.get().strip())
         if not output.name:
             self.messagebox.showerror("路径错误", "请选择成品路径。")
@@ -1266,9 +1919,9 @@ class OfflineApp:
                 return
             self.overwrite_var.set(True)
         new_backpack = self.new_backpack_var.get()
-        target_client = self.target_client_var.get().split(
-            "（", 1
-        )[0].strip().lower()
+        target_client = OfflineApp.option_choice_value(
+            self.target_client_var.get()
+        )
         new_backpack_panels = []
         if new_backpack:
             if (
@@ -1303,9 +1956,9 @@ class OfflineApp:
                 compact_archive=self.compact_var.get(),
                 deep_compact=self.deep_compact_var.get(),
                 reforged_migrate=self.reforged_migrate_var.get(),
-                equipment_mode=self.equipment_mode_var.get().split(
-                    "（", 1
-                )[0],
+                equipment_mode=OfflineApp.option_choice_value(
+                    self.equipment_mode_var.get()
+                ),
                 remove_source_backpack_switch=(
                     self.remove_source_backpack_switch_var.get()
                 ),
@@ -1350,6 +2003,7 @@ class OfflineApp:
         self.worker.start()
 
     def cancel(self) -> None:
+        self.cancel_event.set()
         if self.builder:
             self.status_var.set("正在停止…")
             self.builder.cancel()
@@ -1395,6 +2049,108 @@ class OfflineApp:
                     status = "预检查通过（新背包不可用）"
                 self.status_var.set(status)
                 self.set_busy(False)
+            elif kind == "batch-preflight":
+                if not self.preflight_source_is_current(payload.source):
+                    self.preflight_info = None
+                    self.update_new_backpack_capability(None)
+                    self.status_var.set("源文件夹已变化，请重新预检查")
+                    self.set_busy(False)
+                    continue
+                self.preflight_info = payload
+                self.update_new_backpack_capability(payload)
+                failed = len(payload.failures)
+                self.info_var.set(
+                    "%d 个可识别文件 路 %.1f MB 路 %s"
+                    % (
+                        len(payload.items),
+                        payload.source_bytes / 1048576,
+                        (
+                            "有 %d 个文件预检查失败" % failed
+                            if failed
+                            else "全部预检查通过"
+                        ),
+                    )
+                )
+                if failed:
+                    self.status_var.set(
+                        "批量预检查完成，%d 个成功，%d 个失败"
+                        % (len(payload.items), failed)
+                    )
+                elif payload.new_backpack_supported:
+                    self.status_var.set(
+                        "批量预检查通过（新背包可用于全部文件）"
+                    )
+                else:
+                    self.status_var.set("批量预检查通过")
+                self.set_busy(False)
+            elif kind == "batch-progress":
+                index, total, source = payload
+                self.status_var.set(
+                    "正在批量构建 %d/%d：%s"
+                    % (index, total, Path(source).name)
+                )
+                self.info_var.set(
+                    "当前文件 %d/%d：%s" % (index, total, source)
+                )
+            elif kind == "batch-done":
+                self.set_busy(False)
+                self.last_output = None
+                self.last_output_dir = payload.output_folder
+                success_count = len(payload.results)
+                failure_count = len(payload.failures)
+                if payload.cancelled:
+                    self.status_var.set(
+                        "批量已停止：%d 成功，%d 失败"
+                        % (success_count, failure_count)
+                    )
+                else:
+                    self.status_var.set(
+                        "批量完成：%d 成功，%d 失败"
+                        % (success_count, failure_count)
+                    )
+                self.info_var.set(
+                    "批量结果：%d 成功，%d 失败"
+                    % (success_count, failure_count)
+                )
+                self.append_log("=" * 72)
+                self.append_log(
+                    "批量结束：成功 %d，失败 %d，来源 %d"
+                    % (success_count, failure_count, payload.total)
+                )
+                for failure in payload.failures:
+                    self.append_log(
+                        "失败文件: %s\n原因: %s"
+                        % (failure.source, failure.message)
+                    )
+                failure_lines = [
+                    "%s\n  %s" % (failure.source.name, failure.message)
+                    for failure in payload.failures[:8]
+                ]
+                if failure_count > 8:
+                    failure_lines.append(
+                        "……另有 %d 个失败，请查看日志。"
+                        % (failure_count - 8)
+                    )
+                detail = (
+                    "输出目录：\n%s\n\n成功：%d\n失败：%d"
+                    % (
+                        payload.output_folder,
+                        success_count,
+                        failure_count,
+                    )
+                )
+                if failure_lines:
+                    detail += "\n\n失败文件：\n" + "\n".join(failure_lines)
+                if payload.cancelled:
+                    detail += "\n\n批次已停止，尚未处理的文件没有构建。"
+                    self.messagebox.showinfo("批量构建已停止", detail)
+                elif failure_count:
+                    self.messagebox.showerror(
+                        "批量构建完成，部分失败",
+                        detail,
+                    )
+                else:
+                    self.messagebox.showinfo("批量构建完成", detail)
             elif kind == "done":
                 self.status_var.set(
                     "构建及审计完成（%.1f 秒）"
@@ -1468,10 +2224,13 @@ class OfflineApp:
 
     def open_output(self) -> None:
         target = None
-        if self.last_output:
+        if self.last_output_dir and self.last_output_dir.exists():
+            target = self.last_output_dir
+        elif self.last_output:
             target = self.last_output.parent
         elif self.output_var.get():
-            target = Path(self.output_var.get()).parent
+            configured = Path(self.output_var.get())
+            target = configured if configured.is_dir() else configured.parent
         if target and target.exists():
             os.startfile(target)  # type: ignore[attr-defined]
 

@@ -59,7 +59,7 @@ def run(args: list[str]) -> None:
 def migrated_map_info(data: bytes, label: str) -> tuple[bytes, str]:
     if not data:
         raise SystemExit(label + ": missing war3map.w3i")
-    model = W3I.parse(data)
+    model, deviations = W3I.parse_tolerant(data)
     version = int(model.get("version", 0))
     if version < 18:
         raise SystemExit(
@@ -70,9 +70,13 @@ def migrated_map_info(data: bytes, label: str) -> tuple[bytes, str]:
         int(model.get("game_data_set", 0)),
         int(model.get("game_data_version", 0)),
     )
-    if version >= TARGET_MAP_INFO_VERSION and current == (
-        TARGET_GAME_DATA_SET,
-        TARGET_GAME_DATA_VERSION,
+    if (
+        version >= TARGET_MAP_INFO_VERSION
+        and current == (
+            TARGET_GAME_DATA_SET,
+            TARGET_GAME_DATA_VERSION,
+        )
+        and not deviations
     ):
         return data, "already v%d, data %d/%d" % (
             version,
@@ -93,13 +97,19 @@ def migrated_map_info(data: bytes, label: str) -> tuple[bytes, str]:
         int(checked.get("game_data_version", 0)),
     ) != (TARGET_GAME_DATA_SET, TARGET_GAME_DATA_VERSION):
         raise SystemExit(label + ": migrated game-data read-back failed")
-    return updated, "v%d, data %d/%d -> v%d, data %d/%d" % (
+    repaired = (
+        ", repaired %s" % ",".join(deviations)
+        if deviations
+        else ""
+    )
+    return updated, "v%d, data %d/%d -> v%d, data %d/%d%s" % (
         version,
         current[0],
         current[1],
         int(checked["version"]),
         TARGET_GAME_DATA_SET,
         TARGET_GAME_DATA_VERSION,
+        repaired,
     )
 
 

@@ -10,8 +10,8 @@ defensive towers plus the research hub.  The hub researches six native upgrades:
 
     R0EJ: all attack buildings' attack range +100 per level (5 levels)
     R0EK: all standard ranged units' attack range +100 per level (5 levels)
-    R0EL: all attack buildings' attack speed +20% per level (5 levels)
-    R0EM: all standard ranged units' attack speed +20% per level (5 levels)
+    R0EL: all attack buildings' attack speed +20% per level (20 levels)
+    R0EM: all standard ranged units' attack speed +20% per level (20 levels)
     R0EN: human/orc workers' gold harvest +10 per level (9 levels)
     R0EP: all construction starts at +10% progress per level (9 levels)
 
@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -76,6 +77,7 @@ MANAGED_TECH_IDS = (
     MINING_TECH_ID,
     CONSTRUCTION_SPEED_TECH_ID,
 )
+ATTACK_SPEED_TECH_MAX_LEVEL = 20
 OBSOLETE_TECH_IDS = ("R0EO",)
 OBSOLETE_TREE_IDS = {
     "war3map.w3q": OBSOLETE_TECH_IDS,
@@ -91,6 +93,8 @@ BUILDABLE_IDS = ",".join((HUB_ID,) + NATIVE_TOWER_IDS)
 BUILD_ICON = r"ReplaceableTextures\CommandButtons\BTNBasicStruct.blp"
 ITEM_ICON = BUILD_ICON
 HUB_ICON = r"ReplaceableTextures\CommandButtons\BTNArcaneSanctum.blp"
+HUB_PATHING_TEXTURE = r"PathTextures\12x12Simple.tga"
+HUB_COLLISION_SIZE = 144.0
 BUILDING_TECH_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNHumanWatchTower.blp"
 )
@@ -694,6 +698,8 @@ def build_object_files(
                 "umdl",
                 r"buildings\human\ArcaneSanctum\ArcaneSanctum.mdx",
             ),
+            mod("upat", HUB_PATHING_TEXTURE),
+            mod("ucol", HUB_COLLISION_SIZE, kind=O.T_UNREAL),
             mod("uaen", 0, kind=O.T_INT),
             mod("uabi", ""),
             mod("urac", "other"),
@@ -771,13 +777,13 @@ def build_object_files(
         "建筑强化火控",
         "建筑强化火控",
         "全部攻击建筑接入高循环火控机构。"
-        "|n每级攻击速度 +20%，最高 5 级。",
+        "|n每级攻击速度 +20%，最高 20 级。",
         0.20,
         BUILDING_TECH_ICON,
         "S",
         (2, 0),
         effect_code="rats",
-        max_level=5,
+        max_level=ATTACK_SPEED_TECH_MAX_LEVEL,
         modifier=0.20,
         gold_base=125,
         gold_mod=75,
@@ -791,13 +797,13 @@ def build_object_files(
         "分布式射速协议",
         "分布式射速协议",
         "全部远程作战单位接入协同射击网络。"
-        "|n每级攻击速度 +20%，最高 5 级。",
+        "|n每级攻击速度 +20%，最高 20 级。",
         0.20,
         UNIT_TECH_ICON,
         "A",
         (0, 1),
         effect_code="rats",
-        max_level=5,
+        max_level=ATTACK_SPEED_TECH_MAX_LEVEL,
         modifier=0.20,
         gold_base=125,
         gold_mod=75,
@@ -1019,7 +1025,7 @@ def encode_object_data(
     custom: list[dict[str, object]],
     extension: str,
 ) -> bytes:
-    """Encode v2/v3 object data, including one v3 item set per record."""
+    """Encode v1-v3 object data, including one v3 item set per record."""
 
     out = bytearray(struct.pack("<II", version, len(original)))
     out += b"".join(
@@ -1096,7 +1102,7 @@ def merge_object_files(
             object_extension
         ]
         _fresh_version, fresh_orig, fresh_custom = fresh_parsed[extension]
-        if source_version < 2 or source_version > 3:
+        if source_version < 1 or source_version > 3:
             raise RuntimeError(
                 "不支持合并 %s v%d 对象数据" % (extension, source_version)
             )
@@ -1153,9 +1159,15 @@ def _merge_record_sets(
 ) -> list[dict[str, object]]:
     """Collapse duplicate IDs and overlay fresh modified fields."""
 
+    def record_identity(record: dict[str, object]) -> str:
+        new_id = str(record["new"]).replace("\0", "")
+        if new_id:
+            return "custom:" + new_id
+        return "original:" + str(record["old"])
+
     merged: dict[str, dict[str, object]] = {}
     for record in [*source, *fresh]:
-        ident = str(record["new"])
+        ident = record_identity(record)
         if ident not in merged:
             merged[ident] = {
                 "old": record["old"],
@@ -1232,7 +1244,7 @@ def merge_or_replace_object_files(
                 "unsupported fresh %s object version %d"
                 % (extension, fresh_version)
             )
-        if source_version not in {2, 3}:
+        if source_version not in {1, 2, 3}:
             raise RuntimeError(
                 "unsupported %s object version %d"
                 % (extension, source_version)
@@ -1452,25 +1464,6 @@ function EET_GiveTerminal takes player p returns nothing
     set u = null
 endfunction
 
-function EET_OnChat takes nothing returns nothing
-    local string s = GetEventPlayerChatString()
-    local player p = GetTriggerPlayer()
-    local string arg
-    if StringLength(s) < 8 then
-        return
-    endif
-    if not EET_StrEqCI(SubString(s, 0, 7), "additem") then
-        return
-    endif
-    if SubString(s, 7, 8) != " " then
-        return
-    endif
-    set arg = SubString(s, 8, StringLength(s))
-    if arg == "卓越工程终端" or EET_StrEqCI(arg, "engineering terminal") or EET_StrEqCI(arg, "engineering") or EET_StrEqCI(arg, "eet") then
-        call EET_GiveTerminal(p)
-    endif
-endfunction
-
 function EET_HasEnabledRangedWeapon takes unit u returns boolean
     if BlzGetUnitWeaponBooleanField(u, UNIT_WEAPON_BF_ATTACKS_ENABLED, 0) and BlzGetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_RANGE, 0) >= 300.0 then
         return true
@@ -1623,25 +1616,13 @@ function EET_OnEngineeringResearch takes nothing returns nothing
 endfunction
 
 function EET_ShowReady takes nothing returns nothing
-    local integer i = 0
-    local player p
     call EET_RefreshAllBuildings()
     call EET_RefreshAllRangedUnits()
-    loop
-        exitwhen i >= bj_MAX_PLAYERS
-        set p = Player(i)
-        if GetPlayerController(p) == MAP_CONTROL_USER and GetPlayerSlotState(p) == PLAYER_SLOT_STATE_PLAYING then
-            call DisplayTextToPlayer(p, 0, 0, "|cff6295E3[卓越工程终端测试版]|r 输入 additem 卓越工程终端")
-        endif
-        set p = null
-        set i = i + 1
-    endloop
     call DestroyTimer(GetExpiredTimer())
 endfunction
 
 function EET_Init takes nothing returns nothing
     local integer i = 0
-    local trigger t = CreateTrigger()
     local trigger constructTrigger = CreateTrigger()
     local trigger constructionStartTrigger = CreateTrigger()
     local trigger researchTrigger = CreateTrigger()
@@ -1649,7 +1630,6 @@ function EET_Init takes nothing returns nothing
     local trigger summonTrigger = CreateTrigger()
     loop
         exitwhen i >= bj_MAX_PLAYERS
-        call TriggerRegisterPlayerChatEvent(t, Player(i), "additem", false)
         call TriggerRegisterPlayerUnitEvent(constructTrigger, Player(i), EVENT_PLAYER_UNIT_CONSTRUCT_FINISH, null)
         call TriggerRegisterPlayerUnitEvent(constructionStartTrigger, Player(i), EVENT_PLAYER_UNIT_CONSTRUCT_START, null)
         call TriggerRegisterPlayerUnitEvent(researchTrigger, Player(i), EVENT_PLAYER_UNIT_RESEARCH_FINISH, null)
@@ -1657,14 +1637,12 @@ function EET_Init takes nothing returns nothing
         call TriggerRegisterPlayerUnitEvent(summonTrigger, Player(i), EVENT_PLAYER_UNIT_SUMMON, null)
         set i = i + 1
     endloop
-    call TriggerAddAction(t, function EET_OnChat)
     call TriggerAddAction(constructTrigger, function EET_OnStructureConstruct)
     call TriggerAddAction(constructionStartTrigger, function EET_OnConstructionStart)
     call TriggerAddAction(researchTrigger, function EET_OnEngineeringResearch)
     call TriggerAddAction(trainTrigger, function EET_OnUnitTrainFinish)
     call TriggerAddAction(summonTrigger, function EET_OnUnitSummon)
     call TimerStart(CreateTimer(), 0.75, false, function EET_ShowReady)
-    set t = null
     set constructTrigger = null
     set constructionStartTrigger = null
     set researchTrigger = null
@@ -1679,10 +1657,21 @@ def _inject_global_declarations(text: str) -> str:
     if "group EET_EQUIP_GROUP = null" in text:
         return text
     first_function = text.find("function ")
-    global_start = text.find("globals", 0, first_function)
-    global_end = text.find("endglobals", global_start, first_function)
-    if first_function < 0 or global_start < 0 or global_end < 0:
+    if first_function < 0:
         raise RuntimeError("war3map.j globals boundary is missing")
+    global_start_match = re.search(
+        r"(?m)^[ \t]*globals[ \t]*(?://[^\r\n]*)?(?=\r?$)",
+        text[:first_function],
+    )
+    if global_start_match is None:
+        raise RuntimeError("war3map.j globals boundary is missing")
+    global_end_match = re.search(
+        r"(?m)^[ \t]*endglobals[ \t]*(?://[^\r\n]*)?(?=\r?$)",
+        text[global_start_match.end():first_function],
+    )
+    if global_end_match is None:
+        raise RuntimeError("war3map.j globals boundary is missing")
+    global_end = global_start_match.end() + global_end_match.start()
     newline = "\r\n" if "\r\n" in text else "\n"
     declarations = GLOBAL_DECLARATIONS.replace("\n", newline)
     return text[:global_end] + declarations + text[global_end:]
@@ -1742,19 +1731,52 @@ def patch_script(data: bytes) -> bytes:
     newline = "\r\n" if "\r\n" in text else "\n"
     module = SCRIPT_MODULE.replace("\n", newline)
     main_anchor = "function main takes nothing returns nothing"
-    init_anchor = "    call RunInitializationTriggers(  )"
     if text.count(main_anchor) != 1:
         raise RuntimeError("war3map.j 中 main 锚点数量异常")
-    if text.count(init_anchor) != 1:
+    main_start = text.index(main_anchor)
+    main_end = text.find("endfunction", main_start)
+    if main_end < 0:
+        raise RuntimeError("war3map.j 中 main 函数缺少 endfunction")
+    main_body = text[main_start:main_end]
+    init_patterns = (
+        re.compile(
+            r"(?m)^[ \t]*call[ \t]+RunInitializationTriggers"
+            r"[ \t]*\([ \t]*\)[ \t]*(?://[^\r\n]*)?(?=\r?$)"
+        ),
+        re.compile(
+            r"(?m)^[ \t]*call[ \t]+ConditionalTriggerExecute"
+            r"[ \t]*\([ \t]*gg_trg_Initialization[ \t]*\)"
+            r"[ \t]*(?://[^\r\n]*)?(?=\r?$)"
+        ),
+    )
+    init_matches = [
+        match
+        for pattern in init_patterns
+        for match in pattern.finditer(main_body)
+    ]
+    init_matches.sort(key=lambda match: match.start())
+    if len(init_matches) != 1:
         raise RuntimeError("war3map.j 中初始化锚点数量异常")
+    init_match = init_matches[0]
+    init_line = init_match.group(0)
+    indent_match = re.match(r"[ \t]*", init_line)
+    indent = indent_match.group(0) if indent_match else ""
+    init_replacement = (
+        init_line
+        + newline
+        + indent
+        + "call EET_Init()"
+    )
+    init_start = main_start + init_match.start()
+    init_end = main_start + init_match.end()
+    text = (
+        text[:init_start]
+        + init_replacement
+        + text[init_end:]
+    )
     text = text.replace(
         main_anchor,
         module + newline + newline + main_anchor,
-        1,
-    )
-    text = text.replace(
-        init_anchor,
-        init_anchor + newline + "    call EET_Init()",
         1,
     )
     text = _inject_global_declarations(text)
@@ -1797,11 +1819,27 @@ def validate_script(data: bytes) -> None:
         raise RuntimeError("EET_Init 定义数量不是 1")
     if data.count(b"call EET_Init()") != 1:
         raise RuntimeError("EET_Init 调用数量不是 1")
-    if b"additem \xe5\x8d\x93\xe8\xb6\x8a\xe5\xb7\xa5\xe7\xa8\x8b\xe7\xbb\x88\xe7\xab\xaf" not in data:
-        raise RuntimeError("启动提示缺少中文 additem 命令")
+    if "卓越工程终端测试版".encode("utf-8") in data:
+        raise RuntimeError("工程终端启动提示仍然存在")
+    if b"function EET_OnChat" in data:
+        raise RuntimeError("工程终端重复注册了 additem 聊天命令")
+    start_marker = b"// ==== ENGINEERING TERMINAL START ===="
+    end_marker = b"// ==== ENGINEERING TERMINAL END ===="
+    if data.count(start_marker) != 1 or data.count(end_marker) != 1:
+        raise RuntimeError("engineering terminal markers are not unique")
+    module_start = data.index(start_marker)
+    module_end = data.index(end_marker, module_start) + len(end_marker)
+    module = data[module_start:module_end]
+    harness = (
+        b"globals\n"
+        b"    group EET_EQUIP_GROUP = null\n"
+        b"    timer EET_EQUIP_TIMER = null\n"
+        b"endglobals\n\n"
+        + module
+    )
     with tempfile.TemporaryDirectory(prefix="eet-pjass-") as temp_name:
         script = Path(temp_name) / "war3map.j"
-        script.write_bytes(data)
+        script.write_bytes(harness)
         common = DOCTOR / "doctor" / "ref" / "3.0" / "common.j"
         blizzard = DOCTOR / "doctor" / "ref" / "3.0" / "blizzard.j"
         result = subprocess.run(
@@ -1911,6 +1949,14 @@ def verify_object_files(files: dict[str, bytes]) -> None:
             hub_fields.get("umdl"),
             r"buildings\human\ArcaneSanctum\ArcaneSanctum.mdx",
         ),
+        "hub.pathing_texture": (
+            hub_fields.get("upat"),
+            HUB_PATHING_TEXTURE,
+        ),
+        "hub.collision": (
+            hub_fields.get("ucol"),
+            HUB_COLLISION_SIZE,
+        ),
         "hub.attack_enabled": (hub_fields.get("uaen"), 0),
         "hub.abilities": (hub_fields.get("uabi"), ""),
         "hub.building": (hub_fields.get("ubdg"), 1),
@@ -1943,7 +1989,7 @@ def verify_object_files(files: dict[str, bytes]) -> None:
         ),
         "building_speed_tech.max_level": (
             building_speed_fields.get("glvl"),
-            5,
+            ATTACK_SPEED_TECH_MAX_LEVEL,
         ),
         "unit_speed_tech.effect": (
             unit_speed_fields.get("gef1"),
@@ -1959,7 +2005,7 @@ def verify_object_files(files: dict[str, bytes]) -> None:
         ),
         "unit_speed_tech.max_level": (
             unit_speed_fields.get("glvl"),
-            5,
+            ATTACK_SPEED_TECH_MAX_LEVEL,
         ),
         "mining_tech.effect": (mining_fields.get("gef1"), "rmin"),
         "mining_tech.base": (mining_fields.get("gba1"), 10.0),

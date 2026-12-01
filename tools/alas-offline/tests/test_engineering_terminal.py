@@ -31,7 +31,100 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn(b"\r\n", patched)
         self.assertEqual(patched.count(b"function EET_Init"), 1)
         self.assertEqual(patched.count(b"call EET_Init()"), 1)
-        self.assertIn("additem 卓越工程终端", patched.decode("utf-8"))
+        text = patched.decode("utf-8")
+        self.assertNotIn("卓越工程终端测试版", text)
+        self.assertNotIn("function EET_OnChat", text)
+        self.assertNotIn(
+            'TriggerRegisterPlayerChatEvent(t, Player(i), "additem"',
+            text,
+        )
+
+    def test_script_patch_accepts_compact_initialization_call(self) -> None:
+        source = (
+            "globals\r\nendglobals\r\n"
+            "function main takes nothing returns nothing\r\n"
+            "\tcall RunInitializationTriggers()\r\n"
+            "endfunction\r\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+        text = patched.decode("utf-8")
+
+        self.assertEqual(patched.count(b"call EET_Init()"), 1)
+        self.assertIn(
+            "\tcall RunInitializationTriggers()\r\n\tcall EET_Init()\r\n",
+            text,
+        )
+
+    def test_script_patch_accepts_inlined_initialization_call(self) -> None:
+        source = (
+            "globals\r\nendglobals\r\n"
+            "function main takes nothing returns nothing\r\n"
+            "    call InitCustomTriggers()\r\n"
+            "    call ConditionalTriggerExecute(gg_trg_Initialization) // INLINED!!\r\n"
+            "endfunction\r\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+        text = patched.decode("utf-8")
+
+        self.assertEqual(patched.count(b"call EET_Init()"), 1)
+        self.assertIn(
+            "    call ConditionalTriggerExecute(gg_trg_Initialization) "
+            "// INLINED!!\r\n"
+            "    call EET_Init()\r\n",
+            text,
+        )
+
+    def test_script_patch_rejects_duplicate_initialization_calls(self) -> None:
+        source = (
+            "function main takes nothing returns nothing\n"
+            "    call RunInitializationTriggers()\n"
+            "    call RunInitializationTriggers(  )\n"
+            "endfunction\n"
+        ).encode("utf-8")
+
+        with self.assertRaisesRegex(RuntimeError, "初始化锚点数量异常"):
+            EET.patch_script(source)
+
+    def test_validation_ignores_legacy_map_script_syntax(self) -> None:
+        source = (
+            "globals\n"
+            "    group yd_NullTempGroup\n"
+            "endglobals\n"
+            "function broken_legacy_source takes nothing returns nothing\n"
+            "    set value =\n"
+            "endfunction\n"
+            "function main takes nothing returns nothing\n"
+            "    call RunInitializationTriggers()\n"
+            "endfunction\n"
+        ).encode("utf-8")
+
+        EET.validate_script(EET.patch_script(source))
+
+    def test_global_declarations_ignore_commented_endglobals(self) -> None:
+        source = (
+            "globals\r\n"
+            "//globals from YDWEExample:\r\n"
+            "constant boolean LIBRARY_YDWEExample=true\r\n"
+            "//\r\n"
+            "//endglobals from YDWEExample\r\n"
+            "//globals from AnotherLibrary:\r\n"
+            "constant boolean LIBRARY_AnotherLibrary=true\r\n"
+            "//endglobals from AnotherLibrary\r\n"
+            "    boolean udg_Test= false\r\n"
+            "endglobals\r\n"
+            "function main takes nothing returns nothing\r\n"
+            "    call RunInitializationTriggers()\r\n"
+            "endfunction\r\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source).decode("utf-8")
+
+        self.assertIn("//endglobals from YDWEExample\r\n", patched)
+        self.assertNotIn("endglobals from YDWEExample\r\n    group", patched)
+        group_pos = patched.index("    group EET_EQUIP_GROUP = null")
+        timer_pos = patched.index("    timer EET_EQUIP_TIMER = null")
+        real_end_pos = patched.index("\r\nendglobals\r\n", timer_pos)
+        self.assertLess(group_pos, timer_pos)
+        self.assertLess(timer_pos, real_end_pos)
 
     def test_script_patch_rejects_duplicate_module(self) -> None:
         source = b"function EET_Init takes nothing returns nothing\nendfunction\n"
@@ -43,6 +136,51 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             EET.NATIVE_TOWER_IDS
         )
         self.assertEqual(EET.BUILDABLE_IDS, expected)
+
+    def test_hub_footprint_matches_arcane_sanctum_model(self) -> None:
+        source = (
+            APP_DIR / "build_engineering_terminal.py"
+        ).read_text(encoding="utf-8")
+        start = source.index("    hub = entry(")
+        end = source.index("    custom_units = []", start)
+        hub_block = source[start:end]
+
+        self.assertIn(
+            'mod("upat", HUB_PATHING_TEXTURE)',
+            hub_block,
+        )
+        self.assertIn(
+            'mod("ucol", HUB_COLLISION_SIZE, kind=O.T_UNREAL)',
+            hub_block,
+        )
+        self.assertNotIn('mod("upar",', hub_block)
+        self.assertNotIn('mod("upap",', hub_block)
+        self.assertEqual(
+            EET.HUB_PATHING_TEXTURE,
+            r"PathTextures\12x12Simple.tga",
+        )
+        self.assertEqual(EET.HUB_COLLISION_SIZE, 144.0)
+
+    def test_attack_speed_technologies_support_twenty_levels(self) -> None:
+        self.assertEqual(EET.ATTACK_SPEED_TECH_MAX_LEVEL, 20)
+        entry = EET._research_upgrade_entry(
+            "R0ZZ",
+            "测试攻速",
+            "测试攻速",
+            "测试攻速",
+            0.20,
+            EET.UNIT_TECH_ICON,
+            "T",
+            (0, 0),
+            effect_code="rats",
+            max_level=EET.ATTACK_SPEED_TECH_MAX_LEVEL,
+            modifier=0.20,
+        )
+        fields = EET._fields(entry)
+
+        self.assertEqual(fields["glvl"], 20)
+        self.assertEqual(fields[("gnam", 20)], "测试攻速")
+        self.assertEqual(fields[("gtp1", 20)], "测试攻速")
 
     def test_script_upgrade_replaces_existing_module(self) -> None:
         source = (
@@ -148,6 +286,68 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertTrue(table["n100"]["_is_custom"])
         self.assertEqual(table["n100"]["rangen1"], 550)
         self.assertEqual(table["n100"]["weaptp1"], "missile")
+
+    def test_w3t_v1_is_preserved_when_merging_fresh_objects(self) -> None:
+        source = EET.encode_object_data(
+            1,
+            [],
+            [
+                EET.entry(
+                    "ratc",
+                    "A001",
+                    [EET.mod("unam", "旧物品")],
+                )
+            ],
+            "w3t",
+        )
+        fresh = EET.encode_object_data(
+            2,
+            [],
+            [EET.entry("ratc", "A002", [EET.mod("unam", "新物品")])],
+            "w3t",
+        )
+
+        merged = EET.merge_or_replace_object_files(
+            {"w3t": source},
+            {"war3map.w3t": fresh},
+        )["war3map.w3t"]
+        version, _original, custom = EET.parse_object_data(merged, "w3t")
+
+        self.assertEqual(version, 1)
+        self.assertEqual(
+            {str(row["new"]) for row in custom},
+            {"A001", "A002"},
+        )
+
+    def test_original_records_with_null_new_ids_are_not_collapsed(
+        self,
+    ) -> None:
+        source = [
+            {
+                "old": "uslh",
+                "new": "\0\0\0\0",
+                "mods": [["upoi", 0, 0, 0, 1]],
+            },
+            {
+                "old": "usep",
+                "new": "\0\0\0\0",
+                "mods": [["upoi", 0, 0, 0, 1]],
+            },
+        ]
+        fresh = [
+            {
+                "old": "hpea",
+                "new": "\0\0\0\0",
+                "mods": [["upgr", 3, 0, 0, "R0EK,R0EM"]],
+            }
+        ]
+
+        merged = EET._merge_record_sets(source, fresh)
+        by_old = {str(row["old"]): row for row in merged}
+
+        self.assertEqual(set(by_old), {"uslh", "usep", "hpea"})
+        self.assertEqual(by_old["uslh"]["mods"][0][4], 1)
+        self.assertEqual(by_old["usep"]["mods"][0][4], 1)
 
     def test_range_refresh_is_limited_to_the_researching_player(self) -> None:
         script = EET.SCRIPT_MODULE

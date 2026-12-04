@@ -1428,16 +1428,49 @@ class EngineeringObjectDataTests(unittest.TestCase):
             self.files["war3map.w3a"],
             "w3a",
         )
+        rows_by_id = {str(row["new"]): row for row in abilities}
         by_id = {str(row["new"]): EET._fields(row) for row in abilities}
         for ability_id in EET.INCINERATE_MARKER_ABILITY_IDS:
             fields = by_id[ability_id]
+            self.assertEqual(rows_by_id[ability_id]["old"], "Afsh")
             self.assertEqual(fields["aare"], 0.0)
-            self.assertEqual(fields["Idet"], 0)
+            for index in range(1, 6):
+                self.assertEqual(fields[f"flk{index}"], 0.0)
+            self.assertNotIn("Idet", fields)
             self.assertEqual(fields["aite"], 0)
             self.assertEqual(fields["aher"], 0)
             self.assertEqual(fields["amcs"], 0)
             self.assertEqual(fields["aord"], "")
             self.assertEqual((fields["abpx"], fields["abpy"]), (0, 2))
+
+    def test_incinerate_tooltips_describe_each_level(self) -> None:
+        _, _, abilities = EET.parse_object_data(
+            self.files["war3map.w3a"],
+            "w3a",
+        )
+        by_id = {str(row["new"]): EET._fields(row) for row in abilities}
+
+        for level_index, ability_id in enumerate(
+            EET.INCINERATE_MARKER_ABILITY_IDS
+        ):
+            fields = by_id[ability_id]
+            tooltip = fields["aub1"]
+            self.assertEqual(fields["anam"], "燃灰")
+            self.assertNotIn("被动技能", tooltip)
+            self.assertIn(
+                f"{EET._format_incinerate_number(EET.INCINERATE_DAMAGE_PER_STACK[level_index])} × 当前层数",
+                tooltip,
+            )
+            self.assertIn(
+                f"{EET._format_incinerate_number(EET.INCINERATE_FULL_EXPLOSION_RADIUS[level_index])} 范围造成 "
+                f"{EET._format_incinerate_number(EET.INCINERATE_FULL_EXPLOSION_DAMAGE[level_index])} 伤害",
+                tooltip,
+            )
+            self.assertIn(
+                f"{EET._format_incinerate_number(EET.INCINERATE_HALF_EXPLOSION_RADIUS[level_index])} 范围造成 "
+                f"{EET._format_incinerate_number(EET.INCINERATE_HALF_EXPLOSION_DAMAGE[level_index])} 伤害",
+                tooltip,
+            )
 
     def test_fire_tower_runtime_has_no_preload_logging(self) -> None:
         source = (

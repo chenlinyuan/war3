@@ -55,7 +55,7 @@ FIRE_BURN_ABILITY_ID = "A1B2"
 FIRE_BURN_BASE_ID = "ANba"
 FIRE_BURN_ORDER = "blackarrow"
 INCINERATE_MARKER_ABILITY_ID = "A1C6"
-INCINERATE_MARKER_BASE_ID = "AIta"
+INCINERATE_MARKER_BASE_ID = "Afsh"
 INCINERATE_MARKER_ABILITY_IDS = (
     INCINERATE_MARKER_ABILITY_ID,
     "A1C7",
@@ -111,6 +111,40 @@ FROST_ATTACK_ABILITY_IDS = (
 TOWER_SKILL_RATES = (1.0, 1.10, 1.22, 1.36, 1.52, 1.70)
 FIRE_BURN_DAMAGE_BONUSES = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0)
 FIRE_BURN_TARGETS_ALLOWED = "air,ground,enemy,organic,neutral"
+INCINERATE_DAMAGE_PER_STACK = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0)
+INCINERATE_FULL_EXPLOSION_DAMAGE = (30.0, 33.0, 36.6, 40.8, 45.6, 51.0)
+INCINERATE_FULL_EXPLOSION_RADIUS = (
+    120.0,
+    132.0,
+    146.4,
+    163.2,
+    182.4,
+    204.0,
+)
+INCINERATE_HALF_EXPLOSION_DAMAGE = (
+    15.0,
+    16.5,
+    18.3,
+    20.4,
+    22.8,
+    25.5,
+)
+INCINERATE_HALF_EXPLOSION_RADIUS = (
+    240.0,
+    264.0,
+    292.8,
+    326.4,
+    364.8,
+    408.0,
+)
+INCINERATE_EXPLOSION_DELAY = (
+    0.20,
+    0.22,
+    0.244,
+    0.272,
+    0.304,
+    0.34,
+)
 TOWER_GLOBAL_ATTACK_SPEED_FACTOR = 2.0
 TOWER_INVENTORY_ABILITY_IDS = (
     "A1BB",
@@ -850,6 +884,33 @@ def _tower_level_name(tower_name: str, level_index: int) -> str:
     return prefix + tower_name if prefix else tower_name
 
 
+def _format_incinerate_number(value: float) -> str:
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
+def _incinerate_tooltip(level_index: int) -> str:
+    return (
+        "每次攻击额外造成 "
+        f"{_format_incinerate_number(INCINERATE_DAMAGE_PER_STACK[level_index])}"
+        " × 当前层数的火焰伤害。"
+        "|n4 秒内连续命中同一目标可以叠层，最多 100 层。"
+        "|n效果期间目标死亡时爆炸，延迟 "
+        f"{_format_incinerate_number(INCINERATE_EXPLOSION_DELAY[level_index])}"
+        " 秒："
+        "|n内圈 "
+        f"{_format_incinerate_number(INCINERATE_FULL_EXPLOSION_RADIUS[level_index])}"
+        " 范围造成 "
+        f"{_format_incinerate_number(INCINERATE_FULL_EXPLOSION_DAMAGE[level_index])}"
+        " 伤害；"
+        "|n外圈 "
+        f"{_format_incinerate_number(INCINERATE_HALF_EXPLOSION_RADIUS[level_index])}"
+        " 范围造成 "
+        f"{_format_incinerate_number(INCINERATE_HALF_EXPLOSION_DAMAGE[level_index])}"
+        " 伤害。"
+        "|n伤害受目标火焰/魔法抗性影响。"
+    )
+
+
 def _tower_level_upgrade_cost(
     tower_id: str,
     level_index: int,
@@ -1543,7 +1604,11 @@ def build_object_files(
                 level=1,
             ),
             mod("aare", 0.0, kind=O.T_UNREAL, level=1),
-            mod("Idet", 0, kind=O.T_INT, level=1),
+            mod("flk1", 0.0, kind=O.T_UNREAL, level=1, column=1),
+            mod("flk2", 0.0, kind=O.T_UNREAL, level=1, column=2),
+            mod("flk3", 0.0, kind=O.T_UNREAL, level=1, column=3),
+            mod("flk4", 0.0, kind=O.T_UNREAL, level=1, column=4),
+            mod("flk5", 0.0, kind=O.T_UNREAL, level=1, column=5),
             mod("amcs", 0, kind=O.T_INT, level=1),
             mod("aite", 0, kind=O.T_INT),
             mod("aher", 0, kind=O.T_INT),
@@ -1579,6 +1644,15 @@ def build_object_files(
                     "连续攻击同一目标会叠加燃灰伤害；"
                     "目标死亡时对周围敌人造成范围伤害。"
                 )
+
+    for level_index, ability_record in enumerate(
+        liquid_fire_level_abilities
+    ):
+        for mod_data in ability_record["mods"]:
+            if str(mod_data[0]) in {"anam", "atp1"}:
+                mod_data[4] = "燃灰"
+            elif str(mod_data[0]) == "aub1":
+                mod_data[4] = _incinerate_tooltip(level_index)
 
     robot_summon_buff = entry(
         "BIsh",
@@ -4354,14 +4428,21 @@ def verify_object_files(
                 ability_id + " is not using the autocast hero test path"
             )
 
-    marker_fields = _fields(
-        abilities_by_id[INCINERATE_MARKER_ABILITY_ID]
-    )
+    marker_record = abilities_by_id[INCINERATE_MARKER_ABILITY_ID]
+    if marker_record.get("old") != INCINERATE_MARKER_BASE_ID:
+        raise RuntimeError("incinerate marker has the wrong base ability")
+    marker_fields = _fields(marker_record)
     expected_marker_data = {
         "aare": 0.0,
-        "Idet": 0,
+        "flk1": 0.0,
+        "flk2": 0.0,
+        "flk3": 0.0,
+        "flk4": 0.0,
+        "flk5": 0.0,
         "aord": "",
         "ahky": "",
+        "areq": "",
+        "arqa": 0,
         "amcs": 0,
         "aite": 0,
         "aher": 0,
@@ -4382,12 +4463,40 @@ def verify_object_files(
         fields = _fields(abilities_by_id[ability_id])
         if (
             fields.get("aare") != 0.0
-            or fields.get("Idet") != 0
+            or any(fields.get(f"flk{index}") != 0.0 for index in range(1, 6))
             or fields.get("aite") != 0
             or fields.get("aher") != 0
         ):
             raise RuntimeError(
                 ability_id + " is not a visible inert unit passive"
+            )
+        tooltip = str(fields.get("aub1", ""))
+        level_index = INCINERATE_MARKER_ABILITY_IDS.index(ability_id)
+        expected_fragments = (
+            _format_incinerate_number(
+                INCINERATE_DAMAGE_PER_STACK[level_index]
+            )
+            + " × 当前层数",
+            _format_incinerate_number(
+                INCINERATE_FULL_EXPLOSION_RADIUS[level_index]
+            )
+            + " 范围造成 "
+            + _format_incinerate_number(
+                INCINERATE_FULL_EXPLOSION_DAMAGE[level_index]
+            )
+            + " 伤害",
+            _format_incinerate_number(
+                INCINERATE_HALF_EXPLOSION_RADIUS[level_index]
+            )
+            + " 范围造成 "
+            + _format_incinerate_number(
+                INCINERATE_HALF_EXPLOSION_DAMAGE[level_index]
+            )
+            + " 伤害",
+        )
+        if any(fragment not in tooltip for fragment in expected_fragments):
+            raise RuntimeError(
+                ability_id + " has an incomplete incinerate tooltip"
             )
 
     summon_fields = _fields(abilities_by_id[ROBOT_SUMMON_ABILITY_ID])

@@ -1,19 +1,13 @@
-"""Build the Lost Temple LV engineering-terminal test map.
+"""Build the Lost Temple LV engineering builder objects.
 
-The generated equipment follows the Knight's Javelin pattern:
+The summoned engineering robot owns the native build command and a five-entry
+``ubui`` list. Each tower has an independent six-level upgrade chain. Five
+era researches grant all towers +100 range and +20% attack speed while
+unlocking the corresponding tower level.
 
-    item iabi -> A0EJ (Build, Neutral) -> hero command card
-
-The item grants "Engineering Deployment" while equipped.  That command card
-ability reads the hero's Builds list and can place the four races' native
-defensive towers plus the research hub.  The hub researches six native upgrades:
-
-    R0EJ: all attack buildings' attack range +100 per level (5 levels)
-    R0EK: all standard ranged units' attack range +100 per level (5 levels)
-    R0EL: all attack buildings' attack speed +20% per level (20 levels)
-    R0EM: all standard ranged units' attack speed +20% per level (20 levels)
-    R0EN: human/orc workers' gold harvest +10 per level (9 levels)
-    R0EP: all construction starts at +10% progress per level (9 levels)
+No engineering JASS module is injected. The removed unit-range, unit-speed,
+mining and construction-speed implementations are documented in
+``docs/卓越工程枢纽-旧全局科技实现备份.md``.
 
 Usage:
     python tools/alas-offline/build_engineering_terminal.py \
@@ -56,10 +50,95 @@ from doctor.data.objects import GameBase  # noqa: E402
 
 ITEM_ID = "I0EJ"
 BUILD_ABILITY_ID = "A0EJ"
-HUB_ID = "nbt1"
+TEST_BUILD_ABILITY_ID = "A1B1"
+FIRE_BURN_ABILITY_ID = "A1B2"
+FIRE_BURN_BASE_ID = "ANba"
+FIRE_BURN_ORDER = "blackarrow"
+INCINERATE_MARKER_ABILITY_ID = "A1C6"
+INCINERATE_MARKER_BASE_ID = "AIta"
+INCINERATE_MARKER_ABILITY_IDS = (
+    INCINERATE_MARKER_ABILITY_ID,
+    "A1C7",
+    "A1C8",
+    "A1C9",
+    "A1CA",
+    "A1CB",
+)
+INCINERATE_MARKER_ICON = (
+    r"ReplaceableTextures\PassiveButtons\PASBTNIncinerate.blp"
+)
+ROBOT_SUMMON_ABILITY_ID = "A1B3"
+ROBOT_FRENZY_ABILITY_ID = "A1B4"
+ROBOT_REPAIR_ABILITY_ID = "A1B5"
+ROBOT_REPAIR_BASE_ID = "Ahrp"
+ROBOT_HARVEST_ABILITY_ID = "A1B8"
+ROBOT_HARVEST_BASE_ID = "Ahar"
+SKY_SPLASH_ABILITY_ID = "A1B6"
+EARTH_SPLASH_ABILITY_ID = "A1B7"
+FROST_ATTACK_ABILITY_ID = "Afra"
+SKY_SPLASH_ABILITY_IDS = (
+    SKY_SPLASH_ABILITY_ID,
+    "A1BH",
+    "A1BI",
+    "A1BJ",
+    "A1BK",
+    "A1BL",
+)
+EARTH_SPLASH_ABILITY_IDS = (
+    EARTH_SPLASH_ABILITY_ID,
+    "A1BN",
+    "A1BO",
+    "A1BP",
+    "A1BQ",
+    "A1BR",
+)
+FIRE_BURN_ABILITY_IDS = (
+    FIRE_BURN_ABILITY_ID,
+    "A1BT",
+    "A1BU",
+    "A1BV",
+    "A1BW",
+    "A1BX",
+)
+FROST_ATTACK_ABILITY_IDS = (
+    FROST_ATTACK_ABILITY_ID,
+    "A1BZ",
+    "A1C0",
+    "A1C1",
+    "A1C2",
+    "A1C3",
+)
+TOWER_SKILL_RATES = (1.0, 1.10, 1.22, 1.36, 1.52, 1.70)
+FIRE_BURN_DAMAGE_BONUSES = (2.0, 3.0, 4.0, 5.0, 6.0, 7.0)
+FIRE_BURN_TARGETS_ALLOWED = "air,ground,enemy,organic,neutral"
+TOWER_GLOBAL_ATTACK_SPEED_FACTOR = 2.0
+TOWER_INVENTORY_ABILITY_IDS = (
+    "A1BB",
+    "A1BC",
+    "A1BD",
+    "A1BE",
+    "A1BF",
+    "A1BG",
+)
+TOWER_ITEM_SLOT_COUNTS = (1, 2, 3, 4, 5, 6)
+ROBOT_SUMMON_BUFF_ID = "B64F"
+HUB_ID = "hB0E"
+EXCELLENT_HUB_ID = "hB0G"
+HUB_BASE_ID = "hars"
+HUB_BUILD_GOLD = 200
+HUB_BUILD_LUMBER = 100
+HUB_BUILD_TIME = 8
+EXCELLENT_HUB_UPGRADE_GOLD = 300
+EXCELLENT_HUB_UPGRADE_LUMBER = 150
+EXCELLENT_HUB_UPGRADE_TIME = 12
+ROBOT_UNIT_ID = "hB0D"
+EXCELLENT_ROBOT_UNIT_ID = "hB0F"
+ROBOT_BASE_ID = "ncg1"
 BUILD_HUB_ABILITY_ID = "A0E5"
 BUILD_ITEM_ABILITY_IDS = (BUILD_ABILITY_ID,)
 BUILD_TOWER_ABILITY_IDS = ("A0E6", "A0E7", "A0E8", "A0E9")
+TOWER_TECH_IDS = ("R0EQ", "R0ER", "R0ES", "R0ET", "R0EU")
+TOWER_AUTH_TECH_ID = "R0EV"
 BUILDING_TECH_ID = "R0EJ"
 UNIT_TECH_ID = "R0EK"
 BUILDING_SPEED_TECH_ID = "R0EL"
@@ -69,26 +148,195 @@ CONSTRUCTION_SPEED_TECH_ID = "R0EP"
 NATIVE_TOWER_IDS = ("hgtw", "owtw", "uzg1", "etrp")
 BUILD_UNIT_IDS = (HUB_ID,) + NATIVE_TOWER_IDS
 OBSOLETE_TOWER_IDS = ("B0EJ", "B0E2", "B0E3", "B0E4")
-MANAGED_TECH_IDS = (
-    BUILDING_TECH_ID,
+LEGACY_BUILD_LIST_IDS = ("B0EJ", "B0E2", "B0E3", "B0E4")
+MANAGED_TECH_IDS = TOWER_TECH_IDS
+LEGACY_GLOBAL_TECH_IDS = (
     UNIT_TECH_ID,
-    BUILDING_SPEED_TECH_ID,
     UNIT_SPEED_TECH_ID,
     MINING_TECH_ID,
     CONSTRUCTION_SPEED_TECH_ID,
 )
 ATTACK_SPEED_TECH_MAX_LEVEL = 20
-OBSOLETE_TECH_IDS = ("R0EO",)
+BUILDING_RANGE_TECH_MAX_LEVEL = 5
+UNIT_RANGE_TECH_MAX_LEVEL = 5
+RANGE_TECH_BONUS_PER_LEVEL = 100.0
+UNIT_PRESET_ACQUIRE_BONUS_RATE = 0.5
+OBSOLETE_TECH_IDS = (
+    "R0EJ",
+    "R0EL",
+    "R0EO",
+) + LEGACY_GLOBAL_TECH_IDS
 OBSOLETE_TREE_IDS = {
     "war3map.w3q": OBSOLETE_TECH_IDS,
+    "war3map.w3a": (
+        "A0EJ",
+        "A0E5",
+        "A0E6",
+        "A0E7",
+        "A0E8",
+        "A0E9",
+    ),
+    "war3map.w3t": ("I0EJ",),
 }
 
 TOWER_DEFINITIONS = (
-    ("B0E2", "hgtw", "卓越警戒塔", "建造卓越警戒塔", "G", (0, 0)),
-    ("B0E3", "hatw", "卓越奥术塔", "建造卓越奥术塔", "N", (1, 0)),
-    ("B0E4", "hctw", "卓越火炮塔", "建造卓越火炮塔", "C", (2, 0)),
+    ("hB0A", "negm", "天怒塔", "建造天怒塔", "A", (1, 0)),
+    ("hB0B", "negf", "地怒塔", "建造地怒塔", "G", (2, 0)),
+    ("hB07", "ndt1", "冰霜塔", "建造冰霜塔", "F", (0, 1)),
+    ("hB08", "nft1", "火焰塔", "建造火焰塔", "R", (1, 1)),
+    ("hB09", "ntt1", "死亡塔", "建造死亡塔", "D", (2, 1)),
 )
-BUILDABLE_IDS = ",".join((HUB_ID,) + NATIVE_TOWER_IDS)
+TOWER_LEVEL_IDS = {
+    "hB0A": ("hB0A", "hB10", "hB11", "hB12", "hB13", "hB14"),
+    "hB0B": ("hB0B", "hB15", "hB16", "hB17", "hB18", "hB19"),
+    "hB07": ("hB07", "hB20", "hB21", "hB22", "hB23", "hB24"),
+    "hB08": ("hB08", "hB25", "hB26", "hB27", "hB28", "hB29"),
+    "hB09": ("hB09", "hB30", "hB31", "hB32", "hB33", "hB34"),
+}
+TOWER_LEVEL_PREFIXES = ("", "Delta ", "Alpha ", "Sigma ", "卓越", "Omega ")
+TOWER_LEVEL_BUILD_TIMES = (4, 15, 22, 32, 45, 60)
+TOWER_LEVEL_COST_RATES = (1.0, 0.5, 0.8, 1.2, 1.8, 2.7)
+TOWER_LEVEL_DAMAGE_RATES = (
+    1.0,
+    1.05,
+    1.05 * 1.12,
+    1.05 * 1.12 * 1.25,
+    1.05 * 1.12 * 1.25 * 1.20,
+    1.05 * 1.12 * 1.25 * 1.20 * 1.40,
+)
+TOWER_LEVEL_ATTACK_RATES = (
+    1.0,
+    1.0,
+    1.04,
+    1.04 * 1.07,
+    1.04 * 1.07 * 1.04,
+    1.04 * 1.07 * 1.04 * 1.07,
+)
+TOWER_LEVEL_HP_RATES = (
+    1.0,
+    1.10,
+    1.10 * 1.10,
+    1.10 * 1.10 * 1.20,
+    1.10 * 1.10 * 1.20 * 1.15,
+    1.10 * 1.10 * 1.20 * 1.15 * 1.25,
+)
+TOWER_LEVEL_ARMOR = (0, 0, 1, 1, 1, 2)
+TOWER_LEVEL_TECH_REQUIREMENTS = (
+    (),
+    ("R0EQ",),
+    ("R0ER",),
+    ("R0ES",),
+    ("R0ET",),
+    ("R0EU",),
+)
+TOWER_BASE_AVERAGE_DAMAGE = {
+    "hB0A": 30.0,
+    "hB0B": 34.0,
+    "hB07": 25.0,
+    "hB08": 25.0,
+    "hB09": 25.0,
+}
+TOWER_BASE_HP = {
+    "hB0A": 450.0,
+    "hB0B": 550.0,
+    "hB07": 500.0,
+    "hB08": 500.0,
+    "hB09": 500.0,
+}
+TOWER_BASE_COOLDOWN = {
+    "hB0A": 1.2,
+    "hB0B": 1.0,
+    "hB07": 1.0,
+    "hB08": 1.0,
+    "hB09": 1.0,
+}
+TOWER_BASE_ARMOR = {
+    "hB0A": 5,
+    "hB0B": 5,
+    "hB07": 5,
+    "hB08": 5,
+    "hB09": 5,
+}
+TOWER_BASE_RANGE = {
+    "hB0A": 700.0,
+    "hB0B": 600.0,
+    "hB07": 600.0,
+    "hB08": 600.0,
+    "hB09": 600.0,
+}
+TOWER_TECH_DEFINITIONS = (
+    ("R0EQ", "Delta 防御科技", "D", (0, 0), 200, 80, 60, ()),
+    ("R0ER", "Alpha 防御科技", "A", (1, 0), 450, 180, 90, ("R0EQ",)),
+    ("R0ES", "Sigma 防御科技", "S", (2, 0), 900, 360, 150, ("R0ER",)),
+    ("R0ET", "卓越防御科技", "E", (3, 0), 1800, 720, 240, ("R0ES",)),
+    ("R0EU", "Omega 防御科技", "O", (0, 1), 3600, 1440, 360, ("R0ET",)),
+)
+HIGH_TOWER_TECH_IDS = ("R0ES", "R0ET", "R0EU")
+ALPHA_HUB_TECH_IDS = ("R0EQ", "R0ER")
+TOWER_TECH_NAMES = {
+    upgrade_id: name
+    for upgrade_id, name, *_rest in TOWER_TECH_DEFINITIONS
+}
+FROST_TOWER_ID = "hB07"
+FIRE_TOWER_ID = "hB08"
+EARTH_TOWER_ID = "hB0B"
+SKY_TOWER_ID = "hB0A"
+DEATH_TOWER_ID = "hB09"
+DEATH_TOWER_DETECTION_ABILITY_ID = "A1C5"
+DEATH_TOWER_NIGHT_SIGHT = 1800
+EARTH_TOWER_WEAPON_TARGETS = "ground,tree,structure,item,ward"
+EARTH_TOWER_SPLASH_WEAPON_TYPE = "msplash"
+EARTH_TOWER_SPLASH_TARGETS = (
+    "ground,structure,debris,tree,wall,enemy,neutral,ward"
+)
+EARTH_TOWER_FULL_DAMAGE_RADII = (100, 110, 122, 136, 152, 170)
+EARTH_TOWER_MEDIUM_DAMAGE_RADII = (200, 220, 244, 272, 304, 340)
+EARTH_TOWER_SMALL_DAMAGE_RADII = (300, 330, 366, 408, 456, 510)
+EARTH_TOWER_MEDIUM_DAMAGE_FACTOR = 0.50
+EARTH_TOWER_SMALL_DAMAGE_FACTOR = 0.25
+SKY_TOWER_WEAPON_TARGETS = "air"
+SKY_TOWER_SPLASH_WEAPON_TYPE = "msplash"
+SKY_TOWER_SPLASH_TARGETS = "air,enemy,neutral"
+SKY_TOWER_FULL_DAMAGE_RADII = (75, 83, 92, 102, 114, 128)
+SKY_TOWER_MEDIUM_DAMAGE_RADII = (150, 165, 183, 204, 228, 255)
+SKY_TOWER_SMALL_DAMAGE_RADII = (225, 248, 275, 306, 342, 383)
+SKY_TOWER_MEDIUM_DAMAGE_FACTOR = 0.50
+SKY_TOWER_SMALL_DAMAGE_FACTOR = 0.25
+TOWER_EXTRA_ABILITIES = {
+    FROST_TOWER_ID: (FROST_ATTACK_ABILITY_ID,),
+    FIRE_TOWER_ID: (INCINERATE_MARKER_ABILITY_ID,),
+    "hB09": (
+        DEATH_TOWER_DETECTION_ABILITY_ID,
+        FIRE_BURN_ABILITY_ID,
+    ),
+}
+TOWER_DAMAGE_PLUS = {
+    "hB0A": 24,
+    "hB0B": 28,
+}
+TOWER_BUILD_COSTS = {
+    "hB0A": (145, 55),
+    "hB0B": (165, 65),
+    "hB07": (175, 70),
+    "hB08": (195, 80),
+    "hB09": (220, 95),
+}
+RESOURCE_MODE_AUTO = "auto"
+RESOURCE_MODE_GOLD_LUMBER = "gold_lumber"
+RESOURCE_MODE_GOLD_ONLY = "gold_only"
+RESOURCE_MODE_CHOICES = (
+    RESOURCE_MODE_AUTO,
+    RESOURCE_MODE_GOLD_LUMBER,
+    RESOURCE_MODE_GOLD_ONLY,
+)
+LUMBER_TO_GOLD_RATE = 2
+FIRE_BURN_ICON = (
+    r"ReplaceableTextures\CommandButtons\BTNTheBlackArrowOnOff.blp"
+)
+TOWER_PREVENT_PLACEMENT = "unbuildable"
+BUILDABLE_IDS = ",".join(
+    (HUB_ID,) + tuple(row[0] for row in TOWER_DEFINITIONS)
+)
 
 BUILD_ICON = r"ReplaceableTextures\CommandButtons\BTNBasicStruct.blp"
 ITEM_ICON = BUILD_ICON
@@ -102,20 +350,15 @@ UNIT_TECH_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNRifleman.blp"
 )
 ITEM_MODEL = r"Objects\InventoryItems\ItemTrinket\ItemTrinket2.mdl"
-
-PLAYER_RACES = {"human", "orc", "undead", "nightelf"}
-RANGED_WEAPON_TYPES = {
-    "missile",
-    "instant",
-    "artillery",
-    "msplash",
-    "mline",
-}
-MARKER = "EET_Init"
-GLOBAL_DECLARATIONS = (
-    "\n    group EET_EQUIP_GROUP = null"
-    "\n    timer EET_EQUIP_TIMER = null\n"
+ROBOT_ICON = (
+    r"ReplaceableTextures\CommandButtons\BTNClockwerkGoblin.blp"
 )
+REPAIR_WRENCH_MODEL = (
+    r"Abilities\Spells\Other\Repair\RepairWrench.mdx"
+)
+
+MARKER = "EET_Init"
+ROBOT_MARKER = "EEB_RobotInit"
 LEVEL_EXTENSIONS = {"w3a", "w3q", "w3d"}
 
 
@@ -142,11 +385,118 @@ def entry(old: str, new: str, mods: list[list[object]]) -> dict[str, object]:
     return {"old": old, "new": new, "mods": mods}
 
 
+def _copy_entry_fields(
+    template: dict[str, object],
+    new_id: str,
+    overrides: dict[str, object],
+) -> dict[str, object]:
+    mods = [list(mod_data) for mod_data in template["mods"]]
+    replaced: set[str] = set()
+    for mod_data in mods:
+        field_id = str(mod_data[0])
+        if field_id in overrides and field_id not in replaced:
+            mod_data[4] = overrides[field_id]
+            replaced.add(field_id)
+    for field_id, value in overrides.items():
+        if field_id not in replaced:
+            mods.append(mod(field_id, value))
+    return {
+        "old": template["old"],
+        "new": new_id,
+        "mods": mods,
+    }
+
+
 def _number(value: object) -> float:
     try:
         return float(str(value).strip())
     except ValueError:
         return 0.0
+
+
+def normalize_resource_mode(value: str) -> str:
+    mode = str(value or RESOURCE_MODE_AUTO).strip().lower()
+    if mode not in RESOURCE_MODE_CHOICES:
+        raise RuntimeError("unknown resource mode: " + mode)
+    return mode
+
+
+def detect_lumber_economy(source_script: bytes) -> bool:
+    """Return true only for maps with positive standard-lumber evidence."""
+
+    text = source_script.decode("latin-1", "replace").lower()
+    if "meleestartingresources" in text:
+        return True
+    if "player_state_resource_lumber" not in text:
+        return False
+    return any(
+        marker in text
+        for marker in (
+            "setplayerstate",
+            "adjustplayerstate",
+            "setplayerstatebj",
+            "adjustplayerstatebj",
+        )
+    )
+
+
+def resolve_resource_mode(
+    requested_mode: str,
+    source_script: bytes,
+) -> str:
+    mode = normalize_resource_mode(requested_mode)
+    if mode == RESOURCE_MODE_AUTO:
+        return (
+            RESOURCE_MODE_GOLD_LUMBER
+            if detect_lumber_economy(source_script)
+            else RESOURCE_MODE_GOLD_ONLY
+        )
+    return mode
+
+
+def resource_cost(
+    gold: int,
+    lumber: int,
+    mode: str,
+) -> tuple[int, int]:
+    normalized = normalize_resource_mode(mode)
+    if normalized == RESOURCE_MODE_GOLD_ONLY:
+        return gold + lumber * LUMBER_TO_GOLD_RATE, 0
+    if normalized == RESOURCE_MODE_AUTO:
+        raise RuntimeError("auto resource mode must be resolved first")
+    return gold, lumber
+
+
+def _active_weapon_ranges(row: dict[str, object]) -> list[float]:
+    enabled_weapons = int(_number(row.get("weapson", "0")))
+    ranges: list[float] = []
+    for index, field in enumerate(("rangen1", "rangen2")):
+        if not enabled_weapons & (1 << index):
+            continue
+        attack_range = _number(row.get(field, "0"))
+        if attack_range > 0:
+            ranges.append(attack_range)
+    return ranges
+
+
+def preset_building_acquire_range(row: dict[str, object]) -> float:
+    """Preset exactly the attack range after the maximum range technology."""
+
+    final_attack_range = (
+        max(_active_weapon_ranges(row), default=0.0)
+        + BUILDING_RANGE_TECH_MAX_LEVEL * RANGE_TECH_BONUS_PER_LEVEL
+    )
+    return final_attack_range
+
+
+def preset_unit_acquire_range(row: dict[str, object]) -> float:
+    """Preset only half of the full unit range bonus."""
+
+    return _number(row.get("acquire", "0")) + (
+        UNIT_RANGE_TECH_MAX_LEVEL
+        * RANGE_TECH_BONUS_PER_LEVEL
+        * UNIT_PRESET_ACQUIRE_BONUS_RATE
+    )
 
 
 def _valid_player_row(row: dict[str, object]) -> bool:
@@ -167,27 +517,10 @@ def select_target_units(
     for unit_id, row in units.items():
         if not _valid_player_row(row):
             continue
-        if str(row.get("race", "")).strip() not in PLAYER_RACES:
-            continue
         if str(row.get("name", "")).startswith("物品"):
             continue
         is_building = str(row.get("isbldg", "0")).strip() == "1"
-        enabled_weapons = int(_number(row.get("weapson", "0")))
-        active_weapons = [
-            (
-                _number(row.get("rangen1", "0")),
-                str(row.get("weaptp1", "")).strip().lower(),
-            ),
-            (
-                _number(row.get("rangen2", "0")),
-                str(row.get("weaptp2", "")).strip().lower(),
-            ),
-        ]
-        active_weapons = [
-            weapon
-            for index, weapon in enumerate(active_weapons)
-            if enabled_weapons & (1 << index)
-        ]
+        active_ranges = _active_weapon_ranges(row)
         is_hero = str(row.get("heroabillist", "")).strip() not in {
             "",
             "-",
@@ -196,13 +529,11 @@ def select_target_units(
         if is_hero and not is_building:
             heroes.append(unit_id)
         if not is_building and any(
-            attack_range >= 300 and weapon_type in RANGED_WEAPON_TYPES
-            for attack_range, weapon_type in active_weapons
+            attack_range >= 300 for attack_range in active_ranges
         ):
             ranged.append(unit_id)
         if is_building and any(
-            attack_range > 0
-            for attack_range, _weapon_type in active_weapons
+            attack_range > 0 for attack_range in active_ranges
         ):
             buildings.append(unit_id)
     return sorted(heroes), sorted(ranged), sorted(buildings)
@@ -353,6 +684,11 @@ def _research_upgrade_entry(
     time_base: int = 1,
     time_mod: int = 0,
 ) -> dict[str, object]:
+    def display_number(value: float) -> str:
+        if float(value).is_integer():
+            return str(int(value))
+        return ("%.2f" % value).rstrip("0").rstrip(".")
+
     mods = [
             mod("gbpx", button_pos[0], kind=O.T_INT),
             mod("gbpy", button_pos[1], kind=0),
@@ -373,18 +709,272 @@ def _research_upgrade_entry(
             mod("grac", "other"),
     ]
     for level in range(1, max_level + 1):
+        level_gold = gold_base + gold_mod * (level - 1)
+        level_lumber = lumber_base + lumber_mod * (level - 1)
+        level_time = time_base + time_mod * (level - 1)
+        if effect_code == "ratr":
+            effect_text = "攻击距离 +" + display_number(amount)
+        elif effect_code == "rats":
+            effect_text = (
+                "攻击速度 +"
+                + display_number(amount * 100.0)
+                + "%"
+            )
+        else:
+            effect_text = "效果数值 " + display_number(amount)
+        if max_level > 1:
+            level_name = f"{name}（{level}/{max_level}级）"
+        else:
+            level_name = name
+        level_description = (
+            description
+            + f"|n当前研发：第 {level}/{max_level} 级。"
+            + f"|n每级效果：{effect_text}。"
+            + f"|n研发费用：{level_gold} 金 / {level_lumber} 木。"
+            + f"|n研发时间：{level_time} 秒。"
+        )
         mods.extend(
             [
                 mod("greq", "", level=level),
                 mod("grqc", 0, kind=0, level=level),
-                mod("gnam", name, level=level),
-                mod("gtp1", tip, level=level),
-                mod("gub1", description, level=level),
+                mod("gnam", level_name, level=level),
+                mod("gtp1", level_name, level=level),
+                mod("gub1", level_description, level=level),
                 mod("gar1", icon, level=level),
                 mod("ghk1", hotkey, level=level),
             ]
         )
     return entry("Rhra", upgrade_id, mods)
+
+
+def _tier_research_upgrade_entry(
+    upgrade_id: str,
+    name: str,
+    hotkey: str,
+    button_pos: tuple[int, int],
+    gold_cost: int,
+    lumber_cost: int,
+    research_time: int,
+    requirements: tuple[str, ...],
+    resource_mode: str,
+) -> dict[str, object]:
+    gold_cost, lumber_cost = resource_cost(
+        gold_cost,
+        lumber_cost,
+        resource_mode,
+    )
+    requirement_text = ",".join(requirements)
+    requirement_count = len(requirements)
+    description = (
+        "全部工程防御塔攻击距离 +100、攻击速度 +20%。"
+        "|n解锁将防御塔升级到该科技等级。"
+        f"|n研发费用：{gold_cost} 金 / {lumber_cost} 木。"
+        f"|n研发时间：{research_time} 秒。"
+    )
+    if requirements:
+        description += "|n前置科技：" + "、".join(
+            TOWER_TECH_NAMES.get(ident, ident)
+            for ident in requirements
+        )
+    return entry(
+        "Rhra",
+        upgrade_id,
+        [
+            mod("gbpx", button_pos[0], kind=O.T_INT),
+            mod("gbpy", button_pos[1], kind=O.T_INT),
+            mod("gcls", "ranged"),
+            mod("glvl", 1, kind=O.T_INT),
+            mod("gglb", gold_cost, kind=O.T_INT),
+            mod("gglm", 0, kind=O.T_INT),
+            mod("glmb", lumber_cost, kind=O.T_INT),
+            mod("glmm", 0, kind=O.T_INT),
+            mod("gtib", research_time, kind=O.T_INT),
+            mod("gtim", 0, kind=O.T_INT),
+            mod("gef1", "rats"),
+            mod("gba1", 0.20, kind=O.T_UNREAL),
+            mod("gmo1", 0.20, kind=O.T_UNREAL),
+            mod("gco1", "-"),
+            mod("gef2", "ratr"),
+            mod("gba2", RANGE_TECH_BONUS_PER_LEVEL, kind=O.T_UNREAL),
+            mod("gmo2", RANGE_TECH_BONUS_PER_LEVEL, kind=O.T_UNREAL),
+            mod("gco2", "-"),
+            mod("ginh", 0, kind=O.T_INT),
+            mod("glob", 0, kind=O.T_INT),
+            mod("grac", "other"),
+            mod("greq", requirement_text, level=1),
+            mod("grqc", requirement_count, kind=O.T_INT, level=1),
+            mod("gnam", name, level=1),
+            mod("gtp1", name, level=1),
+            mod("gub1", description, level=1),
+            mod("gar1", BUILDING_TECH_ICON, level=1),
+            mod("ghk1", hotkey, level=1),
+        ],
+    )
+
+
+def _tower_auth_upgrade_entry() -> dict[str, object]:
+    return entry(
+        "Rhra",
+        TOWER_AUTH_TECH_ID,
+        [
+            mod("gbpx", 0, kind=O.T_INT),
+            mod("gbpy", 0, kind=O.T_INT),
+            mod("gcls", "other"),
+            mod("glvl", 1, kind=O.T_INT),
+            mod("gglb", 0, kind=O.T_INT),
+            mod("gglm", 0, kind=O.T_INT),
+            mod("glmb", 0, kind=O.T_INT),
+            mod("glmm", 0, kind=O.T_INT),
+            mod("gtib", 1, kind=O.T_INT),
+            mod("gtim", 0, kind=O.T_INT),
+            mod("gef1", "-"),
+            mod("gba1", 0.0, kind=O.T_UNREAL),
+            mod("gmo1", 0.0, kind=O.T_UNREAL),
+            mod("gco1", "-"),
+            mod("ginh", 1, kind=O.T_INT),
+            mod("glob", 0, kind=O.T_INT),
+            mod("grac", "other"),
+            mod("greq", "", level=1),
+            mod("grqc", 0, kind=O.T_INT, level=1),
+            mod("gnam", "卓越工程授权", level=1),
+            mod("gtp1", "卓越工程授权", level=1),
+            mod("gub1", "持有卓越工程终端后自动获得。", level=1),
+            mod("gar1", BUILDING_TECH_ICON, level=1),
+            mod("ghk1", "", level=1),
+        ],
+    )
+
+
+def _tower_level_name(tower_name: str, level_index: int) -> str:
+    prefix = TOWER_LEVEL_PREFIXES[level_index]
+    return prefix + tower_name if prefix else tower_name
+
+
+def _tower_level_upgrade_cost(
+    tower_id: str,
+    level_index: int,
+    resource_mode: str,
+) -> tuple[int, int]:
+    gold, lumber = TOWER_BUILD_COSTS[tower_id]
+    rate = TOWER_LEVEL_COST_RATES[level_index]
+    return resource_cost(
+        int(gold * rate + 0.5),
+        int(lumber * rate + 0.5),
+        resource_mode,
+    )
+
+
+def _tower_level_object_cost(
+    tower_id: str,
+    level_index: int,
+    resource_mode: str,
+) -> tuple[int, int]:
+    """Return the cumulative target-building cost used by building upgrades."""
+
+    gold, lumber = TOWER_BUILD_COSTS[tower_id]
+    total_gold = float(gold)
+    total_lumber = float(lumber)
+    for index in range(1, level_index + 1):
+        rate = TOWER_LEVEL_COST_RATES[index]
+        total_gold += gold * rate
+        total_lumber += lumber * rate
+    return resource_cost(
+        int(total_gold + 0.5),
+        int(total_lumber + 0.5),
+        resource_mode,
+    )
+
+
+def _tower_level_upgrade_displayed_cost(
+    tower_id: str,
+    level_index: int,
+    resource_mode: str,
+) -> tuple[int, int]:
+    if level_index == 0:
+        return _tower_level_object_cost(tower_id, 0, resource_mode)
+    current = _tower_level_object_cost(
+        tower_id,
+        level_index - 1,
+        resource_mode,
+    )
+    target = _tower_level_object_cost(
+        tower_id,
+        level_index,
+        resource_mode,
+    )
+    return target[0] - current[0], target[1] - current[1]
+
+
+def _tower_level_damage_plus(tower_id: str, level_index: int) -> int:
+    target_average = (
+        TOWER_BASE_AVERAGE_DAMAGE[tower_id]
+        * TOWER_LEVEL_DAMAGE_RATES[level_index]
+    )
+    return max(0, int(target_average - 6.0 + 0.5))
+
+
+def _tower_level_requirements(level_index: int) -> str:
+    return ",".join(TOWER_LEVEL_TECH_REQUIREMENTS[level_index])
+
+
+def _tower_level_upgrade_list(level_index: int) -> str:
+    """Put the next technology last because the unit UI shows the last one."""
+
+    display_index = min(level_index, len(TOWER_TECH_IDS) - 1)
+    display_id = TOWER_TECH_IDS[display_index]
+    ordered = [
+        tech_id for tech_id in TOWER_TECH_IDS if tech_id != display_id
+    ]
+    ordered.append(display_id)
+    return ",".join(ordered)
+
+
+def _tower_level_extra_abilities(
+    tower_id: str,
+    level_index: int,
+) -> tuple[str, ...]:
+    if tower_id == FROST_TOWER_ID:
+        return (FROST_ATTACK_ABILITY_IDS[level_index],)
+    if tower_id == FIRE_TOWER_ID:
+        return (INCINERATE_MARKER_ABILITY_IDS[level_index],)
+    if tower_id == DEATH_TOWER_ID:
+        return (
+            DEATH_TOWER_DETECTION_ABILITY_ID,
+            FIRE_BURN_ABILITY_IDS[level_index],
+        )
+    return ()
+
+
+def _clone_scaled_ability(
+    template: dict[str, object],
+    new_id: str,
+    name: str,
+    rate: float,
+    scale_fields: tuple[str, ...],
+) -> dict[str, object]:
+    mods = []
+    for mod_data in template["mods"]:
+        copied = list(mod_data)
+        field_id = str(copied[0])
+        if field_id in {"anam", "atp1"}:
+            copied[4] = name
+        elif field_id in scale_fields:
+            if field_id == "Nic1":
+                copied[4] = FIRE_BURN_DAMAGE_BONUSES[
+                    TOWER_SKILL_RATES.index(rate)
+                ]
+            elif field_id == "Nba1":
+                copied[4] = FIRE_BURN_DAMAGE_BONUSES[
+                    TOWER_SKILL_RATES.index(rate)
+                ]
+            else:
+                copied[4] = round(float(copied[4]) * rate, 4)
+        mods.append(copied)
+    return {
+        "old": template["old"],
+        "new": new_id,
+        "mods": mods,
+    }
 
 
 def _item_build_entry(
@@ -395,49 +985,84 @@ def _item_build_entry(
     icon: str,
     hotkey: str,
     button_pos: tuple[int, int],
+    *,
+    item_ability: bool = True,
 ) -> dict[str, object]:
     if isinstance(unit_ids, str):
         unit_ids = (unit_ids,) * 4
     elif len(unit_ids) == 1:
         unit_ids = unit_ids * 4
-    return entry(
-        "AIbl",
-        ability_id,
-        [
-            mod("anam", name),
-            mod("atp1", name, level=1),
-            mod("aub1", tip, level=1),
-            mod("aart", icon),
-            mod("arar", icon),
-            mod("ahky", hotkey),
-            mod("abpx", button_pos[0], kind=O.T_INT),
-            mod("abpy", button_pos[1], kind=O.T_INT),
-            mod("adur", 1.0, kind=O.T_UNREAL, level=1),
-            mod("Ibl1", ",".join(unit_ids), level=1),
-            mod("aite", 1, kind=O.T_INT),
-            mod("aher", 0, kind=O.T_INT),
-            mod("alev", 1, kind=O.T_INT),
-        ],
-    )
+    mods = [
+        mod("anam", name),
+        mod("atp1", name, level=1),
+        mod("aub1", tip, level=1),
+        mod("aart", icon),
+        mod("arar", icon),
+        mod("ahky", hotkey),
+        mod("abpx", button_pos[0], kind=O.T_INT),
+        mod("abpy", button_pos[1], kind=O.T_INT),
+        mod("adur", 1.0, kind=O.T_UNREAL, level=1),
+        mod("Ibl1", ",".join(unit_ids), level=1),
+        mod("aite", 1 if item_ability else 0, kind=O.T_INT),
+        mod("aher", 0, kind=O.T_INT),
+        mod("alev", 1, kind=O.T_INT),
+    ]
+    return entry("AIbl", ability_id, mods)
 
 
 def build_object_files(
     game: GameBase,
     unit_table: dict[str, dict[str, object]] | None = None,
+    resource_mode: str = RESOURCE_MODE_GOLD_LUMBER,
+    refresh_managed: bool = False,
 ) -> tuple[dict[str, bytes], dict[str, object]]:
+    resource_mode = normalize_resource_mode(resource_mode)
+    if resource_mode == RESOURCE_MODE_AUTO:
+        raise RuntimeError("resource mode must be resolved before object build")
     units = unit_table or game.table("unit")
-    heroes, ranged, attack_buildings = select_target_units(units)
-    workers = select_worker_units(units)
+    abilities_table = game.table("ability")
     missing = [
         ident
-        for ident, table in (
-            ("etkj", game.table("item")),
-            ("Aspb", game.table("ability")),
-            ("AIbl", game.table("ability")),
+        for ident in (
+            "ANbu",
+            FIRE_BURN_BASE_ID,
+            INCINERATE_MARKER_BASE_ID,
+            "AIsh",
+            "Aagt",
+            "Ahrp",
+            "Ahar",
+            "Aflk",
+            "Afsh",
+            "AInv",
         )
-        if ident not in table
+        if ident not in abilities_table
     ]
-    for base_id in (HUB_ID,) + NATIVE_TOWER_IDS:
+    tower_ids = tuple(row[0] for row in TOWER_DEFINITIONS)
+    all_tower_level_ids = tuple(
+        level_id
+        for tower_id in tower_ids
+        for level_id in TOWER_LEVEL_IDS[tower_id]
+    )
+    custom_unit_ids = all_tower_level_ids + (
+        HUB_ID,
+        EXCELLENT_HUB_ID,
+        ROBOT_UNIT_ID,
+        EXCELLENT_ROBOT_UNIT_ID,
+    )
+    tower_base_ids = tuple(row[1] for row in TOWER_DEFINITIONS)
+    if len(set(all_tower_level_ids)) != len(all_tower_level_ids):
+        raise RuntimeError("工程防御塔等级对象 ID 重复")
+    if len(set(tower_base_ids)) != len(tower_base_ids):
+        raise RuntimeError("卓越防御塔的原版基础 ID 重复")
+    tower_id_collisions = [
+        unit_id for unit_id in custom_unit_ids if unit_id in units
+    ]
+    if tower_id_collisions and not refresh_managed:
+        raise RuntimeError(
+            "卓越防御塔自定义 ID 与原版或地图单位冲突: "
+            + ", ".join(tower_id_collisions)
+        )
+    for base_id in (HUB_BASE_ID, ROBOT_BASE_ID) + tower_base_ids:
         if base_id not in units:
             missing.append(base_id)
     if missing:
@@ -458,7 +1083,7 @@ def build_object_files(
             mod("ahky", "B"),
             mod("abpx", 3, kind=O.T_INT),
             mod("abpy", 2, kind=O.T_INT),
-            mod("aite", 1, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
             mod("achd", 0, kind=O.T_INT),
             mod("arac", "other"),
             mod("aord", ""),
@@ -649,60 +1274,97 @@ def build_object_files(
         "B",
         (2, 2),
     )
+    test_build_ability = entry(
+        "ANbu",
+        TEST_BUILD_ABILITY_ID,
+        [
+            mod("anam", "工程部署"),
+            mod("atp1", "工程部署", level=1),
+            mod(
+                "aub1",
+                "打开原生建造菜单，建造"
+                + "、".join(row[2] for row in TOWER_DEFINITIONS)
+                + "。",
+                level=1,
+            ),
+            mod("aart", BUILD_ICON),
+            mod("arar", BUILD_ICON),
+            mod("ahky", "B"),
+            mod("abpx", 3, kind=O.T_INT),
+            mod("abpy", 2, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("achd", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("aord", "build"),
+            mod("alev", 1, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+        ],
+    )
     build_abilities = []
 
-    item = entry(
-        "etkj",
-        ITEM_ID,
-        [
-            mod("unam", "|cff6295E3卓越工程终端|r"),
-            mod("utip", "卓越工程终端"),
-            mod(
-                "utub",
-                "|cff6295E3卓越集团制式工程设备|r"
-                "|n装备后获得技能：|cff00ccff工程部署|r。"
-                "|n可建造前沿工程枢纽。",
-            ),
-            mod("ides", "卓越集团签发的标准拓殖工程终端。"),
-            mod("iabi", BUILD_ABILITY_ID),
-            mod("icid", BUILD_ABILITY_ID),
-            mod("iico", ITEM_ICON),
-            mod("ifil", ITEM_MODEL),
-            mod("icla", "Equipment"),
-            mod("iequ", "Trinket"),
-            mod("ilev", 1, kind=O.T_INT),
-            mod("igol", 0, kind=O.T_INT),
-            mod("ilum", 0, kind=O.T_INT),
-            mod("ihtp", 75, kind=O.T_INT),
-            mod("iusa", 0, kind=O.T_INT),
-            mod("iper", 0, kind=O.T_INT),
-            mod("idro", 1, kind=O.T_INT),
-            mod("ipaw", 0, kind=O.T_INT),
-            mod("isel", 0, kind=O.T_INT),
-        ],
+    hub_gold, hub_lumber = resource_cost(
+        HUB_BUILD_GOLD,
+        HUB_BUILD_LUMBER,
+        resource_mode,
+    )
+    excellent_hub_gold, excellent_hub_lumber = resource_cost(
+        EXCELLENT_HUB_UPGRADE_GOLD,
+        EXCELLENT_HUB_UPGRADE_LUMBER,
+        resource_mode,
     )
 
     hub = entry(
-        HUB_ID,
+        HUB_BASE_ID,
         HUB_ID,
         [
-            mod("unam", "|cff6295E3卓越集团·前沿工程枢纽|r"),
-            mod("utip", "建造前沿工程枢纽"),
+            mod("unam", "|cff6295E3Alpha 工程枢纽|r"),
+            mod("utip", "建造 Alpha 工程枢纽"),
             mod(
                 "utub",
-                "卓越集团的前线工程与火控节点。"
-                "|n可研究超视距防御协议与分布式火控协议。",
+                "Alpha 工程终端部署的初始工程节点。"
+                "|n可研究 Delta 与 Alpha 防御科技。"
+                "|n完成 Alpha 科技并获得卓越终端授权后，"
+                "可升级为卓越工程枢纽。",
             ),
             mod("uico", HUB_ICON),
             mod(
                 "umdl",
-                r"buildings\human\ArcaneSanctum\ArcaneSanctum.mdx",
+                r"buildings\human\ArcaneSanctum\ArcaneSanctum",
             ),
+            mod(
+                "umd1",
+                r"buildings\human\ArcaneSanctum\ArcaneSanctum",
+            ),
+            mod(
+                "umd2",
+                r"buildings\human\ArcaneSanctum\ArcaneSanctum",
+            ),
+            mod(
+                "upor",
+                r"buildings\human\ArcaneSanctum\ArcaneSanctum",
+            ),
+            mod("usca", 1.0, kind=O.T_REAL),
+            mod("uscb", 1, kind=O.T_INT),
+            mod("ussc", 3.75, kind=O.T_REAL),
+            mod("uslz", 0.0, kind=O.T_REAL),
+            mod("usew", 0, kind=O.T_INT),
+            mod("ushb", "ShadowArcaneSanctum"),
+            mod("ushr", 1, kind=O.T_INT),
             mod("upat", HUB_PATHING_TEXTURE),
             mod("ucol", HUB_COLLISION_SIZE, kind=O.T_UNREAL),
+            mod("uhpm", 500, kind=0),
+            mod("uimz", 160.0, kind=O.T_UNREAL),
+            mod("uisz", 0.0, kind=O.T_UNREAL),
+            mod("ulpz", 60.0, kind=O.T_UNREAL),
+            mod("ulpx", 0.0, kind=O.T_UNREAL),
+            mod("ulpy", 0.0, kind=O.T_UNREAL),
+            mod("ulsz", 0.0, kind=O.T_UNREAL),
+            mod("uocc", 0.0, kind=O.T_UNREAL),
+            mod("uoct", "Auto"),
+            mod("uubs", "HMED"),
             mod("uaen", 0, kind=O.T_INT),
             mod("uabi", ""),
-            mod("urac", "other"),
+            mod("urac", "human"),
             mod("ubdg", 1, kind=0),
             mod("utyp", "Mechanical"),
             mod("ulev", 1, kind=O.T_INT),
@@ -711,45 +1373,761 @@ def build_object_files(
             mod("uint", 0, kind=O.T_INT),
             mod("uhot", "E"),
             mod("ubpx", 0, kind=O.T_INT),
-            mod("ubpy", 1, kind=O.T_INT),
-            mod("ugol", 0, kind=O.T_INT),
-            mod("ulum", 0, kind=O.T_INT),
-            mod("ubld", 1, kind=O.T_INT),
+            mod("ubpy", 0, kind=O.T_INT),
+            mod("ugol", hub_gold, kind=O.T_INT),
+            mod("ulum", hub_lumber, kind=O.T_INT),
+            mod("ubld", HUB_BUILD_TIME, kind=O.T_INT),
             mod("urqc", 0, kind=O.T_INT),
             mod("ureq", ""),
-            mod("uupt", ""),
-            mod(
-                "ures",
-                remove_ids(
-                    append_ids(
-                        units[HUB_ID].get("researches"),
-                        MANAGED_TECH_IDS,
-                    ),
-                    OBSOLETE_TECH_IDS,
-                ),
-            ),
+            mod("upar", ""),
+            mod("upap", ""),
+            mod("uupt", EXCELLENT_HUB_ID),
+            mod("upgr", ""),
+            mod("ures", ",".join(ALPHA_HUB_TECH_IDS)),
             mod("utra", ""),
         ],
     )
+    excellent_hub = _copy_entry_fields(
+        hub,
+        EXCELLENT_HUB_ID,
+        {
+            "unam": "|cff6295E3卓越工程枢纽|r",
+            "utip": "卓越工程枢纽",
+            "utub": (
+                "卓越集团的前线工程与火控节点。"
+                "|n可研究全部五级防御科技，"
+                "并通过各防御塔自身的升级链强化属性。"
+            ),
+            "uhot": "U",
+            "ubpx": 0,
+            "ubpy": 1,
+            "ugol": excellent_hub_gold,
+            "ulum": excellent_hub_lumber,
+            "ubld": EXCELLENT_HUB_UPGRADE_TIME,
+            "ureq": "R0ER,R0EV",
+            "urqc": 2,
+            "uupt": "",
+            "ures": ",".join(MANAGED_TECH_IDS),
+        },
+    )
 
-    custom_units = []
+    tower_inventory_abilities = [
+        entry(
+            "AInv",
+            ability_id,
+            [
+                mod("anam", "工程物品栏"),
+                mod("atp1", "工程物品栏", level=1),
+                mod(
+                    "aub1",
+                    f"该防御塔可以携带 {slot_count} 件物品。",
+                    level=1,
+                ),
+                mod(
+                    "inv1",
+                    slot_count,
+                    kind=O.T_INT,
+                    level=1,
+                    column=1,
+                ),
+                mod("aite", 0, kind=O.T_INT),
+                mod("aher", 0, kind=O.T_INT),
+                mod("arac", "other"),
+                mod("alev", 1, kind=O.T_INT),
+            ],
+        )
+        for ability_id, slot_count in zip(
+            TOWER_INVENTORY_ABILITY_IDS,
+            TOWER_ITEM_SLOT_COUNTS,
+        )
+    ]
+    death_detection_ability = entry(
+        "AIta",
+        DEATH_TOWER_DETECTION_ABILITY_ID,
+        [
+            mod("anam", "死亡侦测"),
+            mod("atp1", "死亡侦测", level=1),
+            mod(
+                "aub1",
+                "获得 1800 夜间视野，"
+                "并侦测 900 范围内的隐形单位。",
+                level=1,
+            ),
+            mod("aare", 900.0, kind=O.T_UNREAL, level=1),
+            mod("Idet", 3, kind=O.T_INT, level=1),
+            mod(
+                "aart",
+                r"ReplaceableTextures\PassiveButtons"
+                r"\PASBTNShadeTrueSight.blp",
+            ),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("abpx", 0, kind=O.T_INT),
+            mod("abpy", 2, kind=O.T_INT),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
 
+    fire_burn_ability = entry(
+        FIRE_BURN_BASE_ID,
+        FIRE_BURN_ABILITY_ID,
+        [
+            mod("anam", "火焰攻击"),
+            mod("atp1", "火焰攻击", level=1),
+            mod(
+                "aub1",
+                "攻击会以活体烈焰焚烧目标，连续命中会叠加额外伤害，"
+                "目标死亡时还会引燃周围敌人。",
+                level=1,
+            ),
+            mod("Nba1", 2.0, kind=O.T_UNREAL, level=1, column=1),
+            mod("Nba2", 1, kind=O.T_INT, level=1, column=2),
+            mod("Nba3", 80.0, kind=O.T_UNREAL, level=1, column=3),
+            mod(
+                "atar",
+                FIRE_BURN_TARGETS_ALLOWED,
+                level=1,
+            ),
+            mod("amcs", 0, kind=O.T_INT, level=1),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 1, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("aord", FIRE_BURN_ORDER),
+            mod("aart", FIRE_BURN_ICON),
+            mod("arar", FIRE_BURN_ICON),
+            mod("abpx", 0, kind=O.T_INT),
+            mod("abpy", 2, kind=O.T_INT),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    for mod_data in fire_burn_ability["mods"]:
+        if str(mod_data[0]) in {"anam", "atp1"}:
+            mod_data[4] = "黑暗箭"
+        elif str(mod_data[0]) == "aub1":
+            mod_data[4] = (
+                "攻击附加黑暗箭伤害。"
+                "被命中的非英雄有机单位死亡后会变成骷髅。"
+            )
+    fire_burn_level_abilities = [fire_burn_ability]
+    for level_index in range(1, 6):
+        fire_burn_level_abilities.append(
+            _clone_scaled_ability(
+                fire_burn_ability,
+                FIRE_BURN_ABILITY_IDS[level_index],
+                "火焰攻击",
+                TOWER_SKILL_RATES[level_index],
+                ("Nba1",),
+            )
+        )
+
+    for ability_record in fire_burn_level_abilities:
+        for mod_data in ability_record["mods"]:
+            if str(mod_data[0]) in {"anam", "atp1"}:
+                mod_data[4] = "黑暗箭"
+            elif str(mod_data[0]) == "aub1":
+                mod_data[4] = (
+                    "攻击附加黑暗箭伤害。"
+                    "被命中的非英雄有机单位死亡后会变成骷髅。"
+                )
+
+    liquid_fire_ability = entry(
+        INCINERATE_MARKER_BASE_ID,
+        INCINERATE_MARKER_ABILITY_ID,
+        [
+            mod("anam", "液态火焰"),
+            mod("atp1", "液态火焰", level=1),
+            mod(
+                "aub1",
+                "攻击会附加持续燃烧，并降低目标攻击速度。",
+                level=1,
+            ),
+            mod("aare", 0.0, kind=O.T_UNREAL, level=1),
+            mod("Idet", 0, kind=O.T_INT, level=1),
+            mod("amcs", 0, kind=O.T_INT, level=1),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("areq", ""),
+            mod("arqa", 0, kind=O.T_INT),
+            mod("aord", ""),
+            mod("ahky", ""),
+            mod("aart", INCINERATE_MARKER_ICON),
+            mod("arar", INCINERATE_MARKER_ICON),
+            mod("abpx", 0, kind=O.T_INT),
+            mod("abpy", 2, kind=O.T_INT),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    liquid_fire_level_abilities = [liquid_fire_ability]
+    for level_index in range(1, 6):
+        cloned = _clone_scaled_ability(
+            liquid_fire_ability,
+            INCINERATE_MARKER_ABILITY_IDS[level_index],
+            "液态火焰",
+            TOWER_SKILL_RATES[level_index],
+            (),
+        )
+        liquid_fire_level_abilities.append(cloned)
+
+    for ability_record in liquid_fire_level_abilities:
+        for mod_data in ability_record["mods"]:
+            if str(mod_data[0]) in {"anam", "atp1"}:
+                mod_data[4] = "燃灰"
+            elif str(mod_data[0]) == "aub1":
+                mod_data[4] = (
+                    "连续攻击同一目标会叠加燃灰伤害；"
+                    "目标死亡时对周围敌人造成范围伤害。"
+                )
+
+    robot_summon_buff = entry(
+        "BIsh",
+        ROBOT_SUMMON_BUFF_ID,
+        [
+            mod("fnam", "工程机器人"),
+            mod("ftip", "工程机器人"),
+            mod("fube", "工程机器人的存在时间。"),
+            mod("fart", ROBOT_ICON),
+        ],
+    )
+    robot_summon_ability = entry(
+        "AIsh",
+        ROBOT_SUMMON_ABILITY_ID,
+        [
+            mod("anam", "部署 Alpha 工程机器人"),
+            mod("atp1", "部署 Alpha 工程机器人", level=1),
+            mod(
+                "aub1",
+                "召唤一台 Alpha 工程机器人。机器人可以建造工程枢纽"
+                "与五座工程防御塔，可修理、采集黄金与木材，"
+                "并自动施放狂乱。持续 120 秒。",
+                level=1,
+            ),
+            mod("Osf1", ROBOT_UNIT_ID, level=1),
+            mod("Osf2", 1, kind=O.T_INT, level=1, column=2),
+            mod("abuf", ROBOT_SUMMON_BUFF_ID, level=1),
+            mod("adur", 120.0, kind=O.T_UNREAL, level=1),
+            mod("acdn", 30.0, kind=O.T_UNREAL, level=1),
+            mod("amcs", 0, kind=O.T_INT, level=1),
+            mod("aite", 1, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("ahky", "E"),
+            mod("abpx", 0, kind=O.T_INT),
+            mod("abpy", 0, kind=O.T_INT),
+            mod("aart", ROBOT_ICON),
+            mod("arar", ROBOT_ICON),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    robot_frenzy_ability = entry(
+        "Aagt",
+        ROBOT_FRENZY_ABILITY_ID,
+        [
+            mod("anam", "狂乱"),
+            mod("atp1", "狂乱", level=1),
+            mod(
+                "aub1",
+                "使目标单位的攻击速度提升 50%，移动速度提升 25%，"
+                "持续 12 秒。",
+                level=1,
+            ),
+            mod("amcs", 0, kind=O.T_INT, level=1),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    robot_repair_ability = entry(
+        ROBOT_REPAIR_BASE_ID,
+        ROBOT_REPAIR_ABILITY_ID,
+        [
+            mod("anam", "修理"),
+            mod("atp1", "修理", level=1),
+            mod(
+                "aub1",
+                "维修友方机械单位和建筑；建造时会自动维修地基。",
+                level=1,
+            ),
+            mod("aart", r"ReplaceableTextures\CommandButtons\BTNRepairOn.blp"),
+            mod("arar", r"ReplaceableTextures\CommandButtons\BTNRepairOn.blp"),
+            mod("aani", "attack"),
+            mod("atat", REPAIR_WRENCH_MODEL),
+            mod("atac", 1, kind=O.T_INT),
+            mod("ata0", "origin"),
+            mod("aefl", "Repair"),
+            mod(
+                "atar",
+                "mechanical,friend,ground,air,structure,bridge,"
+                "alive,dead,invu,vuln",
+                level=1,
+            ),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    robot_harvest_ability = entry(
+        ROBOT_HARVEST_BASE_ID,
+        ROBOT_HARVEST_ABILITY_ID,
+        [
+            mod("anam", "工程采集"),
+            mod("atp1", "工程采集", level=1),
+            mod(
+                "aub1",
+                "采集黄金或木材，每次携带 20 资源；"
+                "采金耗时 0.75 秒，伐木效率提高。",
+                level=1,
+            ),
+            mod(
+                "aart",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod(
+                "arar",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod("aani", "attack"),
+            mod("adur", 0.75, kind=O.T_UNREAL, level=1),
+            mod("Har1", 2, kind=O.T_INT, level=1, column=1),
+            mod("Har2", 20, kind=O.T_INT, level=1, column=2),
+            mod("Har3", 20, kind=O.T_INT, level=1, column=3),
+            mod("aran", 116.0, kind=O.T_UNREAL, level=1),
+            mod("atar", "tree,alive,dead", level=1),
+            mod("ahky", "G"),
+            mod("abpx", 3, kind=O.T_INT),
+            mod("abpy", 1, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    sky_splash_ability = entry(
+        "Aflk",
+        SKY_SPLASH_ABILITY_ID,
+        [
+            mod("anam", "天怒弹幕"),
+            mod("atp1", "天怒弹幕", level=1),
+            mod(
+                "aub1",
+                "攻击空中目标时造成范围伤害。"
+                "主目标全额伤害，近距离空中单位受到约 50% 额外伤害。",
+                level=1,
+            ),
+            mod("aare", 75.0, kind=O.T_UNREAL, level=1),
+            mod("flk1", 150.0, kind=O.T_UNREAL, level=1, column=1),
+            mod("flk2", 325.0, kind=O.T_UNREAL, level=1, column=2),
+            mod("flk3", 7.0, kind=O.T_UNREAL, level=1, column=3),
+            mod("flk4", 6.0, kind=O.T_UNREAL, level=1, column=4),
+            mod("flk5", 5.0, kind=O.T_UNREAL, level=1, column=5),
+            mod("areq", ""),
+            mod("arqa", 0, kind=O.T_INT),
+            mod("abpx", 0, kind=O.T_INT),
+            mod("abpy", 2, kind=O.T_INT),
+            mod("aubx", 0, kind=O.T_INT),
+            mod("auby", 0, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "human"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    earth_splash_ability = entry(
+        "Afsh",
+        EARTH_SPLASH_ABILITY_ID,
+        [
+            mod("anam", "地怒破片"),
+            mod("atp1", "地怒破片", level=1),
+            mod(
+                "aub1",
+                "可攻击地面单位、建筑与树木。"
+                "攻击地面和建筑时造成范围伤害。"
+                "主目标全额伤害，近距离地面单位受到约 50% 额外伤害。",
+                level=1,
+            ),
+            mod("aare", 100.0, kind=O.T_UNREAL, level=1),
+            mod("flk1", 225.0, kind=O.T_UNREAL, level=1, column=1),
+            mod("flk2", 275.0, kind=O.T_UNREAL, level=1, column=2),
+            mod("flk3", 25.0, kind=O.T_UNREAL, level=1, column=3),
+            mod("flk4", 15.0, kind=O.T_UNREAL, level=1, column=4),
+            mod("flk5", 10.0, kind=O.T_UNREAL, level=1, column=5),
+            mod("areq", ""),
+            mod("arqa", 0, kind=O.T_INT),
+            mod("abpx", 0, kind=O.T_INT),
+            mod("abpy", 2, kind=O.T_INT),
+            mod("aubx", 0, kind=O.T_INT),
+            mod("auby", 0, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "human"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    sky_splash_level_abilities = [sky_splash_ability]
+    earth_splash_level_abilities = [earth_splash_ability]
+    for level_index in range(1, 6):
+        sky_splash_level_abilities.append(
+            _clone_scaled_ability(
+                sky_splash_ability,
+                SKY_SPLASH_ABILITY_IDS[level_index],
+                "天怒齐射",
+                TOWER_SKILL_RATES[level_index],
+                ("aare", "flk1", "flk2", "flk3", "flk4", "flk5"),
+            )
+        )
+        earth_splash_level_abilities.append(
+            _clone_scaled_ability(
+                earth_splash_ability,
+                EARTH_SPLASH_ABILITY_IDS[level_index],
+                "地怒裂片",
+                TOWER_SKILL_RATES[level_index],
+                ("aare", "flk1", "flk2", "flk3", "flk4", "flk5"),
+            )
+        )
+    frost_attack_level_abilities = []
+    frost_duration = (3.0, 3.5, 4.0, 4.5, 5.0, 6.0)
+    frost_hero_duration = (3.0, 3.0, 3.5, 4.0, 4.5, 5.0)
+    for level_index, ability_id in enumerate(FROST_ATTACK_ABILITY_IDS):
+        frost_attack_level_abilities.append(
+            entry(
+                FROST_ATTACK_ABILITY_ID,
+                ability_id,
+                [
+                    mod("anam", "冰霜攻击", level=1),
+                    mod("atp1", "冰霜攻击", level=1),
+                    mod(
+                        "aub1",
+                        "攻击降低目标移动速度，"
+                        f"持续 {frost_duration[level_index]:g} 秒。",
+                        level=1,
+                    ),
+                    mod(
+                        "adur",
+                        frost_duration[level_index],
+                        kind=O.T_UNREAL,
+                        level=1,
+                    ),
+                    mod(
+                        "ahdu",
+                        frost_hero_duration[level_index],
+                        kind=O.T_UNREAL,
+                        level=1,
+                    ),
+                    mod("alev", 1, kind=O.T_INT),
+                ],
+            )
+        )
+    robot_unit = entry(
+        ROBOT_BASE_ID,
+        ROBOT_UNIT_ID,
+        [
+            mod("unam", "Alpha 工程机器人"),
+            mod("utip", "Alpha 工程机器人"),
+            mod("uico", ROBOT_ICON),
+            mod("urac", "human"),
+            mod("ubdg", 0, kind=O.T_INT),
+            mod("utyp", "Mechanical"),
+            mod("ulev", 1, kind=O.T_INT),
+            mod(
+                "uabi",
+                f"{ROBOT_HARVEST_ABILITY_ID},"
+                f"{TEST_BUILD_ABILITY_ID},{ROBOT_FRENZY_ABILITY_ID},"
+                f"{ROBOT_REPAIR_ABILITY_ID}",
+            ),
+            mod("ucol", 16.0, kind=O.T_UNREAL),
+            mod("ubui", BUILDABLE_IDS),
+            mod("uupt", ""),
+            mod("upgr", ""),
+        ],
+    )
+    excellent_robot_unit = entry(
+        ROBOT_BASE_ID,
+        EXCELLENT_ROBOT_UNIT_ID,
+        [
+            mod("unam", "卓越工程机器人"),
+            mod("utip", "卓越工程机器人"),
+            mod("uico", ROBOT_ICON),
+            mod("urac", "human"),
+            mod("ubdg", 0, kind=O.T_INT),
+            mod("utyp", "Mechanical"),
+            mod("ulev", 1, kind=O.T_INT),
+            mod(
+                "uabi",
+                f"{ROBOT_HARVEST_ABILITY_ID},"
+                f"{TEST_BUILD_ABILITY_ID},{ROBOT_FRENZY_ABILITY_ID},"
+                f"{ROBOT_REPAIR_ABILITY_ID}",
+            ),
+            mod("ucol", 16.0, kind=O.T_UNREAL),
+            mod("ubui", BUILDABLE_IDS),
+            mod("uupt", ""),
+            mod("upgr", ""),
+        ],
+    )
+
+    custom_units = [robot_unit, excellent_robot_unit, hub, excellent_hub]
+    for tower_id, base_id, tower_name, tower_tip, hotkey, position in (
+        TOWER_DEFINITIONS
+    ):
+        level_ids = TOWER_LEVEL_IDS[tower_id]
+        base_row = units[base_id]
+        for level_index, level_id in enumerate(level_ids):
+            level_name = _tower_level_name(tower_name, level_index)
+            level_tip = (
+                tower_tip
+                if level_index == 0
+                else "升级到" + level_name
+            )
+            gold_cost, lumber_cost = _tower_level_object_cost(
+                tower_id,
+                level_index,
+                resource_mode,
+            )
+            requirements = _tower_level_requirements(level_index)
+            next_id = (
+                level_ids[level_index + 1]
+                if level_index + 1 < len(level_ids)
+                else ""
+            )
+            base_hp = _number(base_row.get("hp", "0"))
+            base_cool = _number(base_row.get("cool1", "1"))
+            base_armor = _number(base_row.get("def", "0"))
+            level_tooltip = (
+                "工程终端授权的防御设施。"
+                "|n可研究防御科技并单独升级。"
+                f"|n可携带 {TOWER_ITEM_SLOT_COUNTS[level_index]} 件物品。"
+            )
+            if tower_id == DEATH_TOWER_ID:
+                level_tooltip += (
+                    f"|n夜间视野 {DEATH_TOWER_NIGHT_SIGHT}，"
+                    "并在 900 范围侦测隐形。"
+                )
+            level_tech_list = (
+                ""
+                if level_index == len(level_ids) - 1
+                else _tower_level_upgrade_list(level_index)
+            )
+            level_cooldown = (
+                base_cool
+                / TOWER_LEVEL_ATTACK_RATES[level_index]
+                / (
+                    TOWER_GLOBAL_ATTACK_SPEED_FACTOR
+                    if level_index == len(level_ids) - 1
+                    else 1.0
+                )
+            )
+            tower_mods = [
+                mod("unam", level_name),
+                mod("utip", level_tip),
+                mod("utub", level_tooltip),
+                mod(
+                    "uhot",
+                    hotkey if level_index == 0 else "U",
+                ),
+                mod(
+                    "ubpx",
+                    position[0] if level_index == 0 else 0,
+                    kind=O.T_INT,
+                ),
+                mod(
+                    "ubpy",
+                    position[1] if level_index == 0 else 1,
+                    kind=O.T_INT,
+                ),
+                mod("urac", "human"),
+                mod("ubdg", 1, kind=O.T_INT),
+                mod("utyp", "Mechanical"),
+                mod(
+                    "ubld",
+                    TOWER_LEVEL_BUILD_TIMES[level_index],
+                    kind=O.T_INT,
+                ),
+                mod("ugol", gold_cost, kind=O.T_INT),
+                mod("ulum", lumber_cost, kind=O.T_INT),
+                mod("ureq", requirements),
+                mod(
+                    "urqc",
+                    len(TOWER_LEVEL_TECH_REQUIREMENTS[level_index]),
+                    kind=O.T_INT,
+                ),
+                mod("uhab", ""),
+                mod("uhas", ""),
+                mod("uupt", next_id),
+                mod("upar", ""),
+                mod("upap", TOWER_PREVENT_PLACEMENT),
+                mod(
+                    "uacq",
+                    preset_building_acquire_range(base_row),
+                    kind=O.T_UNREAL,
+                ),
+                mod("upgr", level_tech_list),
+                mod(
+                    "uhpm",
+                    int(
+                        base_hp
+                        * TOWER_LEVEL_HP_RATES[level_index]
+                        + 0.5
+                    ),
+                    kind=O.T_INT,
+                ),
+                mod(
+                    "udef",
+                    int(base_armor)
+                    + TOWER_LEVEL_ARMOR[level_index],
+                    kind=O.T_INT,
+                ),
+                mod(
+                    "ua1b",
+                    _tower_level_damage_plus(tower_id, level_index),
+                    kind=O.T_INT,
+                ),
+                mod(
+                    "ua1c",
+                    level_cooldown,
+                    kind=O.T_UNREAL,
+                ),
+            ]
+            if level_index == len(level_ids) - 1:
+                tower_mods.append(
+                    mod(
+                        "ua1r",
+                        TOWER_BASE_RANGE[tower_id]
+                        + len(TOWER_TECH_IDS)
+                        * RANGE_TECH_BONUS_PER_LEVEL,
+                        kind=O.T_UNREAL,
+                    )
+                )
+            if tower_id == SKY_TOWER_ID:
+                tower_mods.extend(
+                    [
+                        mod("ua1g", SKY_TOWER_WEAPON_TARGETS),
+                        mod("ua1w", SKY_TOWER_SPLASH_WEAPON_TYPE),
+                        mod(
+                            "ua1f",
+                            SKY_TOWER_FULL_DAMAGE_RADII[level_index],
+                            kind=O.T_INT,
+                        ),
+                        mod(
+                            "ua1h",
+                            SKY_TOWER_MEDIUM_DAMAGE_RADII[level_index],
+                            kind=O.T_INT,
+                        ),
+                        mod(
+                            "ua1q",
+                            SKY_TOWER_SMALL_DAMAGE_RADII[level_index],
+                            kind=O.T_INT,
+                        ),
+                        mod(
+                            "uhd1",
+                            SKY_TOWER_MEDIUM_DAMAGE_FACTOR,
+                            kind=O.T_UNREAL,
+                        ),
+                        mod(
+                            "uqd1",
+                            SKY_TOWER_SMALL_DAMAGE_FACTOR,
+                            kind=O.T_UNREAL,
+                        ),
+                        mod("ua1p", SKY_TOWER_SPLASH_TARGETS),
+                        mod("udl1", 0.0, kind=O.T_UNREAL),
+                        mod("usd1", 0.0, kind=O.T_UNREAL),
+                        mod("usr1", 0.0, kind=O.T_UNREAL),
+                    ]
+                )
+            elif tower_id == EARTH_TOWER_ID:
+                tower_mods.extend(
+                    [
+                        mod("ua1g", EARTH_TOWER_WEAPON_TARGETS),
+                        mod("ua1w", EARTH_TOWER_SPLASH_WEAPON_TYPE),
+                        mod(
+                            "ua1f",
+                            EARTH_TOWER_FULL_DAMAGE_RADII[level_index],
+                            kind=O.T_INT,
+                        ),
+                        mod(
+                            "ua1h",
+                            EARTH_TOWER_MEDIUM_DAMAGE_RADII[level_index],
+                            kind=O.T_INT,
+                        ),
+                        mod(
+                            "ua1q",
+                            EARTH_TOWER_SMALL_DAMAGE_RADII[level_index],
+                            kind=O.T_INT,
+                        ),
+                        mod(
+                            "uhd1",
+                            EARTH_TOWER_MEDIUM_DAMAGE_FACTOR,
+                            kind=O.T_UNREAL,
+                        ),
+                        mod(
+                            "uqd1",
+                            EARTH_TOWER_SMALL_DAMAGE_FACTOR,
+                            kind=O.T_UNREAL,
+                        ),
+                        mod("ua1p", EARTH_TOWER_SPLASH_TARGETS),
+                        mod("udl1", 0.0, kind=O.T_UNREAL),
+                        mod("usd1", 0.0, kind=O.T_UNREAL),
+                        mod("usr1", 0.0, kind=O.T_UNREAL),
+                    ]
+                )
+            if tower_id == DEATH_TOWER_ID:
+                tower_mods.append(
+                    mod(
+                        "usin",
+                        DEATH_TOWER_NIGHT_SIGHT,
+                        kind=O.T_INT,
+                    )
+                )
+            extra_abilities = _tower_level_extra_abilities(
+                tower_id,
+                level_index,
+            )
+            level_abilities = (
+                TOWER_INVENTORY_ABILITY_IDS[level_index],
+            ) + tuple(extra_abilities or ())
+            tower_mods.append(
+                mod(
+                    "uabi",
+                    append_ids(
+                        base_row.get("abillist"),
+                        level_abilities,
+                    ),
+                )
+            )
+            custom_units.append(
+                entry(
+                    base_id,
+                    level_id,
+                    tower_mods,
+                )
+            )
+
+    range_gold_base, range_lumber_base = resource_cost(
+        100,
+        75,
+        resource_mode,
+    )
+    range_gold_mod, range_lumber_mod = resource_cost(
+        100,
+        25,
+        resource_mode,
+    )
     building_tech = _research_upgrade_entry(
         BUILDING_TECH_ID,
         "超视距防御协议",
         "超视距防御协议",
-        "将集团观瞄阵列与超远程火控解算接入全部防御设施。"
-        "|n每级攻击距离 +100，最高 5 级。",
-        100.0,
+        "将集团观瞄阵列与超远程火控解算接入全部卓越防御设施。",
+        RANGE_TECH_BONUS_PER_LEVEL,
         BUILDING_TECH_ICON,
         "D",
         (0, 0),
-        max_level=5,
-        modifier=100.0,
-        gold_base=100,
-        gold_mod=50,
-        lumber_base=75,
-        lumber_mod=25,
+        max_level=BUILDING_RANGE_TECH_MAX_LEVEL,
+        modifier=RANGE_TECH_BONUS_PER_LEVEL,
+        gold_base=range_gold_base,
+        gold_mod=range_gold_mod,
+        lumber_base=range_lumber_base,
+        lumber_mod=range_lumber_mod,
         time_base=30,
         time_mod=10,
     )
@@ -759,12 +2137,12 @@ def build_object_files(
         "分布式火控协议",
         "通过共享目标解算与协同瞄准网络重新校准远程作战单位。"
         "|n每级攻击距离 +100，最高 5 级。",
-        100.0,
+        RANGE_TECH_BONUS_PER_LEVEL,
         UNIT_TECH_ICON,
         "F",
         (1, 0),
-        max_level=5,
-        modifier=100.0,
+        max_level=UNIT_RANGE_TECH_MAX_LEVEL,
+        modifier=RANGE_TECH_BONUS_PER_LEVEL,
         gold_base=100,
         gold_mod=50,
         lumber_base=75,
@@ -772,25 +2150,34 @@ def build_object_files(
         time_base=30,
         time_mod=10,
     )
+    speed_gold_base, speed_lumber_base = resource_cost(
+        125,
+        100,
+        resource_mode,
+    )
+    speed_gold_mod, speed_lumber_mod = resource_cost(
+        40,
+        25,
+        resource_mode,
+    )
     building_speed_tech = _research_upgrade_entry(
         BUILDING_SPEED_TECH_ID,
         "建筑强化火控",
         "建筑强化火控",
-        "全部攻击建筑接入高循环火控机构。"
-        "|n每级攻击速度 +20%，最高 20 级。",
+        "全部卓越攻击建筑接入更高一级的高循环火控机构。",
         0.20,
         BUILDING_TECH_ICON,
         "S",
-        (2, 0),
+        (1, 0),
         effect_code="rats",
         max_level=ATTACK_SPEED_TECH_MAX_LEVEL,
         modifier=0.20,
-        gold_base=125,
-        gold_mod=75,
-        lumber_base=100,
-        lumber_mod=50,
+        gold_base=speed_gold_base,
+        gold_mod=speed_gold_mod,
+        lumber_base=speed_lumber_base,
+        lumber_mod=speed_lumber_mod,
         time_base=45,
-        time_mod=15,
+        time_mod=10,
     )
     unit_speed_tech = _research_upgrade_entry(
         UNIT_SPEED_TECH_ID,
@@ -854,96 +2241,80 @@ def build_object_files(
         time_base=45,
         time_mod=10,
     )
-
-    overrides: dict[str, list[list[object]]] = {
-        HUB_ID: [list(mod_data) for mod_data in hub["mods"]]
-    }
-
-    def add_override(unit_id: str, field: str, value: object) -> None:
-        overrides.setdefault(unit_id, []).append(mod(field, value))
-
-    for unit_id in ranged:
-        current = units[unit_id].get("upgrades")
-        add_override(
-            unit_id,
-            "upgr",
-            append_ids(current, (UNIT_TECH_ID, UNIT_SPEED_TECH_ID)),
+    tower_tier_upgrades = [
+        _tier_research_upgrade_entry(
+            upgrade_id,
+            name,
+            hotkey,
+            button_pos,
+            gold_cost,
+            lumber_cost,
+            research_time,
+            requirements,
+            resource_mode,
         )
-    for unit_id in attack_buildings:
-        current = units[unit_id].get("upgrades")
-        add_override(
-            unit_id,
-            "upgr",
-            append_ids(
-                current,
-                (BUILDING_TECH_ID, BUILDING_SPEED_TECH_ID),
-            ),
-        )
-    for unit_id in workers:
-        current = units[unit_id].get("upgrades")
-        add_override(
-            unit_id,
-            "upgr",
-            remove_ids(
-                append_ids(current, (MINING_TECH_ID,)),
-                OBSOLETE_TECH_IDS,
-            ),
-        )
-    unit_orig = [
-        entry(
-            str(units[unit_id].get("_base_id", unit_id)),
-            unit_id,
-            overrides[unit_id],
-        )
-        for unit_id in sorted(overrides)
+        for (
+            upgrade_id,
+            name,
+            hotkey,
+            button_pos,
+            gold_cost,
+            lumber_cost,
+            research_time,
+            requirements,
+        ) in TOWER_TECH_DEFINITIONS
     ]
-    unit_custom = [
-        row
-        for row in unit_orig
-        if bool(units[str(row["new"])].get("_is_custom", False))
-    ]
-    unit_orig = [
-        row
-        for row in unit_orig
-        if not bool(units[str(row["new"])].get("_is_custom", False))
-    ]
+    tower_auth_upgrade = _tower_auth_upgrade_entry()
 
     files = {
         "war3map.w3a": O.build_bytes(
             2,
             [],
-            [ability, *build_abilities],
+            [
+                test_build_ability,
+                fire_burn_ability,
+                liquid_fire_ability,
+                robot_summon_ability,
+                robot_frenzy_ability,
+                robot_repair_ability,
+                robot_harvest_ability,
+                sky_splash_ability,
+                earth_splash_ability,
+                *sky_splash_level_abilities[1:],
+                *earth_splash_level_abilities[1:],
+                *fire_burn_level_abilities[1:],
+                *liquid_fire_level_abilities[1:],
+                *frost_attack_level_abilities,
+                *tower_inventory_abilities,
+                death_detection_ability,
+            ],
             "w3a",
         ),
-        "war3map.w3t": O.build_bytes(2, [], [item], "w3t"),
+        "war3map.w3t": O.build_bytes(2, [], [], "w3t"),
+        "war3map.w3h": O.build_bytes(2, [], [robot_summon_buff], "w3h"),
         "war3map.w3u": O.build_bytes(
             2,
-            unit_orig,
-            [*custom_units, *unit_custom],
+            [],
+            custom_units,
             "w3u",
         ),
         "war3map.w3q": O.build_bytes(
             2,
             [],
-            [
-                building_tech,
-                unit_tech,
-                building_speed_tech,
-                unit_speed_tech,
-                mining_tech,
-                construction_speed_tech,
-            ],
+            [*tower_tier_upgrades, tower_auth_upgrade],
             "w3q",
         ),
     }
     summary = {
-        "heroes": len(heroes),
-        "ranged_units": len(ranged),
-        "attack_buildings": len(attack_buildings),
-        "workers": len(workers),
-        "unit_overrides": len(unit_orig),
-        "custom_units": len(custom_units) + len(unit_custom),
+        "robot": ROBOT_UNIT_ID,
+        "unit_overrides": 0,
+        "custom_units": len(custom_units),
+        "tower_levels": {
+            tower_id: list(TOWER_LEVEL_IDS[tower_id])
+            for tower_id, *_rest in TOWER_DEFINITIONS
+        },
         "buildable": BUILDABLE_IDS,
+        "resource_mode": resource_mode,
     }
     return files, summary
 
@@ -1206,7 +2577,7 @@ def _clean_managed_upgrades(
         removed_ids = (
             MANAGED_TECH_IDS + OBSOLETE_TECH_IDS
             if field_id == "upgr"
-            else BUILD_UNIT_IDS + OBSOLETE_TOWER_IDS
+            else BUILD_UNIT_IDS + LEGACY_BUILD_LIST_IDS
         )
         update = [
             ident for ident in update if ident not in removed_ids
@@ -1286,59 +2657,26 @@ def merge_or_replace_object_files(
 
 SCRIPT_MODULE = r"""
 // ==== ENGINEERING TERMINAL START ====
-function EET_StrEqCI takes string a, string b returns boolean
-    return StringCase(a, false) == StringCase(b, false)
-endfunction
-
-function EET_GetSelectedHero takes player p returns unit
-    local group g = CreateGroup()
-    local unit u = null
-    local unit candidate = null
-    call GroupEnumUnitsSelected(g, p, null)
-    loop
-        set candidate = FirstOfGroup(g)
-        exitwhen candidate == null
-        if IsUnitType(candidate, UNIT_TYPE_HERO) then
-            set u = candidate
-            set candidate = null
-            exitwhen true
-        endif
-        call GroupRemoveUnit(g, candidate)
-    endloop
-    call DestroyGroup(g)
-    set g = null
-    return u
-endfunction
-
-function EET_IsTerminalEquipped takes unit u returns boolean
+function EET_HasTerminalItem takes unit u returns boolean
     local integer slot = 0
+    local integer bagSize
     local item it
     if u == null or GetUnitTypeId(u) == 0 then
         return false
     endif
     loop
-        exitwhen slot >= 9
-        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
+        exitwhen slot >= 6
+        set it = UnitItemInSlot(u, slot)
         if it != null and GetItemTypeId(it) == 'I0EJ' then
             set it = null
             return true
         endif
         set slot = slot + 1
     endloop
-    set it = null
-    return false
-endfunction
-
-function EET_HasTerminalCarried takes unit u returns boolean
-    local integer slot = 0
-    local integer bagSize
-    local item it
-    if EET_IsTerminalEquipped(u) then
-        return true
-    endif
+    set slot = 0
     loop
-        exitwhen slot > 5
-        set it = UnitItemInSlot(u, slot)
+        exitwhen slot >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
         if it != null and GetItemTypeId(it) == 'I0EJ' then
             set it = null
             return true
@@ -1360,66 +2698,64 @@ function EET_HasTerminalCarried takes unit u returns boolean
     return false
 endfunction
 
-function EET_SyncEquippedAbility takes unit u returns nothing
-    if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
+function EET_RemoveTerminalItem takes unit u returns nothing
+    local integer slot = 0
+    local integer bagSize
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
         return
     endif
-    if EET_IsTerminalEquipped(u) then
-        if GetUnitAbilityLevel(u, 'A0EJ') == 0 then
-            call UnitAddAbility(u, 'A0EJ')
-            call UnitMakeAbilityPermanent(u, true, 'A0EJ')
-        endif
-    elseif GetUnitAbilityLevel(u, 'A0EJ') > 0 then
-        call UnitRemoveAbility(u, 'A0EJ')
-    endif
-endfunction
-
-function EET_TrackEquippedHero takes unit u returns nothing
-    if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
-        return
-    endif
-    if EET_EQUIP_GROUP == null then
-        set EET_EQUIP_GROUP = CreateGroup()
-    endif
-    if EET_HasTerminalCarried(u) then
-        if not IsUnitInGroup(u, EET_EQUIP_GROUP) then
-            call GroupAddUnit(EET_EQUIP_GROUP, u)
-        endif
-        if EET_EQUIP_TIMER != null then
-            call ResumeTimer(EET_EQUIP_TIMER)
-        endif
-    elseif IsUnitInGroup(u, EET_EQUIP_GROUP) then
-        call GroupRemoveUnit(EET_EQUIP_GROUP, u)
-    endif
-endfunction
-
-function EET_SyncEquippedHeroes takes nothing returns nothing
-    local unit u
     loop
-        set u = FirstOfGroup(EET_EQUIP_GROUP)
-        exitwhen u == null
-        call GroupRemoveUnit(EET_EQUIP_GROUP, u)
-        if GetUnitTypeId(u) != 0 then
-            call EET_SyncEquippedAbility(u)
+        exitwhen slot >= 6
+        set it = UnitItemInSlot(u, slot)
+        if it != null and GetItemTypeId(it) == 'I0EJ' then
+            call RemoveItem(it)
+            set it = null
+            return
         endif
-        if EET_HasTerminalCarried(u) then
-            call GroupAddUnit(EET_EQUIP_GROUP, u)
-        endif
+        set slot = slot + 1
     endloop
-    if FirstOfGroup(EET_EQUIP_GROUP) == null then
-        call PauseTimer(GetExpiredTimer())
+    set slot = 0
+    loop
+        exitwhen slot >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(slot))
+        if it != null and GetItemTypeId(it) == 'I0EJ' then
+            call RemoveItem(it)
+            set it = null
+            return
+        endif
+        set slot = slot + 1
+    endloop
+    set slot = 0
+    set bagSize = UnitExtendedInventorySize(u)
+    loop
+        exitwhen slot >= bagSize or slot >= 30
+        set it = UnitItemInBagSlot(u, slot)
+        if it != null and GetItemTypeId(it) == 'I0EJ' then
+            call RemoveItem(it)
+            set it = null
+            return
+        endif
+        set slot = slot + 1
+    endloop
+    set it = null
+endfunction
+
+function EET_OnTerminalUse takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    if u != null and GetUnitTypeId(u) != 0 and GetSpellAbilityId() == 'A0EJ' then
+        call TriggerSleepAction(0.05)
+        if GetUnitTypeId(u) != 0 then
+            call EET_RemoveTerminalItem(u)
+            if GetUnitAbilityLevel(u, 'A0EJ') > 0 then
+                call UnitRemoveAbility(u, 'A0EJ')
+            endif
+        endif
     endif
     set u = null
 endfunction
 
-function EET_OnEquipmentItemEvent takes nothing returns nothing
-    local unit u = GetTriggerUnit()
-    call EET_TrackEquippedHero(u)
-    call EET_SyncEquippedAbility(u)
-    set u = null
-endfunction
-
-function EET_ScanEquippedHeroes takes nothing returns nothing
+function EET_ClearOrphanedTerminalAbilities takes nothing returns nothing
     local group scan = CreateGroup()
     local unit u
     call GroupEnumUnitsInRect(scan, bj_mapInitialPlayableArea, null)
@@ -1427,152 +2763,13 @@ function EET_ScanEquippedHeroes takes nothing returns nothing
         set u = FirstOfGroup(scan)
         exitwhen u == null
         call GroupRemoveUnit(scan, u)
-        if IsUnitType(u, UNIT_TYPE_HERO) then
-            call EET_TrackEquippedHero(u)
-            call EET_SyncEquippedAbility(u)
+        if GetUnitAbilityLevel(u, 'A0EJ') > 0 and not EET_HasTerminalItem(u) then
+            call UnitRemoveAbility(u, 'A0EJ')
         endif
     endloop
     call DestroyGroup(scan)
     set scan = null
     set u = null
-endfunction
-
-function EET_GiveTerminal takes player p returns nothing
-    local unit u = EET_GetSelectedHero(p)
-    local item it = null
-    local real x
-    local real y
-    if u == null then
-        call DisplayTextToPlayer(p, 0, 0, "|cffffcc00[卓越工程]|r 请先选中一个英雄。")
-        return
-    endif
-    set x = GetUnitX(u)
-    set y = GetUnitY(u)
-    set it = CreateItem('I0EJ', x, y)
-    if it == null then
-        call DisplayTextToPlayer(p, 0, 0, "|cffff0000[卓越工程]|r 物品创建失败。")
-        set u = null
-        return
-    endif
-    if not UnitAddItem(u, it) then
-        call SetItemPosition(it, x, y)
-        call DisplayTextToPlayer(p, 0, 0, "|cffffcc00[卓越工程]|r 背包已满，物品已放在英雄脚下。")
-    else
-        call DisplayTextToPlayer(p, 0, 0, "|cff00ff00[卓越工程]|r 已添加卓越工程终端，请装备后使用工程部署。")
-    endif
-    set it = null
-    set u = null
-endfunction
-
-function EET_HasEnabledRangedWeapon takes unit u returns boolean
-    if BlzGetUnitWeaponBooleanField(u, UNIT_WEAPON_BF_ATTACKS_ENABLED, 0) and BlzGetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_RANGE, 0) >= 300.0 then
-        return true
-    endif
-    if BlzGetUnitWeaponBooleanField(u, UNIT_WEAPON_BF_ATTACKS_ENABLED, 1) and BlzGetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_RANGE, 1) >= 300.0 then
-        return true
-    endif
-    return false
-endfunction
-
-function EET_ApplyUnitAcquireRange takes unit u returns nothing
-    local player p
-    local integer techLevel
-    local real desiredRange
-    if u == null or GetUnitTypeId(u) == 0 or IsUnitType(u, UNIT_TYPE_STRUCTURE) then
-        return
-    endif
-    set p = GetOwningPlayer(u)
-    if p == null or GetPlayerController(p) != MAP_CONTROL_USER or GetPlayerSlotState(p) != PLAYER_SLOT_STATE_PLAYING then
-        set p = null
-        return
-    endif
-    if not EET_HasEnabledRangedWeapon(u) then
-        set p = null
-        return
-    endif
-    set techLevel = GetPlayerTechCount(p, 'R0EK', true)
-    if techLevel > 0 then
-        set desiredRange = GetUnitDefaultAcquireRange(u) + techLevel * 100.0
-        if GetUnitAcquireRange(u) < desiredRange then
-            call SetUnitAcquireRange(u, desiredRange)
-        endif
-    endif
-    set p = null
-endfunction
-
-function EET_ApplyBuildingAcquireRange takes unit u returns nothing
-    local player p
-    local integer techLevel
-    local real acquireRange
-    if u == null or not IsUnitType(u, UNIT_TYPE_STRUCTURE) then
-        return
-    endif
-    if GetUnitDefaultAcquireRange(u) <= 0.0 then
-        return
-    endif
-    set p = GetOwningPlayer(u)
-    if p == null or GetPlayerController(p) != MAP_CONTROL_USER or GetPlayerSlotState(p) != PLAYER_SLOT_STATE_PLAYING then
-        set p = null
-        return
-    endif
-    set techLevel = GetPlayerTechCount(p, 'R0EJ', true)
-    if techLevel > 0 then
-        set acquireRange = GetUnitDefaultAcquireRange(u) + techLevel * 100.0
-        if GetUnitAcquireRange(u) < acquireRange then
-            call SetUnitAcquireRange(u, acquireRange)
-        endif
-    endif
-    set p = null
-endfunction
-
-function EET_RefreshPlayerBuildings takes player p returns nothing
-    local group g = CreateGroup()
-    local unit candidate
-    call GroupEnumUnitsOfPlayer(g, p, null)
-    loop
-        set candidate = FirstOfGroup(g)
-        exitwhen candidate == null
-        call GroupRemoveUnit(g, candidate)
-        call EET_ApplyBuildingAcquireRange(candidate)
-    endloop
-    call DestroyGroup(g)
-    set g = null
-endfunction
-
-function EET_RefreshPlayerRangedUnits takes player p returns nothing
-    local group g = CreateGroup()
-    local unit candidate
-    call GroupEnumUnitsOfPlayer(g, p, null)
-    loop
-        set candidate = FirstOfGroup(g)
-        exitwhen candidate == null
-        call GroupRemoveUnit(g, candidate)
-        call EET_ApplyUnitAcquireRange(candidate)
-    endloop
-    call DestroyGroup(g)
-    set g = null
-endfunction
-
-function EET_RefreshAllBuildings takes nothing returns nothing
-    local integer i = 0
-    loop
-        exitwhen i >= bj_MAX_PLAYERS
-        call EET_RefreshPlayerBuildings(Player(i))
-        set i = i + 1
-    endloop
-endfunction
-
-function EET_RefreshAllRangedUnits takes nothing returns nothing
-    local integer i = 0
-    loop
-        exitwhen i >= bj_MAX_PLAYERS
-        call EET_RefreshPlayerRangedUnits(Player(i))
-        set i = i + 1
-    endloop
-endfunction
-
-function EET_OnStructureConstruct takes nothing returns nothing
-    call EET_ApplyBuildingAcquireRange(GetConstructedStructure())
 endfunction
 
 function EET_OnConstructionStart takes nothing returns nothing
@@ -1595,86 +2792,389 @@ function EET_OnConstructionStart takes nothing returns nothing
     set u = null
 endfunction
 
-function EET_OnUnitTrainFinish takes nothing returns nothing
-    local unit u = GetTrainedUnit()
-    call EET_ApplyUnitAcquireRange(u)
-    set u = null
-endfunction
-
-function EET_OnUnitSummon takes nothing returns nothing
-    local unit u = GetSummonedUnit()
-    call EET_ApplyUnitAcquireRange(u)
-    set u = null
-endfunction
-
-function EET_OnEngineeringResearch takes nothing returns nothing
-    if GetResearched() != 'R0EJ' and GetResearched() != 'R0EK' then
-        return
-    endif
-    call EET_RefreshPlayerBuildings(GetOwningPlayer(GetResearchingUnit()))
-    call EET_RefreshPlayerRangedUnits(GetOwningPlayer(GetResearchingUnit()))
-endfunction
-
-function EET_ShowReady takes nothing returns nothing
-    call EET_RefreshAllBuildings()
-    call EET_RefreshAllRangedUnits()
-    call DestroyTimer(GetExpiredTimer())
-endfunction
-
 function EET_Init takes nothing returns nothing
     local integer i = 0
-    local trigger constructTrigger = CreateTrigger()
     local trigger constructionStartTrigger = CreateTrigger()
-    local trigger researchTrigger = CreateTrigger()
-    local trigger trainTrigger = CreateTrigger()
-    local trigger summonTrigger = CreateTrigger()
+    local trigger terminalUseTrigger = CreateTrigger()
     loop
         exitwhen i >= bj_MAX_PLAYERS
-        call TriggerRegisterPlayerUnitEvent(constructTrigger, Player(i), EVENT_PLAYER_UNIT_CONSTRUCT_FINISH, null)
         call TriggerRegisterPlayerUnitEvent(constructionStartTrigger, Player(i), EVENT_PLAYER_UNIT_CONSTRUCT_START, null)
-        call TriggerRegisterPlayerUnitEvent(researchTrigger, Player(i), EVENT_PLAYER_UNIT_RESEARCH_FINISH, null)
-        call TriggerRegisterPlayerUnitEvent(trainTrigger, Player(i), EVENT_PLAYER_UNIT_TRAIN_FINISH, null)
-        call TriggerRegisterPlayerUnitEvent(summonTrigger, Player(i), EVENT_PLAYER_UNIT_SUMMON, null)
+        call TriggerRegisterPlayerUnitEvent(terminalUseTrigger, Player(i), EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
         set i = i + 1
     endloop
-    call TriggerAddAction(constructTrigger, function EET_OnStructureConstruct)
     call TriggerAddAction(constructionStartTrigger, function EET_OnConstructionStart)
-    call TriggerAddAction(researchTrigger, function EET_OnEngineeringResearch)
-    call TriggerAddAction(trainTrigger, function EET_OnUnitTrainFinish)
-    call TriggerAddAction(summonTrigger, function EET_OnUnitSummon)
-    call TimerStart(CreateTimer(), 0.75, false, function EET_ShowReady)
-    set constructTrigger = null
+    call TriggerAddAction(terminalUseTrigger, function EET_OnTerminalUse)
+    call EET_ClearOrphanedTerminalAbilities()
     set constructionStartTrigger = null
-    set researchTrigger = null
-    set trainTrigger = null
-    set summonTrigger = null
+    set terminalUseTrigger = null
 endfunction
 // ==== ENGINEERING TERMINAL END ====
 """.strip("\n")
 
 
-def _inject_global_declarations(text: str) -> str:
-    if "group EET_EQUIP_GROUP = null" in text:
-        return text
-    first_function = text.find("function ")
-    if first_function < 0:
-        raise RuntimeError("war3map.j globals boundary is missing")
-    global_start_match = re.search(
-        r"(?m)^[ \t]*globals[ \t]*(?://[^\r\n]*)?(?=\r?$)",
-        text[:first_function],
+ROBOT_SCRIPT_MODULE = r"""
+// ==== ENGINEERING ROBOT SINGLETON START ====
+function EEB_OnRobotSummon takes nothing returns nothing
+    local unit caster = GetTriggerUnit()
+    local player owner
+    local group robots = CreateGroup()
+    local unit u
+    local unit tracked
+    local unit keep = null
+    if caster == null or GetUnitTypeId(caster) == 0 or (GetSpellAbilityId() != 'A1B3' and GetSpellAbilityId() != 'A1BA') then
+        set caster = null
+        set robots = null
+        return
+    endif
+    set owner = GetOwningPlayer(caster)
+    call TriggerSleepAction(0.05)
+    set tracked = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 0)
+    call GroupEnumUnitsOfPlayer(robots, owner, null)
+    loop
+        set u = FirstOfGroup(robots)
+        exitwhen u == null
+        call GroupRemoveUnit(robots, u)
+        if GetUnitTypeId(u) == 'hB0D' or GetUnitTypeId(u) == 'hB0F' then
+            if u == tracked then
+                call RemoveUnit(u)
+            elseif keep == null then
+                set keep = u
+            else
+                call RemoveUnit(u)
+            endif
+        endif
+    endloop
+    if keep == null then
+        call FlushChildHashtable(EEB_RobotTable, GetHandleId(owner))
+    else
+        call SaveUnitHandle(EEB_RobotTable, GetHandleId(owner), 0, keep)
+    endif
+    call DestroyGroup(robots)
+    set robots = null
+    set u = null
+    set tracked = null
+    set keep = null
+    set owner = null
+    set caster = null
+endfunction
+
+function EEB_OnRobotOrder takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    if GetUnitTypeId(u) == 'hB0D' or GetUnitTypeId(u) == 'hB0F' then
+        if GetIssuedOrderId() == OrderId("repair") then
+            call SetUnitTimeScale(u, 1.5)
+        else
+            call SetUnitTimeScale(u, 1.0)
+        endif
+    endif
+    set u = null
+endfunction
+
+function EEB_RobotInit takes nothing returns nothing
+    local integer i = 0
+    local trigger summonTrigger = CreateTrigger()
+    local trigger orderTrigger = CreateTrigger()
+    set EEB_RobotTable = InitHashtable()
+    loop
+        exitwhen i >= bj_MAX_PLAYERS
+        call TriggerRegisterPlayerUnitEvent(summonTrigger, Player(i), EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
+        call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER, null)
+        call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER, null)
+        call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_ORDER, null)
+        set i = i + 1
+    endloop
+    call TriggerAddAction(summonTrigger, function EEB_OnRobotSummon)
+    call TriggerAddAction(orderTrigger, function EEB_OnRobotOrder)
+    set summonTrigger = null
+    set orderTrigger = null
+endfunction
+// ==== ENGINEERING ROBOT SINGLETON END ====
+""".strip("\n")
+
+
+FIRE_LOG_SCRIPT_MODULE = r"""
+// ==== FIRE TOWER DEBUG START ====
+function EET_FireNoOp takes nothing returns nothing
+endfunction
+
+function EET_IsFireTowerType takes integer unitType returns boolean
+    return unitType == 'hB08' or unitType == 'hB25' or unitType == 'hB26' or unitType == 'hB27' or unitType == 'hB28' or unitType == 'hB29'
+endfunction
+
+function EET_FireLevel takes integer unitType returns integer
+    if unitType == 'hB08' then
+        return 1
+    elseif unitType == 'hB25' then
+        return 2
+    elseif unitType == 'hB26' then
+        return 3
+    elseif unitType == 'hB27' then
+        return 4
+    elseif unitType == 'hB28' then
+        return 5
+    endif
+    return 6
+endfunction
+
+function EET_FireFloat takes unit target, string text, integer red, integer green, integer blue returns nothing
+    local texttag tag = CreateTextTag()
+    call SetTextTagPosUnit(tag, target, 80.0)
+    call SetTextTagText(tag, text, 0.023)
+    call SetTextTagColor(tag, red, green, blue, 255)
+    call SetTextTagVelocity(tag, 0.0, 0.03)
+    call SetTextTagPermanent(tag, false)
+    call SetTextTagLifespan(tag, 1.0)
+    call SetTextTagFadepoint(tag, 0.75)
+    set tag = null
+endfunction
+
+function EET_FireApply takes unit attacker, unit victim returns nothing
+    local integer victimKey = GetHandleId(victim)
+    local integer level = EET_FireLevel(GetUnitTypeId(attacker))
+    local integer stacks = LoadInteger(EET_FireVictims, victimKey, 0)
+    local real now = TimerGetElapsed(EET_FireClock)
+    local real expire = LoadReal(EET_FireVictims, victimKey, 1)
+    local real bonus
+    if victim == null or GetUnitTypeId(victim) == 0 then
+        return
+    endif
+    if IsUnitType(victim, UNIT_TYPE_STRUCTURE) or IsUnitType(victim, UNIT_TYPE_ANCIENT) then
+        return
+    endif
+    if now > expire then
+        set stacks = 0
+    endif
+    set stacks = stacks + 1
+    if stacks > 100 then
+        set stacks = 100
+    endif
+    set bonus = EET_FireBonus[level] * stacks
+    call SaveInteger(EET_FireVictims, victimKey, 0, stacks)
+    call SaveReal(EET_FireVictims, victimKey, 1, now + 4.0)
+    call SaveUnitHandle(EET_FireVictims, victimKey, 2, attacker)
+    call SaveInteger(EET_FireVictims, victimKey, 3, level)
+    call UnitDamageTarget(attacker, victim, bonus, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_FIRE, WEAPON_TYPE_WHOKNOWS)
+    call EET_FireFloat(victim, "+" + I2S(R2I(bonus)), 255, 128, 0)
+endfunction
+
+function EET_OnFireTowerDamage takes nothing returns nothing
+    local unit victim = BlzGetEventDamageTarget()
+    local unit attacker = GetEventDamageSource()
+    local real amount = GetEventDamage()
+    local integer sourceType = 0
+    local boolean isAttack = BlzGetEventIsAttack()
+    if victim == null or attacker == null or amount <= 0.0 then
+        set victim = null
+        set attacker = null
+        return
+    endif
+    set sourceType = GetUnitTypeId(attacker)
+    if not EET_IsFireTowerType(sourceType) then
+        set victim = null
+        set attacker = null
+        return
+    endif
+    if isAttack and IsUnitEnemy(victim, GetOwningPlayer(attacker)) then
+        call EET_FireApply(attacker, victim)
+    endif
+    set victim = null
+    set attacker = null
+endfunction
+
+function EET_FireExplodeFinish takes nothing returns nothing
+    local timer sourceTimer = GetExpiredTimer()
+    local integer timerKey = GetHandleId(sourceTimer)
+    local unit caster = LoadUnitHandle(EET_FireExplosions, timerKey, 0)
+    local real x = LoadReal(EET_FireExplosions, timerKey, 1)
+    local real y = LoadReal(EET_FireExplosions, timerKey, 2)
+    local real fullDamage = LoadReal(EET_FireExplosions, timerKey, 3)
+    local real fullRadius = LoadReal(EET_FireExplosions, timerKey, 4)
+    local real halfDamage = LoadReal(EET_FireExplosions, timerKey, 5)
+    local real halfRadius = LoadReal(EET_FireExplosions, timerKey, 6)
+    local group targets
+    local unit target
+    local effect explosion
+    local real distance
+    local real damage
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        call FlushChildHashtable(EET_FireExplosions, timerKey)
+        call DestroyTimer(sourceTimer)
+        set sourceTimer = null
+        set caster = null
+        return
+    endif
+    set targets = CreateGroup()
+    set explosion = AddSpecialEffect("Abilities\\Spells\\Other\\Incinerate\\FireLordDeathExplode.mdx", x, y)
+    call GroupEnumUnitsInRange(targets, x, y, halfRadius, null)
+    loop
+        set target = FirstOfGroup(targets)
+        exitwhen target == null
+        call GroupRemoveUnit(targets, target)
+        if target != caster and GetWidgetLife(target) > 0.405 and IsUnitEnemy(target, GetOwningPlayer(caster)) and not IsUnitType(target, UNIT_TYPE_STRUCTURE) and not IsUnitType(target, UNIT_TYPE_ANCIENT) then
+            set distance = SquareRoot((GetUnitX(target) - x) * (GetUnitX(target) - x) + (GetUnitY(target) - y) * (GetUnitY(target) - y))
+            if distance <= fullRadius then
+                set damage = fullDamage
+            else
+                set damage = halfDamage
+            endif
+            call UnitDamageTarget(caster, target, damage, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_FIRE, WEAPON_TYPE_WHOKNOWS)
+            call EET_FireFloat(target, "-" + I2S(R2I(damage)), 255, 64, 0)
+        endif
+    endloop
+    call DestroyGroup(targets)
+    call TriggerSleepAction(0.60)
+    call DestroyEffect(explosion)
+    call FlushChildHashtable(EET_FireExplosions, timerKey)
+    call DestroyTimer(sourceTimer)
+    set targets = null
+    set target = null
+    set explosion = null
+    set sourceTimer = null
+    set caster = null
+endfunction
+
+function EET_OnFireTowerDeath takes nothing returns nothing
+    local unit victim = GetTriggerUnit()
+    local integer victimKey
+    local integer stacks
+    local integer level
+    local unit caster
+    local real expire = 0.0
+    local real now
+    local timer explosionTimer
+    local integer timerKey
+    if victim == null or GetUnitTypeId(victim) == 0 then
+        set victim = null
+        return
+    endif
+    set victimKey = GetHandleId(victim)
+    set stacks = LoadInteger(EET_FireVictims, victimKey, 0)
+    set expire = LoadReal(EET_FireVictims, victimKey, 1)
+    set level = LoadInteger(EET_FireVictims, victimKey, 3)
+    set caster = LoadUnitHandle(EET_FireVictims, victimKey, 2)
+    set now = TimerGetElapsed(EET_FireClock)
+    if stacks > 0 and expire > 0.0 and now <= expire and caster != null and GetUnitTypeId(caster) != 0 then
+        if level < 1 or level > 6 then
+            set level = 1
+        endif
+        set explosionTimer = CreateTimer()
+        set timerKey = GetHandleId(explosionTimer)
+        call SaveUnitHandle(EET_FireExplosions, timerKey, 0, caster)
+        call SaveReal(EET_FireExplosions, timerKey, 1, GetUnitX(victim))
+        call SaveReal(EET_FireExplosions, timerKey, 2, GetUnitY(victim))
+        call SaveReal(EET_FireExplosions, timerKey, 3, EET_FireFullDamage[level])
+        call SaveReal(EET_FireExplosions, timerKey, 4, EET_FireFullRadius[level])
+        call SaveReal(EET_FireExplosions, timerKey, 5, EET_FireHalfDamage[level])
+        call SaveReal(EET_FireExplosions, timerKey, 6, EET_FireHalfRadius[level])
+        call SaveInteger(EET_FireExplosions, timerKey, 7, level)
+        call TimerStart(explosionTimer, EET_FireDelay[level], false, function EET_FireExplodeFinish)
+        set explosionTimer = null
+    endif
+    call FlushChildHashtable(EET_FireVictims, victimKey)
+    set caster = null
+    set victim = null
+endfunction
+
+function EET_DeathArrowAbility takes integer unitType returns integer
+    if unitType == 'hB09' then
+        return 'A1B2'
+    elseif unitType == 'hB30' then
+        return 'A1BT'
+    elseif unitType == 'hB31' then
+        return 'A1BU'
+    elseif unitType == 'hB32' then
+        return 'A1BV'
+    elseif unitType == 'hB33' then
+        return 'A1BW'
+    elseif unitType == 'hB34' then
+        return 'A1BX'
+    endif
+    return 0
+endfunction
+
+function EET_OnDeathArrowSetup takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local integer abilityId = 0
+    if u == null or GetUnitTypeId(u) == 0 then
+        set u = null
+        return
+    endif
+    set abilityId = EET_DeathArrowAbility(GetUnitTypeId(u))
+    if abilityId != 0 and GetUnitAbilityLevel(u, abilityId) > 0 then
+        call IssueImmediateOrderById(u, OrderId("blackarrowon"))
+        call BlzUnitHideAbility(u, abilityId, true)
+    endif
+    set u = null
+endfunction
+
+function EET_FireLogInit takes nothing returns nothing
+    local trigger damageTrigger = CreateTrigger()
+    local trigger deathTrigger = CreateTrigger()
+    local trigger deathArrowTrigger = CreateTrigger()
+    set EET_FireVictims = InitHashtable()
+    set EET_FireExplosions = InitHashtable()
+    set EET_FireClock = CreateTimer()
+    set EET_FireBonus[1] = 2.0
+    set EET_FireBonus[2] = 3.0
+    set EET_FireBonus[3] = 4.0
+    set EET_FireBonus[4] = 5.0
+    set EET_FireBonus[5] = 6.0
+    set EET_FireBonus[6] = 7.0
+    set EET_FireFullDamage[1] = 30.0
+    set EET_FireFullDamage[2] = 33.0
+    set EET_FireFullDamage[3] = 36.6
+    set EET_FireFullDamage[4] = 40.8
+    set EET_FireFullDamage[5] = 45.6
+    set EET_FireFullDamage[6] = 51.0
+    set EET_FireFullRadius[1] = 120.0
+    set EET_FireFullRadius[2] = 132.0
+    set EET_FireFullRadius[3] = 146.4
+    set EET_FireFullRadius[4] = 163.2
+    set EET_FireFullRadius[5] = 182.4
+    set EET_FireFullRadius[6] = 204.0
+    set EET_FireHalfDamage[1] = 15.0
+    set EET_FireHalfDamage[2] = 16.5
+    set EET_FireHalfDamage[3] = 18.3
+    set EET_FireHalfDamage[4] = 20.4
+    set EET_FireHalfDamage[5] = 22.8
+    set EET_FireHalfDamage[6] = 25.5
+    set EET_FireHalfRadius[1] = 240.0
+    set EET_FireHalfRadius[2] = 264.0
+    set EET_FireHalfRadius[3] = 292.8
+    set EET_FireHalfRadius[4] = 326.4
+    set EET_FireHalfRadius[5] = 364.8
+    set EET_FireHalfRadius[6] = 408.0
+    set EET_FireDelay[1] = 0.20
+    set EET_FireDelay[2] = 0.22
+    set EET_FireDelay[3] = 0.244
+    set EET_FireDelay[4] = 0.272
+    set EET_FireDelay[5] = 0.304
+    set EET_FireDelay[6] = 0.34
+    call TimerStart(EET_FireClock, 8640000.0, false, function EET_FireNoOp)
+    call TriggerRegisterAnyUnitEventBJ(damageTrigger, EVENT_PLAYER_UNIT_DAMAGED)
+    call TriggerAddAction(damageTrigger, function EET_OnFireTowerDamage)
+    call TriggerRegisterAnyUnitEventBJ(deathTrigger, EVENT_PLAYER_UNIT_DEATH)
+    call TriggerAddAction(deathTrigger, function EET_OnFireTowerDeath)
+    call TriggerRegisterAnyUnitEventBJ(deathArrowTrigger, EVENT_PLAYER_UNIT_CONSTRUCT_FINISH)
+    call TriggerRegisterAnyUnitEventBJ(deathArrowTrigger, EVENT_PLAYER_UNIT_UPGRADE_FINISH)
+    call TriggerAddAction(deathArrowTrigger, function EET_OnDeathArrowSetup)
+    set damageTrigger = null
+    set deathTrigger = null
+    set deathArrowTrigger = null
+endfunction
+// ==== FIRE TOWER DEBUG END ====
+""".strip("\n")
+
+
+def _remove_legacy_global_declarations(text: str) -> str:
+    return re.sub(
+        r"(?m)^[ \t]*(?:"
+        r"group EET_EQUIP_GROUP = null|"
+        r"timer EET_EQUIP_TIMER = null"
+        r")[ \t]*(?://[^\r\n]*)?\r?\n?",
+        "",
+        text,
     )
-    if global_start_match is None:
-        raise RuntimeError("war3map.j globals boundary is missing")
-    global_end_match = re.search(
-        r"(?m)^[ \t]*endglobals[ \t]*(?://[^\r\n]*)?(?=\r?$)",
-        text[global_start_match.end():first_function],
-    )
-    if global_end_match is None:
-        raise RuntimeError("war3map.j globals boundary is missing")
-    global_end = global_start_match.end() + global_end_match.start()
-    newline = "\r\n" if "\r\n" in text else "\n"
-    declarations = GLOBAL_DECLARATIONS.replace("\n", newline)
-    return text[:global_end] + declarations + text[global_end:]
 
 
 def patch_talent_visibility(text: str) -> str:
@@ -1721,7 +3221,7 @@ def patch_script(data: bytes) -> bytes:
         newline = "\r\n" if "\r\n" in text else "\n"
         module = SCRIPT_MODULE.replace("\n", newline)
         text = text[:start] + module + text[end:]
-        text = _inject_global_declarations(text)
+        text = _remove_legacy_global_declarations(text)
         text = patch_talent_visibility(text)
         if text.count("call EET_Init()") != 1:
             raise RuntimeError("EET_Init call count is not 1")
@@ -1779,38 +3279,51 @@ def patch_script(data: bytes) -> bytes:
         module + newline + newline + main_anchor,
         1,
     )
-    text = _inject_global_declarations(text)
+    text = _remove_legacy_global_declarations(text)
     text = patch_talent_visibility(text)
     return text.encode("utf-8", "surrogateescape")
 
 
 def validate_script(data: bytes) -> None:
-    if data.count(b"group EET_EQUIP_GROUP = null") != 1:
-        raise RuntimeError("equipment group declaration is not unique")
-    if data.count(b"timer EET_EQUIP_TIMER = null") != 1:
-        raise RuntimeError("equipment timer declaration is not unique")
-    if b"call SetUnitAcquireRange(u, acquireRange)" not in data:
-        raise RuntimeError("building acquire-range sync is missing")
-    if b"function EET_ApplyUnitAcquireRange" not in data:
-        raise RuntimeError("ranged unit acquire-range sync is missing")
-    if b"GetPlayerController(p) != MAP_CONTROL_USER" not in data:
-        raise RuntimeError("ranged acquire sync lacks player-only guard")
-    if b"UNIT_WEAPON_BF_ATTACKS_ENABLED" not in data:
-        raise RuntimeError("ranged acquire sync lacks active-weapon guard")
-    if b"EVENT_PLAYER_UNIT_RESEARCH_FINISH" not in data:
-        raise RuntimeError("building range research refresh is missing")
+    start_marker = b"// ==== ENGINEERING TERMINAL START ===="
+    end_marker = b"// ==== ENGINEERING TERMINAL END ===="
+    if data.count(start_marker) != 1 or data.count(end_marker) != 1:
+        raise RuntimeError("engineering terminal markers are not unique")
+    module_start = data.index(start_marker)
+    module_end = data.index(end_marker, module_start) + len(end_marker)
+    module = data[module_start:module_end]
+    for legacy in (
+        b"EET_EQUIP_GROUP",
+        b"EET_EQUIP_TIMER",
+        b"EET_IsTerminalEquipped",
+        b"EET_SyncEquippedAbility",
+        b"UnitAddAbility(u, 'A0EJ')",
+    ):
+        if legacy in data:
+            raise RuntimeError("legacy engineering equipment sync remains")
+    for legacy in (
+        b"SetUnitAcquireRange",
+        b"EET_ApplyUnitAcquireRange",
+        b"EET_ApplyBuildingAcquireRange",
+        b"EVENT_PLAYER_UNIT_RESEARCH_FINISH",
+        b"EVENT_PLAYER_UNIT_CONSTRUCT_FINISH",
+        b"EVENT_PLAYER_UNIT_TRAIN_FINISH",
+        b"EVENT_PLAYER_UNIT_SUMMON",
+    ):
+        if legacy in module:
+            raise RuntimeError("legacy runtime acquire-range sync remains")
     if b"A0HA" in data or b"R0EO" in data:
         raise RuntimeError("removed lumber tech still exists in script")
     if b"UnitSetConstructionProgress" not in data:
         raise RuntimeError("construction speed upgrade is missing")
-    if b"BlzUnitItemInEquipmentSlot" not in data:
-        raise RuntimeError("equipment ownership check is missing")
-    if b"call UnitAddAbility(u, 'A0EJ')" not in data:
-        raise RuntimeError("equipped spellbook is not added")
-    if b"call UnitRemoveAbility(u, 'A0EJ')" not in data:
-        raise RuntimeError("unequipped spellbook is not removed")
-    if b"EVENT_PLAYER_UNIT_TRAIN_FINISH" not in data:
-        raise RuntimeError("worker train refresh is missing")
+    if b"function EET_OnTerminalUse" not in data:
+        raise RuntimeError("terminal consumption trigger is missing")
+    if b"EVENT_PLAYER_UNIT_SPELL_EFFECT" not in data:
+        raise RuntimeError("terminal consumption event is missing")
+    if b"call EET_RemoveTerminalItem(u)" not in data:
+        raise RuntimeError("terminal item cleanup is missing")
+    if b"function EET_ClearOrphanedTerminalAbilities" not in data:
+        raise RuntimeError("legacy terminal ability cleanup is missing")
     if b"TT_RevealSelectedTalentAbilities" in data:
         raise RuntimeError("talent reveal regression remains")
     if b"BlzUnitHideAbility(u, abilityId, false)" in data:
@@ -1823,20 +3336,7 @@ def validate_script(data: bytes) -> None:
         raise RuntimeError("工程终端启动提示仍然存在")
     if b"function EET_OnChat" in data:
         raise RuntimeError("工程终端重复注册了 additem 聊天命令")
-    start_marker = b"// ==== ENGINEERING TERMINAL START ===="
-    end_marker = b"// ==== ENGINEERING TERMINAL END ===="
-    if data.count(start_marker) != 1 or data.count(end_marker) != 1:
-        raise RuntimeError("engineering terminal markers are not unique")
-    module_start = data.index(start_marker)
-    module_end = data.index(end_marker, module_start) + len(end_marker)
-    module = data[module_start:module_end]
-    harness = (
-        b"globals\n"
-        b"    group EET_EQUIP_GROUP = null\n"
-        b"    timer EET_EQUIP_TIMER = null\n"
-        b"endglobals\n\n"
-        + module
-    )
+    harness = module
     with tempfile.TemporaryDirectory(prefix="eet-pjass-") as temp_name:
         script = Path(temp_name) / "war3map.j"
         script.write_bytes(harness)
@@ -1855,6 +3355,261 @@ def validate_script(data: bytes) -> None:
             raise RuntimeError("pjass 失败:\n" + output)
 
 
+def patch_script(data: bytes) -> bytes:
+    text = data.decode("utf-8", "surrogateescape")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = _remove_legacy_global_declarations(text)
+
+    for start_marker, end_marker, init_call in (
+        (
+            "// ==== ENGINEERING TERMINAL START ====",
+            "// ==== ENGINEERING TERMINAL END ====",
+            "call EET_Init()",
+        ),
+        (
+            "// ==== ENGINEERING ROBOT SINGLETON START ====",
+            "// ==== ENGINEERING ROBOT SINGLETON END ====",
+            "call EEB_RobotInit()",
+        ),
+        (
+            "// ==== FIRE TOWER DEBUG START ====",
+            "// ==== FIRE TOWER DEBUG END ====",
+            "call EET_FireLogInit()",
+        ),
+    ):
+        if start_marker in text and end_marker in text:
+            start = text.index(start_marker)
+            end = text.index(end_marker, start) + len(end_marker)
+            text = text[:start] + text[end:]
+        text = re.sub(
+            r"(?m)^[ \t]*" + re.escape(init_call)
+            + r"[ \t]*(?://[^\r\n]*)?\r?\n?",
+            "",
+            text,
+        )
+
+    text = re.sub(
+        r"(?m)^[ \t]*hashtable EEB_RobotTable = null"
+        r"[ \t]*(?://[^\r\n]*)?\r?\n?",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"(?m)^[ \t]*(?:"
+        r"hashtable EET_FireVictims = null|"
+        r"hashtable EET_FireExplosions = null|"
+        r"timer EET_FireClock = null|"
+        r"real array EET_FireBonus|"
+        r"real array EET_FireFullDamage|"
+        r"real array EET_FireFullRadius|"
+        r"real array EET_FireHalfDamage|"
+        r"real array EET_FireHalfRadius|"
+        r"real array EET_FireDelay|"
+        r"timer EET_FireLogTimer = null|"
+        r"string array EET_FireLogLines|"
+        r"integer EET_FireLogSeq = 0|"
+        r"integer EET_FireLogNext = 0|"
+        r"integer EET_FireLogCount = 0|"
+        r"boolean EET_FireLogDirty = false"
+        r")[ \t]*(?://[^\r\n]*)?\r?\n?",
+        "",
+        text,
+    )
+    endglobals = re.search(
+        r"(?m)^endglobals[ \t]*(?://[^\r\n]*)?\r?$",
+        text,
+    )
+    if endglobals is None:
+        raise RuntimeError("war3map.j 中缺少 endglobals")
+    declaration = (
+        "    hashtable EEB_RobotTable = null\n"
+        "    hashtable EET_FireVictims = null\n"
+        "    hashtable EET_FireExplosions = null\n"
+        "    timer EET_FireClock = null\n"
+        "    real array EET_FireBonus\n"
+        "    real array EET_FireFullDamage\n"
+        "    real array EET_FireFullRadius\n"
+        "    real array EET_FireHalfDamage\n"
+        "    real array EET_FireHalfRadius\n"
+        "    real array EET_FireDelay"
+    ).replace("\n", newline)
+    text = (
+        text[:endglobals.start()]
+        + declaration
+        + newline
+        + text[endglobals.start():]
+    )
+
+    main_anchor = "function main takes nothing returns nothing"
+    if text.count(main_anchor) != 1:
+        raise RuntimeError("war3map.j 中 main 锚点数量异常")
+    main_start = text.index(main_anchor)
+    main_end = text.find("endfunction", main_start)
+    if main_end < 0:
+        raise RuntimeError("war3map.j 中 main 函数缺少 endfunction")
+    main_body = text[main_start:main_end]
+    init_patterns = (
+        re.compile(
+            r"(?m)^[ \t]*call[ \t]+RunInitializationTriggers"
+            r"[ \t]*\([ \t]*\)[ \t]*(?://[^\r\n]*)?(?=\r?$)"
+        ),
+        re.compile(
+            r"(?m)^[ \t]*call[ \t]+ConditionalTriggerExecute"
+            r"[ \t]*\([ \t]*gg_trg_Initialization[ \t]*\)"
+            r"[ \t]*(?://[^\r\n]*)?(?=\r?$)"
+        ),
+    )
+    init_matches = [
+        match
+        for pattern in init_patterns
+        for match in pattern.finditer(main_body)
+    ]
+    init_matches.sort(key=lambda match: match.start())
+    if len(init_matches) != 1:
+        raise RuntimeError("war3map.j 中初始化锚点数量异常")
+    init_match = init_matches[0]
+    init_line = init_match.group(0)
+    indent = re.match(r"[ \t]*", init_line).group(0)
+    init_replacement = (
+        init_line
+        + newline
+        + indent
+        + "call EEB_RobotInit()"
+        + newline
+        + indent
+        + "call EET_FireLogInit()"
+    )
+    init_start = main_start + init_match.start()
+    init_end = main_start + init_match.end()
+    text = text[:init_start] + init_replacement + text[init_end:]
+
+    module = (
+        ROBOT_SCRIPT_MODULE
+        + "\n\n"
+        + FIRE_LOG_SCRIPT_MODULE
+    ).replace("\n", newline)
+    text = text.replace(
+        main_anchor,
+        module + newline + newline + main_anchor,
+        1,
+    )
+    return text.encode("utf-8", "surrogateescape")
+
+
+def validate_script(data: bytes) -> None:
+    start_marker = b"// ==== ENGINEERING ROBOT SINGLETON START ===="
+    end_marker = b"// ==== ENGINEERING ROBOT SINGLETON END ===="
+    fire_start_marker = b"// ==== FIRE TOWER DEBUG START ===="
+    fire_end_marker = b"// ==== FIRE TOWER DEBUG END ===="
+    if data.count(start_marker) != 1 or data.count(end_marker) != 1:
+        raise RuntimeError("robot singleton markers are not unique")
+    if (
+        data.count(fire_start_marker) != 1
+        or data.count(fire_end_marker) != 1
+    ):
+        raise RuntimeError("fire tower debug markers are not unique")
+    for legacy_log in (
+        b"EET_FireLogAppend",
+        b"EET_FireLogTimer",
+        b"EET_FireLogLines",
+        b"ALAS-FireTowerLog.txt",
+    ):
+        if legacy_log in data:
+            raise RuntimeError(
+                "legacy fire tower logging remains: "
+                + legacy_log.decode("ascii")
+            )
+    if data.count(b"hashtable EEB_RobotTable = null") != 1:
+        raise RuntimeError("robot singleton table declaration is not unique")
+    for declaration in (
+        b"hashtable EET_FireVictims = null",
+        b"hashtable EET_FireExplosions = null",
+        b"timer EET_FireClock = null",
+        b"real array EET_FireBonus",
+        b"real array EET_FireFullDamage",
+        b"real array EET_FireFullRadius",
+        b"real array EET_FireHalfDamage",
+        b"real array EET_FireHalfRadius",
+        b"real array EET_FireDelay",
+    ):
+        if data.count(declaration) != 1:
+            raise RuntimeError(
+                "fire tower debug declaration is not unique: "
+                + declaration.decode("ascii")
+            )
+    if data.count(b"function EEB_RobotInit") != 1:
+        raise RuntimeError("robot singleton initializer is not unique")
+    if data.count(b"call EEB_RobotInit()") != 1:
+        raise RuntimeError("robot singleton call is not unique")
+    if data.count(b"function EET_FireLogInit") != 1:
+        raise RuntimeError("fire tower debug initializer is not unique")
+    if data.count(b"call EET_FireLogInit()") != 1:
+        raise RuntimeError("fire tower debug call is not unique")
+    for legacy in (
+        b"ENGINEERING TERMINAL START",
+        b"EET_Init",
+        b"UnitSetConstructionProgress",
+    ):
+        if legacy in data:
+            raise RuntimeError("legacy engineering runtime remains")
+
+    module_start = data.index(start_marker)
+    module_end = data.index(end_marker, module_start) + len(end_marker)
+    module = data[module_start:module_end].decode(
+        "utf-8",
+        "surrogateescape",
+    )
+    fire_module_start = data.index(fire_start_marker)
+    fire_module_end = data.index(
+        fire_end_marker,
+        fire_module_start,
+    ) + len(fire_end_marker)
+    fire_module = data[fire_module_start:fire_module_end].decode(
+        "utf-8",
+        "surrogateescape",
+    )
+    for legacy in (
+        "SetUnitAcquireRange",
+        "EET_ApplyUnitAcquireRange",
+        "EET_ApplyBuildingAcquireRange",
+    ):
+        if legacy in module:
+            raise RuntimeError("legacy engineering runtime remains")
+    harness = (
+        "globals\n"
+        "    hashtable EEB_RobotTable = null\n"
+        "    hashtable EET_FireVictims = null\n"
+        "    hashtable EET_FireExplosions = null\n"
+        "    timer EET_FireClock = null\n"
+        "    real array EET_FireBonus\n"
+        "    real array EET_FireFullDamage\n"
+        "    real array EET_FireFullRadius\n"
+        "    real array EET_FireHalfDamage\n"
+        "    real array EET_FireHalfRadius\n"
+        "    real array EET_FireDelay\n"
+        "endglobals\n"
+        + module
+        + "\n"
+        + fire_module
+    ).encode("utf-8")
+    with tempfile.TemporaryDirectory(prefix="eeb-pjass-") as temp_name:
+        script = Path(temp_name) / "war3map.j"
+        script.write_bytes(harness)
+        common = DOCTOR / "doctor" / "ref" / "3.0" / "common.j"
+        blizzard = DOCTOR / "doctor" / "ref" / "3.0" / "blizzard.j"
+        result = subprocess.run(
+            [str(PJASS), str(common), str(blizzard), str(script)],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            output = (result.stdout + result.stderr).decode(
+                "utf-8",
+                "replace",
+            )
+            raise RuntimeError("pjass failed:\n" + output)
+
+
 def _fields(record: dict[str, object]) -> dict[str, object]:
     fields: dict[object, object] = {}
     for mod_data in record["mods"]:
@@ -1864,15 +3619,31 @@ def _fields(record: dict[str, object]) -> dict[str, object]:
     return fields
 
 
-def verify_object_files(files: dict[str, bytes]) -> None:
+def verify_legacy_object_files(files: dict[str, bytes]) -> None:
     _, _, abilities = parse_object_data(files["war3map.w3a"], "w3a")
     _, _, items = parse_object_data(files["war3map.w3t"], "w3t")
+    _, _, buffs = parse_object_data(files["war3map.w3h"], "w3h")
     _, unit_orig, units = parse_object_data(files["war3map.w3u"], "w3u")
     _, _, upgrades = parse_object_data(files["war3map.w3q"], "w3q")
 
     ability = next((row for row in abilities if row["new"] == BUILD_ABILITY_ID), None)
+    test_build_ability = next(
+        (row for row in abilities if row["new"] == TEST_BUILD_ABILITY_ID),
+        None,
+    )
+    fire_burn_ability = next(
+        (row for row in abilities if row["new"] == FIRE_BURN_ABILITY_ID),
+        None,
+    )
     item = next((row for row in items if row["new"] == ITEM_ID), None)
-    hub = next((row for row in unit_orig if row["new"] == HUB_ID), None)
+    hub = next(
+        (
+            row
+            for row in [*unit_orig, *units]
+            if row["new"] == HUB_ID
+        ),
+        None,
+    )
     building_tech = next(
         (row for row in upgrades if row["new"] == BUILDING_TECH_ID),
         None,
@@ -1907,6 +3678,8 @@ def verify_object_files(files: dict[str, bytes]) -> None:
     }
     required = {
         "ability": ability,
+        "test_build_ability": test_build_ability,
+        "fire_burn_ability": fire_burn_ability,
         "item": item,
         "hub": hub,
         "building_tech": building_tech,
@@ -1921,6 +3694,8 @@ def verify_object_files(files: dict[str, bytes]) -> None:
         raise RuntimeError("缺少生成对象: " + ", ".join(missing))
 
     ability_fields = _fields(ability)
+    test_build_ability_fields = _fields(test_build_ability)
+    fire_burn_ability_fields = _fields(fire_burn_ability)
     item_fields = _fields(item)
     hub_fields = _fields(hub)
     building_fields = _fields(building_tech)
@@ -1938,16 +3713,18 @@ def verify_object_files(files: dict[str, bytes]) -> None:
             BUILD_ABILITY_ID,
         ),
         "item.icid": (item_fields.get("icid"), BUILD_ABILITY_ID),
-        "item.icla": (item_fields.get("icla"), "Equipment"),
-        "item.iequ": (item_fields.get("iequ"), "Trinket"),
+        "item.icla": (item_fields.get("icla"), "Purchasable"),
+        "item.iequ": (item_fields.get("iequ"), "None"),
+        "item.uses": (item_fields.get("iusa"), 1),
+        "item.perishable": (item_fields.get("iper"), 1),
         "hub.ures": (
             hub_fields.get("ures"),
             ",".join(MANAGED_TECH_IDS),
         ),
-        "hub.base": (hub.get("old"), "nbt1"),
+        "hub.base": (hub.get("old"), HUB_BASE_ID),
         "hub.model": (
             hub_fields.get("umdl"),
-            r"buildings\human\ArcaneSanctum\ArcaneSanctum.mdx",
+            r"buildings\human\ArcaneSanctum\ArcaneSanctum",
         ),
         "hub.pathing_texture": (
             hub_fields.get("upat"),
@@ -1959,6 +3736,10 @@ def verify_object_files(files: dict[str, bytes]) -> None:
         ),
         "hub.attack_enabled": (hub_fields.get("uaen"), 0),
         "hub.abilities": (hub_fields.get("uabi"), ""),
+        "hub.hp": (hub_fields.get("uhpm"), 500),
+        "hub.selection_scale": (hub_fields.get("ussc"), 3.75),
+        "hub.selection_height": (hub_fields.get("uslz"), 0.0),
+        "hub.impact_height": (hub_fields.get("uimz"), 160.0),
         "hub.building": (hub_fields.get("ubdg"), 1),
         "hub.type": (hub_fields.get("utyp"), "Mechanical"),
         "hub.trains": (hub_fields.get("utra"), ""),
@@ -2028,6 +3809,86 @@ def verify_object_files(files: dict[str, bytes]) -> None:
             ",".join((HUB_ID,) * 4),
         ),
         "ability.build_time": (ability_fields.get("adur"), 1.0),
+        "test_build_ability.base": (
+            test_build_ability.get("old"),
+            "ANbu",
+        ),
+        "test_build_ability.aite": (
+            test_build_ability_fields.get("aite"),
+            0,
+        ),
+        "test_build_ability.order": (
+            test_build_ability_fields.get("aord"),
+            "build",
+        ),
+        "fire_burn_ability.base": (
+            fire_burn_ability.get("old"),
+            FIRE_BURN_BASE_ID,
+        ),
+        "fire_burn_ability.order": (
+            fire_burn_ability_fields.get("aord"),
+            FIRE_BURN_ORDER,
+        ),
+        "fire_burn_ability.name": (
+            fire_burn_ability_fields.get("anam"),
+            "火焰攻击",
+        ),
+        "fire_burn_ability.tip": (
+            fire_burn_ability_fields.get("atp1"),
+            "火焰攻击",
+        ),
+        "fire_burn_ability.level_tip": (
+            fire_burn_ability_fields.get(("atp1", 1)),
+            "火焰攻击",
+        ),
+        "fire_burn_ability.hotkey": (
+            fire_burn_ability_fields.get("ahky"),
+            "",
+        ),
+        "fire_burn_ability.art": (
+            fire_burn_ability_fields.get("aart"),
+            FIRE_BURN_ICON,
+        ),
+        "fire_burn_ability.damage_bonus": (
+            fire_burn_ability_fields.get("Nic1"),
+            2.0,
+        ),
+        "fire_burn_ability.death_damage": (
+            fire_burn_ability_fields.get("Nic2"),
+            30.0,
+        ),
+        "fire_burn_ability.death_radius": (
+            fire_burn_ability_fields.get("Nic3"),
+            120.0,
+        ),
+        "fire_burn_ability.half_damage": (
+            fire_burn_ability_fields.get("Nic4"),
+            15.0,
+        ),
+        "fire_burn_ability.half_radius": (
+            fire_burn_ability_fields.get("Nic5"),
+            240.0,
+        ),
+        "fire_burn_ability.death_delay": (
+            fire_burn_ability_fields.get("Nic6"),
+            0.20000000298023224,
+        ),
+        "fire_burn_ability.aite": (
+            fire_burn_ability_fields.get("aite"),
+            0,
+        ),
+        "fire_burn_ability.aher": (
+            fire_burn_ability_fields.get("aher"),
+            1,
+        ),
+        "fire_burn_ability.level": (
+            fire_burn_ability_fields.get("alev"),
+            1,
+        ),
+        "fire_burn_ability.mana_cost": (
+            fire_burn_ability_fields.get("amcs"),
+            0,
+        ),
     }
     for label, fields, costs in (
         (
@@ -2099,6 +3960,74 @@ def verify_object_files(files: dict[str, bytes]) -> None:
             raise RuntimeError("native Arcane Sanctum hars was modified")
 
     all_unit_rows = [*unit_orig, *units]
+    custom_units_by_id = {str(row["new"]): row for row in units}
+    for tower_id, base_id, tower_name, _tip, _hotkey, _position in (
+        TOWER_DEFINITIONS
+    ):
+        row = custom_units_by_id.get(tower_id)
+        if row is None or row.get("old") != base_id:
+            raise RuntimeError(tower_id + " custom tower is missing")
+        fields = _fields(row)
+        if fields.get("unam") != tower_name:
+            raise RuntimeError(tower_id + " has the wrong name")
+        if fields.get("ubdg") != 1:
+            raise RuntimeError(tower_id + " is not marked as a building")
+        if fields.get("utyp") != "Mechanical":
+            raise RuntimeError(tower_id + " is not mechanical")
+        if fields.get("urac") != "human":
+            raise RuntimeError(tower_id + " has the wrong race")
+        if fields.get("ubld") != 4:
+            raise RuntimeError(tower_id + " build time is not 4 seconds")
+        if fields.get("ureq") != "" or fields.get("urqc") != 0:
+            raise RuntimeError(tower_id + " still has build prerequisites")
+        expected_costs = resource_cost(
+            *TOWER_BUILD_COSTS[tower_id],
+            resource_mode,
+        )
+        if (
+            fields.get("ugol") != expected_costs[0]
+            or fields.get("ulum") != expected_costs[1]
+        ):
+            raise RuntimeError(tower_id + " has incorrect build costs")
+        if fields.get("uhab") != "" or fields.get("uhas") != "":
+            raise RuntimeError(tower_id + " still has hero ability lists")
+        if fields.get("uupt") != "":
+            raise RuntimeError(tower_id + " still has an upgrade chain")
+        if (
+            fields.get("upar") != ""
+            or fields.get("upap") != TOWER_PREVENT_PLACEMENT
+        ):
+            raise RuntimeError(tower_id + " still has terrain placement limits")
+        tower_abilities = set(
+            str(fields.get("uabi", "")).split(",")
+        )
+        for ability_id in TOWER_EXTRA_ABILITIES.get(tower_id, ()):
+            if ability_id not in tower_abilities:
+                raise RuntimeError(
+                    tower_id + " is missing tower ability " + ability_id
+                )
+    test_build_heroes = []
+    expected_build_ids = {row[0] for row in TOWER_DEFINITIONS}
+    for row in all_unit_rows:
+        fields = _fields(row)
+        abilities_on_unit = set(str(fields.get("uabi", "")).split(","))
+        builds_on_unit = set(str(fields.get("ubui", "")).split(","))
+        if TEST_BUILD_ABILITY_ID in abilities_on_unit:
+            if not expected_build_ids.issubset(builds_on_unit):
+                raise RuntimeError(
+                    str(row["new"]) + " is missing卓越 tower build list"
+                )
+            test_build_heroes.append(row)
+    if not test_build_heroes:
+        raise RuntimeError("测试工程部署技能没有挂到英雄")
+    if any(
+        not (
+            set(str(_fields(row).get("uabi", "")).split(","))
+            - {TEST_BUILD_ABILITY_ID}
+        )
+        for row in test_build_heroes
+    ):
+        raise RuntimeError("测试工程部署技能覆盖了英雄原有技能")
     native_build_leaks = [
         row
         for row in all_unit_rows
@@ -2122,6 +4051,20 @@ def verify_object_files(files: dict[str, bytes]) -> None:
         raise RuntimeError("没有远程单位获得单位射程科技")
     if not building_overrides:
         raise RuntimeError("没有攻击建筑获得建筑射程科技")
+    for row in ranged_overrides:
+        if "uacq" not in _fields(row):
+            raise RuntimeError(
+                str(row["new"])
+                + " is missing preset ranged acquisition range"
+            )
+    for row in building_overrides:
+        if str(row["new"]) == HUB_ID:
+            continue
+        if "uacq" not in _fields(row):
+            raise RuntimeError(
+                str(row["new"])
+                + " is missing preset building acquisition range"
+            )
     if any(str(row["new"]) == "R0EO" for row in upgrades):
         raise RuntimeError("obsolete lumber technology remains")
     overrides = {
@@ -2174,7 +4117,836 @@ def verify_object_files(files: dict[str, bytes]) -> None:
             )
 
 
-def build_map(source: Path, output: Path, game_root: Path) -> dict[str, object]:
+def verify_object_files(
+    files: dict[str, bytes],
+    resource_mode: str = RESOURCE_MODE_GOLD_LUMBER,
+) -> None:
+    resource_mode = normalize_resource_mode(resource_mode)
+    if resource_mode == RESOURCE_MODE_AUTO:
+        raise RuntimeError("resource mode must be resolved before verification")
+    _, _, abilities = parse_object_data(files["war3map.w3a"], "w3a")
+    _, _, items = parse_object_data(files["war3map.w3t"], "w3t")
+    _, _, buffs = parse_object_data(files["war3map.w3h"], "w3h")
+    _, unit_orig, units = parse_object_data(files["war3map.w3u"], "w3u")
+    _, _, upgrades = parse_object_data(files["war3map.w3q"], "w3q")
+
+    abilities_by_id = {str(row["new"]): row for row in abilities}
+    units_by_id = {
+        str(row["new"]): row for row in [*unit_orig, *units]
+    }
+    upgrades_by_id = {str(row["new"]): row for row in upgrades}
+    buffs_by_id = {str(row["new"]): row for row in buffs}
+    required_abilities = {
+        TEST_BUILD_ABILITY_ID: "ANbu",
+        FIRE_BURN_ABILITY_ID: FIRE_BURN_BASE_ID,
+        ROBOT_SUMMON_ABILITY_ID: "AIsh",
+        ROBOT_FRENZY_ABILITY_ID: "Aagt",
+        ROBOT_REPAIR_ABILITY_ID: "Ahrp",
+        ROBOT_HARVEST_ABILITY_ID: "Ahar",
+        SKY_SPLASH_ABILITY_ID: "Aflk",
+        EARTH_SPLASH_ABILITY_ID: "Afsh",
+    }
+    for ability_id, base_id in required_abilities.items():
+        row = abilities_by_id.get(ability_id)
+        if row is None or row.get("old") != base_id:
+            raise RuntimeError(
+                f"{ability_id} ability is missing or has wrong base"
+            )
+
+    robot = units_by_id.get(ROBOT_UNIT_ID)
+    if robot is None or robot.get("old") != ROBOT_BASE_ID:
+        raise RuntimeError("engineering robot is missing or has wrong base")
+    robot_fields = _fields(robot)
+    robot_abilities = set(
+        str(robot_fields.get("uabi", "")).split(",")
+    )
+    robot_builds = str(robot_fields.get("ubui", "")).split(",")
+    if robot_abilities != {
+        TEST_BUILD_ABILITY_ID,
+        ROBOT_FRENZY_ABILITY_ID,
+        ROBOT_REPAIR_ABILITY_ID,
+        ROBOT_HARVEST_ABILITY_ID,
+    }:
+        raise RuntimeError("engineering robot ability list is incorrect")
+    if robot_builds != BUILDABLE_IDS.split(","):
+        raise RuntimeError("engineering robot build list is incorrect")
+    if robot_fields.get("ubdg") != 0:
+        raise RuntimeError("engineering robot was marked as a building")
+    if robot_fields.get("utyp") != "Mechanical":
+        raise RuntimeError("engineering robot is not mechanical")
+    if robot_fields.get("ucol") != 16.0:
+        raise RuntimeError("engineering robot collision is incorrect")
+
+    hub = units_by_id.get(HUB_ID)
+    if hub is None or hub.get("old") != HUB_BASE_ID:
+        raise RuntimeError("engineering hub custom base is incorrect")
+    hub_fields = _fields(hub)
+    hub_kinds = {str(m[0]): int(m[1]) for m in hub["mods"]}
+    if set(str(hub_fields.get("ures", "")).split(",")) != set(
+        MANAGED_TECH_IDS
+    ):
+        raise RuntimeError("engineering hub research list is incorrect")
+    if hub_fields.get("ussc") != 3.75 or hub_fields.get("uslz") != 0.0:
+        raise RuntimeError("engineering hub selection scale is incorrect")
+    expected_hub_gold, expected_hub_lumber = resource_cost(
+        HUB_BUILD_GOLD,
+        HUB_BUILD_LUMBER,
+        resource_mode,
+    )
+    if (
+        hub_fields.get("ugol") != expected_hub_gold
+        or hub_fields.get("ulum") != expected_hub_lumber
+        or hub_fields.get("ubld") != HUB_BUILD_TIME
+    ):
+        raise RuntimeError("alpha engineering hub build cost is incorrect")
+    for field_id in ("usca", "ussc", "uslz"):
+        if hub_kinds.get(field_id) != O.T_REAL:
+            raise RuntimeError(
+                "engineering hub selection field type is incorrect: "
+                + field_id
+            )
+    for field_id in ("uimz", "ucol"):
+        if hub_kinds.get(field_id) != O.T_UNREAL:
+            raise RuntimeError(
+                "engineering hub visual anchor type is incorrect: "
+                + field_id
+            )
+    if hub_fields.get("uhpm") != 500:
+        raise RuntimeError("engineering hub health is incorrect")
+    if (
+        hub_fields.get("uhot") != "E"
+        or hub_fields.get("ubpx") != 0
+        or hub_fields.get("ubpy") != 0
+    ):
+        raise RuntimeError("engineering hub button position is incorrect")
+
+    expected_tower_ids = {row[0] for row in TOWER_DEFINITIONS}
+    tower_overrides = {
+        ident: _fields(row)
+        for ident, row in units_by_id.items()
+        if ident in expected_tower_ids
+    }
+    if set(tower_overrides) != expected_tower_ids:
+        raise RuntimeError("excellent tower list is incomplete")
+    for tower_id, fields in tower_overrides.items():
+        tower_upgrades = set(str(fields.get("upgr", "")).split(","))
+        if tower_upgrades != set(MANAGED_TECH_IDS):
+            raise RuntimeError(
+                tower_id + " does not have exactly the tower technologies"
+            )
+        if set(LEGACY_GLOBAL_TECH_IDS).intersection(tower_upgrades):
+            raise RuntimeError(tower_id + " still has legacy global techs")
+        if fields.get("uupt") != "":
+            raise RuntimeError(tower_id + " still has an upgrade chain")
+        if fields.get("upar") != "":
+            raise RuntimeError(tower_id + " still requires special terrain")
+        if fields.get("upap") != TOWER_PREVENT_PLACEMENT:
+            raise RuntimeError(tower_id + " has invalid placement blocking")
+        for ability_id in TOWER_EXTRA_ABILITIES.get(tower_id, ()):
+            if ability_id not in set(
+                str(fields.get("uabi", "")).split(",")
+            ):
+                raise RuntimeError(
+                    tower_id + " is missing ability " + ability_id
+                )
+        expected_damage = TOWER_DAMAGE_PLUS.get(tower_id)
+        if (
+            expected_damage is not None
+            and fields.get("ua1b") != expected_damage
+        ):
+            raise RuntimeError(tower_id + " has the wrong base damage")
+        if (
+            tower_id == EARTH_TOWER_ID
+            and fields.get("ua1g") != EARTH_TOWER_WEAPON_TARGETS
+        ):
+            raise RuntimeError("earth tower cannot target trees")
+        if (
+            tower_id != EARTH_TOWER_ID
+            and "tree" in str(fields.get("ua1g", "")).split(",")
+        ):
+            raise RuntimeError(tower_id + " should not target trees")
+        definition = next(
+            row for row in TOWER_DEFINITIONS if row[0] == tower_id
+        )
+        if (
+            fields.get("uhot") != definition[4]
+            or fields.get("ubpx") != definition[5][0]
+            or fields.get("ubpy") != definition[5][1]
+        ):
+            raise RuntimeError(tower_id + " has the wrong build button")
+
+    if set(upgrades_by_id) != set(MANAGED_TECH_IDS):
+        raise RuntimeError("non-tower technologies still exist")
+    expected_upgrade_costs = {
+        BUILDING_TECH_ID: (
+            resource_cost(100, 75, resource_mode),
+            resource_cost(100, 25, resource_mode),
+        ),
+        BUILDING_SPEED_TECH_ID: (
+            resource_cost(125, 100, resource_mode),
+            resource_cost(40, 25, resource_mode),
+        ),
+    }
+    for tech_id, row in upgrades_by_id.items():
+        if row.get("old") != "Rhra":
+            raise RuntimeError(tech_id + " has the wrong technology base")
+        fields = _fields(row)
+        (gold_base, lumber_base), (gold_mod, lumber_mod) = (
+            expected_upgrade_costs[tech_id]
+        )
+        if (
+            fields.get("gglb") != gold_base
+            or fields.get("glmb") != lumber_base
+            or fields.get("gglm") != gold_mod
+            or fields.get("glmm") != lumber_mod
+        ):
+            raise RuntimeError(tech_id + " has incorrect research costs")
+
+    for row in [*unit_orig, *units]:
+        fields = _fields(row)
+        applied = set(str(fields.get("upgr", "")).split(","))
+        if applied.intersection(LEGACY_GLOBAL_TECH_IDS):
+            raise RuntimeError(
+                str(row["new"]) + " still has removed global technologies"
+            )
+
+    fire_fields = _fields(abilities_by_id[FIRE_BURN_ABILITY_ID])
+    if fire_fields.get("amcs") != 0:
+        raise RuntimeError("fire attack still consumes mana")
+    if fire_fields.get("aord") != FIRE_BURN_ORDER:
+        raise RuntimeError("fire attack still has active ability metadata")
+    expected_fire_data = {
+        "Nba1": 2.0,
+        "Nba2": 1,
+        "Nba3": 80.0,
+    }
+    mismatches = [
+        f"{key}={fire_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_fire_data.items()
+        if fire_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError("fire attack values are incorrect: " + "; ".join(mismatches))
+    fire_columns = {
+        (str(m[0]), int(m[2])): int(m[3])
+        for m in abilities_by_id[FIRE_BURN_ABILITY_ID]["mods"]
+        if str(m[0]).startswith("Nba")
+    }
+    for column in range(1, 4):
+        if fire_columns.get((f"Nba{column}", 1)) != column:
+            raise RuntimeError(
+                f"Nba{column} is not written to data column {column}"
+            )
+    for level_index, ability_id in enumerate(FIRE_BURN_ABILITY_IDS):
+        fields = _fields(abilities_by_id[ability_id])
+        expected_bonus = FIRE_BURN_DAMAGE_BONUSES[level_index]
+        if fields.get("Nba1") != expected_bonus:
+            raise RuntimeError(
+                f"{ability_id} Nba1={fields.get('Nba1')!r} "
+                f"expected {expected_bonus!r}"
+            )
+        if fields.get("atar") != FIRE_BURN_TARGETS_ALLOWED:
+            raise RuntimeError(
+                ability_id + " has incorrect Black Arrow target filters"
+            )
+        if fields.get("aite") != 0 or fields.get("aher") != 1:
+            raise RuntimeError(
+                ability_id + " is not using the autocast hero test path"
+            )
+
+    marker_fields = _fields(
+        abilities_by_id[INCINERATE_MARKER_ABILITY_ID]
+    )
+    expected_marker_data = {
+        "aare": 0.0,
+        "Idet": 0,
+        "aord": "",
+        "ahky": "",
+        "amcs": 0,
+        "aite": 0,
+        "aher": 0,
+        "abpx": 0,
+        "abpy": 2,
+    }
+    mismatches = [
+        f"{key}={marker_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_marker_data.items()
+        if marker_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "incinerate marker values are incorrect: "
+            + "; ".join(mismatches)
+        )
+    for ability_id in INCINERATE_MARKER_ABILITY_IDS:
+        fields = _fields(abilities_by_id[ability_id])
+        if (
+            fields.get("aare") != 0.0
+            or fields.get("Idet") != 0
+            or fields.get("aite") != 0
+            or fields.get("aher") != 0
+        ):
+            raise RuntimeError(
+                ability_id + " is not a visible inert unit passive"
+            )
+
+    summon_fields = _fields(abilities_by_id[ROBOT_SUMMON_ABILITY_ID])
+    expected_summon_fields = {
+        "Osf1": ROBOT_UNIT_ID,
+        "Osf2": 1,
+        "abuf": ROBOT_SUMMON_BUFF_ID,
+        "adur": 120.0,
+        "acdn": 30.0,
+        "amcs": 0,
+        "aite": 1,
+    }
+    mismatches = [
+        f"{key}={summon_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_summon_fields.items()
+        if summon_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "robot summon fields are incorrect: " + "; ".join(mismatches)
+        )
+    summon_columns = {
+        str(m[0]): int(m[3])
+        for m in abilities_by_id[ROBOT_SUMMON_ABILITY_ID]["mods"]
+    }
+    if summon_columns.get("Osf2") != 2:
+        raise RuntimeError("Osf2 is not written to data column 2")
+
+    summon_buff = buffs_by_id.get(ROBOT_SUMMON_BUFF_ID)
+    if summon_buff is None or summon_buff.get("old") != "BIsh":
+        raise RuntimeError("robot summon buff is missing or has wrong base")
+    summon_buff_fields = _fields(summon_buff)
+    if summon_buff_fields.get("fnam") != "卓越工程机器人":
+        raise RuntimeError("robot summon buff has the wrong name")
+
+    frenzy_fields = _fields(abilities_by_id[ROBOT_FRENZY_ABILITY_ID])
+    if frenzy_fields.get("amcs") != 0:
+        raise RuntimeError("robot frenzy still consumes mana")
+
+    repair_fields = _fields(abilities_by_id[ROBOT_REPAIR_ABILITY_ID])
+    expected_repair_visuals = {
+        "aani": "attack",
+        "atat": REPAIR_WRENCH_MODEL,
+        "atac": 1,
+        "ata0": "origin",
+        "aefl": "Repair",
+        "atar": (
+            "mechanical,friend,ground,air,structure,bridge,"
+            "alive,dead,invu,vuln"
+        ),
+    }
+    mismatches = [
+        f"{key}={repair_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_repair_visuals.items()
+        if repair_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "robot repair visuals are incorrect: " + "; ".join(mismatches)
+        )
+
+    harvest_fields = _fields(abilities_by_id[ROBOT_HARVEST_ABILITY_ID])
+    expected_harvest = {
+        "adur": 0.75,
+        "Har1": 2,
+        "Har2": 20,
+        "Har3": 20,
+        "aran": 116.0,
+        "atar": "tree,alive,dead",
+        "aani": "attack",
+    }
+    mismatches = [
+        f"{key}={harvest_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_harvest.items()
+        if harvest_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "robot harvest fields are incorrect: " + "; ".join(mismatches)
+        )
+    harvest_columns = {
+        str(m[0]): int(m[3])
+        for m in abilities_by_id[ROBOT_HARVEST_ABILITY_ID]["mods"]
+        if str(m[0]).startswith("Har")
+    }
+    for column in range(1, 4):
+        if harvest_columns.get(f"Har{column}") != column:
+            raise RuntimeError(
+                f"Har{column} is not written to data column {column}"
+            )
+
+    expected_splash = {
+        SKY_SPLASH_ABILITY_ID: {
+            "aare": 75.0,
+            "flk1": 100.0,
+            "flk2": 150.0,
+            "flk3": 15.0,
+            "flk4": 8.0,
+            "flk5": 4.0,
+            "areq": "",
+            "arqa": 0,
+            "abpx": 0,
+            "abpy": 2,
+        },
+        EARTH_SPLASH_ABILITY_ID: {
+            "aare": 100.0,
+            "flk1": 125.0,
+            "flk2": 175.0,
+            "flk3": 17.0,
+            "flk4": 9.0,
+            "flk5": 5.0,
+            "areq": "",
+            "arqa": 0,
+            "abpx": 0,
+            "abpy": 2,
+        },
+    }
+    for ability_id, values in expected_splash.items():
+        fields = _fields(abilities_by_id[ability_id])
+        for field_id, value in values.items():
+            if fields.get(field_id) != value:
+                raise RuntimeError(
+                    ability_id + " has incorrect " + field_id
+                )
+    if any(str(row["new"]) == "I0EJ" for row in items):
+        raise RuntimeError("obsolete engineering terminal item was emitted")
+
+
+def verify_object_files(
+    files: dict[str, bytes],
+    resource_mode: str = RESOURCE_MODE_GOLD_LUMBER,
+) -> None:
+    """Verify the six-level tower chains and tiered engineering research."""
+
+    resource_mode = normalize_resource_mode(resource_mode)
+    if resource_mode == RESOURCE_MODE_AUTO:
+        raise RuntimeError("resource mode must be resolved before verification")
+
+    _, _, abilities = parse_object_data(files["war3map.w3a"], "w3a")
+    _, _, items = parse_object_data(files["war3map.w3t"], "w3t")
+    _, unit_orig, units = parse_object_data(files["war3map.w3u"], "w3u")
+    _, _, upgrades = parse_object_data(files["war3map.w3q"], "w3q")
+
+    abilities_by_id = {str(row["new"]): row for row in abilities}
+    units_by_id = {
+        str(row["new"]): row for row in [*unit_orig, *units]
+    }
+    upgrades_by_id = {str(row["new"]): row for row in upgrades}
+
+    if any(str(row["new"]) == ITEM_ID for row in items):
+        raise RuntimeError("obsolete engineering terminal item remains")
+
+    expected_ability_bases = {
+        TEST_BUILD_ABILITY_ID: "ANbu",
+        FIRE_BURN_ABILITY_ID: FIRE_BURN_BASE_ID,
+        ROBOT_SUMMON_ABILITY_ID: "AIsh",
+        ROBOT_FRENZY_ABILITY_ID: "Aagt",
+        ROBOT_REPAIR_ABILITY_ID: "Ahrp",
+        ROBOT_HARVEST_ABILITY_ID: "Ahar",
+        SKY_SPLASH_ABILITY_ID: "Aflk",
+        EARTH_SPLASH_ABILITY_ID: "Afsh",
+    }
+    for ability_id, base_id in expected_ability_bases.items():
+        row = abilities_by_id.get(ability_id)
+        if row is None or row.get("old") != base_id:
+            raise RuntimeError(
+                ability_id + " ability is missing or has wrong base"
+            )
+    for ability_ids, base_id in (
+        (SKY_SPLASH_ABILITY_IDS[1:], "Aflk"),
+        (EARTH_SPLASH_ABILITY_IDS[1:], "Afsh"),
+        (FIRE_BURN_ABILITY_IDS[1:], FIRE_BURN_BASE_ID),
+        (FROST_ATTACK_ABILITY_IDS, FROST_ATTACK_ABILITY_ID),
+    ):
+        for ability_id in ability_ids:
+            row = abilities_by_id.get(ability_id)
+            if row is None or row.get("old") != base_id:
+                raise RuntimeError(
+                    ability_id + " leveled tower ability is missing"
+                )
+    for ability_id, slot_count in zip(
+        TOWER_INVENTORY_ABILITY_IDS,
+        TOWER_ITEM_SLOT_COUNTS,
+    ):
+        row = abilities_by_id.get(ability_id)
+        if row is None or row.get("old") != "AInv":
+            raise RuntimeError(
+                ability_id + " inventory ability is missing"
+            )
+        if _fields(row).get("inv1") != slot_count:
+            raise RuntimeError(
+                ability_id + " has the wrong inventory slot count"
+            )
+    detection = abilities_by_id.get(DEATH_TOWER_DETECTION_ABILITY_ID)
+    if detection is None or detection.get("old") != "AIta":
+        raise RuntimeError("death tower detection ability is missing")
+    detection_fields = _fields(detection)
+    if (
+        detection_fields.get("anam") != "死亡侦测"
+        or detection_fields.get("abpx") != 0
+        or detection_fields.get("abpy") != 2
+    ):
+        raise RuntimeError("death tower detection display is incorrect")
+
+    for robot_id, robot_name in (
+        (ROBOT_UNIT_ID, "Alpha 工程机器人"),
+        (EXCELLENT_ROBOT_UNIT_ID, "卓越工程机器人"),
+    ):
+        robot = units_by_id.get(robot_id)
+        if robot is None or robot.get("old") != ROBOT_BASE_ID:
+            raise RuntimeError(robot_id + " is missing or has wrong base")
+        robot_fields = _fields(robot)
+        robot_abilities = {
+            part
+            for part in str(robot_fields.get("uabi", "")).split(",")
+            if part
+        }
+        if robot_abilities != {
+            TEST_BUILD_ABILITY_ID,
+            ROBOT_FRENZY_ABILITY_ID,
+            ROBOT_REPAIR_ABILITY_ID,
+            ROBOT_HARVEST_ABILITY_ID,
+        }:
+            raise RuntimeError(robot_id + " ability list is incorrect")
+        if str(robot_fields.get("ubui", "")) != BUILDABLE_IDS:
+            raise RuntimeError(robot_id + " build list is incorrect")
+        if robot_fields.get("unam") != robot_name:
+            raise RuntimeError(robot_id + " has the wrong name")
+        if robot_fields.get("ubdg") != 0:
+            raise RuntimeError(robot_id + " was marked as a building")
+        if robot_fields.get("utyp") != "Mechanical":
+            raise RuntimeError(robot_id + " is not mechanical")
+        if robot_fields.get("ucol") != 16.0:
+            raise RuntimeError(robot_id + " collision is incorrect")
+
+    hub = units_by_id.get(HUB_ID)
+    if hub is None or hub.get("old") != HUB_BASE_ID:
+        raise RuntimeError("engineering hub custom base is incorrect")
+    hub_fields = _fields(hub)
+    if str(hub_fields.get("ures", "")) != ",".join(ALPHA_HUB_TECH_IDS):
+        raise RuntimeError("alpha engineering hub research list is incorrect")
+    if TOWER_AUTH_TECH_ID in str(hub_fields.get("ures", "")).split(","):
+        raise RuntimeError("engineering authorization leaked into hub menu")
+    if hub_fields.get("uupt") != EXCELLENT_HUB_ID:
+        raise RuntimeError("alpha engineering hub upgrade target is incorrect")
+    if hub_fields.get("upgr") != "":
+        raise RuntimeError("alpha engineering hub still inherits masonry")
+    if hub_fields.get("unam") != "|cff6295E3Alpha 工程枢纽|r":
+        raise RuntimeError("alpha engineering hub name is incorrect")
+    if hub_fields.get("ussc") != 3.75 or hub_fields.get("uslz") != 0.0:
+        raise RuntimeError("engineering hub selection scale is incorrect")
+    excellent_hub = units_by_id.get(EXCELLENT_HUB_ID)
+    if excellent_hub is None or excellent_hub.get("old") != HUB_BASE_ID:
+        raise RuntimeError("excellent engineering hub is missing")
+    excellent_fields = _fields(excellent_hub)
+    if str(excellent_fields.get("ures", "")) != ",".join(TOWER_TECH_IDS):
+        raise RuntimeError("excellent hub research list is incorrect")
+    if excellent_fields.get("uupt") != "":
+        raise RuntimeError("excellent hub still has an upgrade target")
+    if excellent_fields.get("upgr") != "":
+        raise RuntimeError("excellent hub still inherits masonry")
+    if excellent_fields.get("ureq") != "R0ER,R0EV":
+        raise RuntimeError("excellent hub requirements are incorrect")
+    expected_excellent_gold, expected_excellent_lumber = resource_cost(
+        EXCELLENT_HUB_UPGRADE_GOLD,
+        EXCELLENT_HUB_UPGRADE_LUMBER,
+        resource_mode,
+    )
+    if (
+        excellent_fields.get("ugol") != expected_excellent_gold
+        or excellent_fields.get("ulum") != expected_excellent_lumber
+        or excellent_fields.get("ubld") != EXCELLENT_HUB_UPGRADE_TIME
+    ):
+        raise RuntimeError("excellent hub upgrade cost is incorrect")
+    if excellent_fields.get("urqc") != 2:
+        raise RuntimeError("excellent hub requirement count is incorrect")
+    if (
+        excellent_fields.get("uhot") != "U"
+        or excellent_fields.get("ubpx") != 0
+        or excellent_fields.get("ubpy") != 1
+    ):
+        raise RuntimeError("excellent hub upgrade button is incorrect")
+
+    expected_level_ids = {
+        level_id
+        for tower_id, *_rest in TOWER_DEFINITIONS
+        for level_id in TOWER_LEVEL_IDS[tower_id]
+    }
+    tower_level_ids = set(units_by_id).intersection(expected_level_ids)
+    if tower_level_ids != expected_level_ids:
+        missing = sorted(expected_level_ids - tower_level_ids)
+        raise RuntimeError(
+            "engineering tower levels are incomplete: " + ", ".join(missing)
+        )
+
+    for tower_id, base_id, tower_name, _tip, hotkey, position in (
+        TOWER_DEFINITIONS
+    ):
+        level_ids = TOWER_LEVEL_IDS[tower_id]
+        base_hp = TOWER_BASE_HP[tower_id]
+        base_cool = TOWER_BASE_COOLDOWN[tower_id]
+        base_armor = TOWER_BASE_ARMOR[tower_id]
+        for level_index, level_id in enumerate(level_ids):
+            row = units_by_id[level_id]
+            fields = _fields(row)
+            if row.get("old") != base_id:
+                raise RuntimeError(level_id + " has the wrong base object")
+            if fields.get("unam") != _tower_level_name(
+                tower_name,
+                level_index,
+            ):
+                raise RuntimeError(level_id + " has the wrong name")
+            if fields.get("ubld") != TOWER_LEVEL_BUILD_TIMES[level_index]:
+                raise RuntimeError(level_id + " has the wrong build time")
+            next_id = (
+                level_ids[level_index + 1]
+                if level_index + 1 < len(level_ids)
+                else ""
+            )
+            if fields.get("uupt") != next_id:
+                raise RuntimeError(level_id + " has the wrong upgrade target")
+            requirements = _tower_level_requirements(level_index)
+            if fields.get("ureq") != requirements:
+                raise RuntimeError(level_id + " has the wrong requirements")
+            if fields.get("urqc") != len(
+                TOWER_LEVEL_TECH_REQUIREMENTS[level_index]
+            ):
+                raise RuntimeError(level_id + " has the wrong requirement count")
+            if fields.get("upap") != TOWER_PREVENT_PLACEMENT:
+                raise RuntimeError(level_id + " has invalid placement blocking")
+            if fields.get("upar") != "":
+                raise RuntimeError(level_id + " has terrain placement limits")
+            expected_tech_list = (
+                ""
+                if level_index == len(level_ids) - 1
+                else _tower_level_upgrade_list(level_index)
+            )
+            if fields.get("upgr") != expected_tech_list:
+                raise RuntimeError(level_id + " has the wrong tower technologies")
+            expected_cost = _tower_level_object_cost(
+                tower_id,
+                level_index,
+                resource_mode,
+            )
+            if (
+                fields.get("ugol") != expected_cost[0]
+                or fields.get("ulum") != expected_cost[1]
+            ):
+                raise RuntimeError(level_id + " has incorrect resource cost")
+            displayed_cost = _tower_level_upgrade_displayed_cost(
+                tower_id,
+                level_index,
+                resource_mode,
+            )
+            if displayed_cost[0] < 0 or displayed_cost[1] < 0:
+                raise RuntimeError(level_id + " has a negative upgrade cost")
+            expected_hp = int(
+                base_hp * TOWER_LEVEL_HP_RATES[level_index] + 0.5
+            )
+            if fields.get("uhpm") != expected_hp:
+                raise RuntimeError(level_id + " has incorrect health")
+            expected_armor = base_armor + TOWER_LEVEL_ARMOR[level_index]
+            if fields.get("udef") != expected_armor:
+                raise RuntimeError(level_id + " has incorrect armor")
+            expected_damage = _tower_level_damage_plus(
+                tower_id,
+                level_index,
+            )
+            if fields.get("ua1b") != expected_damage:
+                raise RuntimeError(level_id + " has incorrect damage")
+            expected_cool = base_cool / TOWER_LEVEL_ATTACK_RATES[level_index]
+            if level_index == len(level_ids) - 1:
+                expected_cool /= TOWER_GLOBAL_ATTACK_SPEED_FACTOR
+            if abs(float(fields.get("ua1c", -1.0)) - expected_cool) > 0.0001:
+                raise RuntimeError(level_id + " has incorrect attack cooldown")
+            if level_index == len(level_ids) - 1:
+                expected_weapon_range = (
+                    TOWER_BASE_RANGE[tower_id]
+                    + len(TOWER_TECH_IDS)
+                    * RANGE_TECH_BONUS_PER_LEVEL
+                )
+                if abs(
+                    float(fields.get("ua1r", -1.0))
+                    - expected_weapon_range
+                ) > 0.0001:
+                    raise RuntimeError(
+                        level_id + " has incorrect baked attack range"
+                    )
+            expected_acquire = (
+                TOWER_BASE_RANGE[tower_id]
+                + BUILDING_RANGE_TECH_MAX_LEVEL
+                * RANGE_TECH_BONUS_PER_LEVEL
+            )
+            if abs(
+                float(fields.get("uacq", -1.0)) - expected_acquire
+            ) > 0.0001:
+                raise RuntimeError(level_id + " has incorrect acquire range")
+            for ability_id in _tower_level_extra_abilities(
+                tower_id,
+                level_index,
+            ):
+                if ability_id not in str(fields.get("uabi", "")).split(","):
+                    raise RuntimeError(
+                        level_id + " is missing ability " + ability_id
+                    )
+            inventory_ability = TOWER_INVENTORY_ABILITY_IDS[level_index]
+            if inventory_ability not in str(fields.get("uabi", "")).split(","):
+                raise RuntimeError(
+                    level_id + " is missing inventory ability "
+                    + inventory_ability
+                )
+            if tower_id == SKY_TOWER_ID:
+                if fields.get("ua1g") != SKY_TOWER_WEAPON_TARGETS:
+                    raise RuntimeError("sky tower has incorrect targets")
+                expected_splash = {
+                    "ua1w": SKY_TOWER_SPLASH_WEAPON_TYPE,
+                    "ua1f": SKY_TOWER_FULL_DAMAGE_RADII[level_index],
+                    "ua1h": SKY_TOWER_MEDIUM_DAMAGE_RADII[level_index],
+                    "ua1q": SKY_TOWER_SMALL_DAMAGE_RADII[level_index],
+                    "uhd1": SKY_TOWER_MEDIUM_DAMAGE_FACTOR,
+                    "uqd1": SKY_TOWER_SMALL_DAMAGE_FACTOR,
+                    "ua1p": SKY_TOWER_SPLASH_TARGETS,
+                    "udl1": 0.0,
+                    "usd1": 0.0,
+                    "usr1": 0.0,
+                }
+                mismatches = [
+                    key + "=" + repr(fields.get(key))
+                    for key, value in expected_splash.items()
+                    if fields.get(key) != value
+                ]
+                if mismatches:
+                    raise RuntimeError(
+                        level_id
+                        + " has incorrect native splash fields: "
+                        + "; ".join(mismatches)
+                    )
+                if SKY_SPLASH_ABILITY_ID in str(
+                    fields.get("uabi", "")
+                ).split(","):
+                    raise RuntimeError(
+                        level_id + " still has the obsolete splash ability"
+                    )
+            elif tower_id == EARTH_TOWER_ID:
+                if fields.get("ua1g") != EARTH_TOWER_WEAPON_TARGETS:
+                    raise RuntimeError("earth tower cannot target trees")
+                expected_splash = {
+                    "ua1w": EARTH_TOWER_SPLASH_WEAPON_TYPE,
+                    "ua1f": EARTH_TOWER_FULL_DAMAGE_RADII[level_index],
+                    "ua1h": EARTH_TOWER_MEDIUM_DAMAGE_RADII[level_index],
+                    "ua1q": EARTH_TOWER_SMALL_DAMAGE_RADII[level_index],
+                    "uhd1": EARTH_TOWER_MEDIUM_DAMAGE_FACTOR,
+                    "uqd1": EARTH_TOWER_SMALL_DAMAGE_FACTOR,
+                    "ua1p": EARTH_TOWER_SPLASH_TARGETS,
+                    "udl1": 0.0,
+                    "usd1": 0.0,
+                    "usr1": 0.0,
+                }
+                mismatches = [
+                    key + "=" + repr(fields.get(key))
+                    for key, value in expected_splash.items()
+                    if fields.get(key) != value
+                ]
+                if mismatches:
+                    raise RuntimeError(
+                        level_id
+                        + " has incorrect native splash fields: "
+                        + "; ".join(mismatches)
+                    )
+                if EARTH_SPLASH_ABILITY_ID in str(
+                    fields.get("uabi", "")
+                ).split(","):
+                    raise RuntimeError(
+                        level_id + " still has the obsolete splash ability"
+                    )
+            elif "tree" in str(fields.get("ua1g", "")).split(","):
+                raise RuntimeError(level_id + " should not target trees")
+            if tower_id == DEATH_TOWER_ID:
+                if fields.get("usin") != DEATH_TOWER_NIGHT_SIGHT:
+                    raise RuntimeError(
+                        level_id + " has the wrong night vision"
+                    )
+            expected_hotkey = hotkey if level_index == 0 else "U"
+            expected_x = position[0] if level_index == 0 else 0
+            expected_y = position[1] if level_index == 0 else 1
+            if (
+                fields.get("uhot") != expected_hotkey
+                or fields.get("ubpx") != expected_x
+                or fields.get("ubpy") != expected_y
+            ):
+                raise RuntimeError(level_id + " has the wrong build button")
+
+    expected_upgrade_ids = set(TOWER_TECH_IDS) | {TOWER_AUTH_TECH_ID}
+    if set(upgrades_by_id) != expected_upgrade_ids:
+        raise RuntimeError("engineering research object list is incorrect")
+    for (
+        upgrade_id,
+        name,
+        _hotkey,
+        _button_pos,
+        gold_cost,
+        lumber_cost,
+        research_time,
+        requirements,
+    ) in TOWER_TECH_DEFINITIONS:
+        fields = _fields(upgrades_by_id[upgrade_id])
+        expected_gold, expected_lumber = resource_cost(
+            gold_cost,
+            lumber_cost,
+            resource_mode,
+        )
+        expected = {
+            "glvl": 1,
+            "gglb": expected_gold,
+            "glmb": expected_lumber,
+            "gtib": research_time,
+            "gef1": "rats",
+            "gef2": "ratr",
+            "greq": ",".join(requirements),
+            "grqc": len(requirements),
+            "gnam": name,
+        }
+        mismatches = [
+            key + "=" + repr(fields.get(key)) + " expected " + repr(value)
+            for key, value in expected.items()
+            if fields.get(key) != value
+        ]
+        if abs(float(fields.get("gba1", -1.0)) - 0.20) > 0.0001:
+            mismatches.append("gba1")
+        if abs(
+            float(fields.get("gba2", -1.0))
+            - RANGE_TECH_BONUS_PER_LEVEL
+        ) > 0.0001:
+            mismatches.append("gba2")
+        if mismatches:
+            raise RuntimeError(
+                upgrade_id + " fields are incorrect: " + "; ".join(mismatches)
+            )
+    auth_fields = _fields(upgrades_by_id[TOWER_AUTH_TECH_ID])
+    if auth_fields.get("ginh") != 1 or auth_fields.get("glvl") != 1:
+        raise RuntimeError("engineering authorization upgrade is invalid")
+
+    obsolete = set(OBSOLETE_TECH_IDS)
+    for row in [*unit_orig, *units]:
+        applied = set(str(_fields(row).get("upgr", "")).split(","))
+        if applied.intersection(obsolete):
+            raise RuntimeError(
+                str(row["new"]) + " still has obsolete tower technologies"
+            )
+
+
+def build_map(
+    source: Path,
+    output: Path,
+    game_root: Path,
+    resource_mode: str = RESOURCE_MODE_AUTO,
+    refresh_managed: bool = False,
+    require_backpack: bool = False,
+) -> dict[str, object]:
     source = source.resolve()
     output = output.resolve()
     if source == output:
@@ -2185,12 +4957,29 @@ def build_map(source: Path, output: Path, game_root: Path) -> dict[str, object]:
         source_script = archive.read_file("war3map.j")
         source_objects = {
             extension: archive.read_file("war3map." + extension)
-            for extension in ("w3a", "w3t", "w3u", "w3q")
+            for extension in ("w3a", "w3t", "w3h", "w3u", "w3q")
         }
     finally:
         archive.close()
     if not source_script:
         raise RuntimeError("无法读取 war3map.j")
+    source_has_backpack = False
+    if source_objects.get("w3t"):
+        _, _, source_items = parse_object_data(
+            source_objects["w3t"],
+            "w3t",
+        )
+        source_has_backpack = any(
+            str(row["new"]) == "B30B" for row in source_items
+        )
+    if require_backpack and not source_has_backpack:
+        raise RuntimeError(
+            "source map does not contain the B30B backpack object"
+        )
+    resolved_resource_mode = resolve_resource_mode(
+        resource_mode,
+        source_script,
+    )
 
     casc = CascWC3(str(game_root))
     try:
@@ -2199,7 +4988,12 @@ def build_map(source: Path, output: Path, game_root: Path) -> dict[str, object]:
             game,
             source_objects.get("w3u"),
         )
-        fresh_files, summary = build_object_files(game, unit_table)
+        fresh_files, summary = build_object_files(
+            game,
+            unit_table,
+            resolved_resource_mode,
+            refresh_managed,
+        )
     finally:
         casc.on_close()
 
@@ -2210,8 +5004,17 @@ def build_map(source: Path, output: Path, game_root: Path) -> dict[str, object]:
     }
     files = merge_or_replace_object_files(existing_objects, fresh_files)
     patched_script = patch_script(source_script)
+    if source_has_backpack:
+        _, _, output_items = parse_object_data(
+            files["war3map.w3t"],
+            "w3t",
+        )
+        if not any(str(row["new"]) == "B30B" for row in output_items):
+            raise RuntimeError("B30B backpack object was lost during build")
+        if b"B30B" not in patched_script:
+            raise RuntimeError("B30B backpack runtime was lost during build")
     validate_script(patched_script)
-    verify_object_files(files)
+    verify_object_files(files, resolved_resource_mode)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     patches = [("war3map.j", patched_script)]
@@ -2240,6 +5043,9 @@ def build_map(source: Path, output: Path, game_root: Path) -> dict[str, object]:
         "output_bytes": output.stat().st_size,
         "script_bytes": len(patched_script),
         "objects": summary,
+        "resource_mode": resolved_resource_mode,
+        "refresh_managed": refresh_managed,
+        "source_has_backpack": source_has_backpack,
         "preserved_object_files": ",".join(sorted(existing_objects)),
     }
 
@@ -2282,6 +5088,9 @@ def build_campaign(
     output: Path,
     game_root: Path,
     chapters: list[str] | tuple[str, ...] | None = None,
+    resource_mode: str = RESOURCE_MODE_AUTO,
+    refresh_managed: bool = False,
+    require_backpack: bool = False,
 ) -> dict[str, object]:
     source = Path(source).resolve()
     output = Path(output).resolve()
@@ -2320,6 +5129,9 @@ def build_campaign(
                         chapter_source,
                         chapter_output,
                         game_root,
+                        resource_mode,
+                        refresh_managed,
+                        require_backpack,
                     )
                 except Exception as exc:
                     raise RuntimeError(
@@ -2333,6 +5145,7 @@ def build_campaign(
                         "chapter": key,
                         "output_sha256": report["output_sha256"],
                         "objects": report["objects"],
+                        "resource_mode": report["resource_mode"],
                     }
                 )
     finally:
@@ -2362,6 +5175,7 @@ def build_campaign(
         "output": str(output),
         "output_sha256": sha256_file(output),
         "output_bytes": output.stat().st_size,
+        "resource_mode": resource_mode,
         "chapters": chapter_reports,
     }
 
@@ -2377,6 +5191,21 @@ def main() -> int:
         type=Path,
         default=Path(r"H:\Games\Warcraft III"),
     )
+    parser.add_argument(
+        "--resource-mode",
+        choices=RESOURCE_MODE_CHOICES,
+        default=RESOURCE_MODE_AUTO,
+    )
+    parser.add_argument(
+        "--refresh-managed",
+        action="store_true",
+        help="replace existing managed engineering objects and runtime modules",
+    )
+    parser.add_argument(
+        "--require-backpack",
+        action="store_true",
+        help="fail unless the B30B backpack object and runtime are preserved",
+    )
     args = parser.parse_args()
     try:
         if args.source.suffix.lower() == ".w3n":
@@ -2384,12 +5213,18 @@ def main() -> int:
                 args.source,
                 args.output,
                 args.game_root,
+                resource_mode=args.resource_mode,
+                refresh_managed=args.refresh_managed,
+                require_backpack=args.require_backpack,
             )
         else:
             report = build_map(
                 args.source,
                 args.output,
                 args.game_root,
+                resource_mode=args.resource_mode,
+                refresh_managed=args.refresh_managed,
+                require_backpack=args.require_backpack,
             )
     except Exception as exc:
         print("BUILD FAILED: " + str(exc), file=sys.stderr)

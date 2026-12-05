@@ -69,9 +69,16 @@ INCINERATE_MARKER_ICON = (
 )
 ROBOT_SUMMON_ABILITY_ID = "A1B3"
 ROBOT_FRENZY_ABILITY_ID = "A1B4"
+ROBOT_OVERTIME_ABILITY_BASE_ID = "Ainf"
+OVERTIME_CAST_RANGE = 600.0
 ROBOT_REPAIR_ABILITY_ID = "A1B5"
 ROBOT_REPAIR_BASE_ID = "Ahrp"
 ROBOT_HARVEST_ABILITY_ID = "A1B8"
+EXCELLENT_ROBOT_HARVEST_ABILITY_ID = "A1CC"
+OVERTIME_WORKER_HARVEST_ABILITY_ID = "A1CD"
+OVERTIME_GHOUL_HARVEST_ABILITY_ID = "A1CE"
+OVERTIME_ALPHA_HARVEST_ABILITY_ID = "A1CF"
+OVERTIME_EXCELLENT_HARVEST_ABILITY_ID = "A1D0"
 ROBOT_HARVEST_BASE_ID = "Ahar"
 SKY_SPLASH_ABILITY_ID = "A1B6"
 EARTH_SPLASH_ABILITY_ID = "A1B7"
@@ -156,6 +163,7 @@ TOWER_INVENTORY_ABILITY_IDS = (
 )
 TOWER_ITEM_SLOT_COUNTS = (1, 2, 3, 4, 5, 6)
 ROBOT_SUMMON_BUFF_ID = "B64F"
+ROBOT_OVERTIME_BUFF_ID = "B653"
 HUB_ID = "hB0E"
 EXCELLENT_HUB_ID = "hB0G"
 HUB_BASE_ID = "hars"
@@ -168,6 +176,8 @@ EXCELLENT_HUB_UPGRADE_TIME = 12
 ROBOT_UNIT_ID = "hB0D"
 EXCELLENT_ROBOT_UNIT_ID = "hB0F"
 ROBOT_BASE_ID = "ncg1"
+ROBOT_MOVE_SPEED = 270
+EXCELLENT_ROBOT_MOVE_SPEED = 320
 BUILD_HUB_ABILITY_ID = "A0E5"
 BUILD_ITEM_ABILITY_IDS = (BUILD_ABILITY_ID,)
 BUILD_TOWER_ABILITY_IDS = ("A0E6", "A0E7", "A0E8", "A0E9")
@@ -1089,7 +1099,7 @@ def build_object_files(
             FIRE_BURN_BASE_ID,
             INCINERATE_MARKER_BASE_ID,
             "AIsh",
-            "Aagt",
+            ROBOT_OVERTIME_ABILITY_BASE_ID,
             "Ahrp",
             "Ahar",
             "Aflk",
@@ -1674,7 +1684,7 @@ def build_object_files(
                 "aub1",
                 "召唤一台 Alpha 工程机器人。机器人可以建造工程枢纽"
                 "与五座工程防御塔，可修理、采集黄金与木材，"
-                "并自动施放狂乱。持续 120 秒。",
+                "并自动施放加班。持续 120 秒。",
                 level=1,
             ),
             mod("Osf1", ROBOT_UNIT_ID, level=1),
@@ -1694,18 +1704,63 @@ def build_object_files(
             mod("alev", 1, kind=O.T_INT),
         ],
     )
+    for mod_data in robot_summon_ability["mods"]:
+        if str(mod_data[0]) == "aub1":
+            mod_data[4] = (
+                "召唤 Alpha 工程机器人，持续 120 秒，每名玩家最多 1 台。"
+                "每次携带 20 黄金或木材，采金耗时 0.75 秒，伐木伤害 2。"
+                "机器人可以建造工程枢纽与五座工程防御塔，并可修理、采集和自动施放奋斗。"
+            )
+    robot_overtime_buff = entry(
+        "Bfzy",
+        ROBOT_OVERTIME_BUFF_ID,
+        [
+            mod("fnam", "奋斗"),
+            mod("ftip", "奋斗"),
+            mod(
+                "fube",
+                "正在奋斗：伐木伤害、木材携带量和黄金携带量提高 100%。",
+            ),
+        ],
+    )
     robot_frenzy_ability = entry(
-        "Aagt",
+        ROBOT_OVERTIME_ABILITY_BASE_ID,
         ROBOT_FRENZY_ABILITY_ID,
         [
-            mod("anam", "狂乱"),
-            mod("atp1", "狂乱", level=1),
+            mod("anam", "奋斗"),
+            mod("atp1", "奋斗", level=1),
             mod(
                 "aub1",
-                "使目标单位的攻击速度提升 50%，移动速度提升 25%，"
-                "持续 12 秒。",
+                "自动施放。鼓舞一名友方采集单位，使其进入奋斗状态："
+                "伐木伤害、木材携带量和黄金携带量提高 100%，持续 60 秒。",
                 level=1,
             ),
+            mod("aart", r"ReplaceableTextures\CommandButtons\BTNBloodLustOn.blp"),
+            mod("arar", r"ReplaceableTextures\CommandButtons\BTNBloodLustOn.blp"),
+            mod("auar", r"ReplaceableTextures\CommandButtons\BTNBloodLustOff.blp"),
+            mod("aut1", "奋斗", level=1),
+            mod("auu1", "自动施放奋斗", level=1),
+            mod("ahky", "G"),
+            mod("auhk", "G"),
+            mod(
+                "atar",
+                "air,ground,friend,organic,mechanical,self,neutral,vuln,invu",
+                level=1,
+            ),
+            mod("abuf", ROBOT_OVERTIME_BUFF_ID, level=1),
+            mod("areq", ""),
+            mod("arqa", 0, kind=O.T_INT),
+            mod("Inf1", 0.0, kind=O.T_UNREAL, level=1, column=1),
+            mod("Inf2", 0, kind=O.T_INT, level=1, column=2),
+            mod(
+                "Inf3",
+                OVERTIME_CAST_RANGE,
+                kind=O.T_UNREAL,
+                level=1,
+                column=3,
+            ),
+            mod("adur", 60.0, kind=O.T_UNREAL, level=1),
+            mod("acdn", 10.0, kind=O.T_UNREAL, level=1),
             mod("amcs", 0, kind=O.T_INT, level=1),
             mod("aite", 0, kind=O.T_INT),
             mod("aher", 0, kind=O.T_INT),
@@ -1768,6 +1823,164 @@ def build_object_files(
             mod("Har1", 2, kind=O.T_INT, level=1, column=1),
             mod("Har2", 20, kind=O.T_INT, level=1, column=2),
             mod("Har3", 20, kind=O.T_INT, level=1, column=3),
+            mod("aran", 116.0, kind=O.T_UNREAL, level=1),
+            mod("atar", "tree,alive,dead", level=1),
+            mod("ahky", "G"),
+            mod("abpx", 3, kind=O.T_INT),
+            mod("abpy", 1, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    excellent_robot_harvest_ability = _copy_entry_fields(
+        robot_harvest_ability,
+        EXCELLENT_ROBOT_HARVEST_ABILITY_ID,
+        {
+            "anam": "卓越工程采集",
+            "atp1": "卓越工程采集",
+            "aub1": (
+                "采集黄金或木材，每次携带 30 资源；"
+                "采金耗时 0.5 秒，伐木伤害为 3。"
+            ),
+            "adur": 0.5,
+            "Har1": 3,
+            "Har2": 30,
+            "Har3": 30,
+        },
+    )
+    overtime_worker_harvest_ability = entry(
+        "Ahar",
+        OVERTIME_WORKER_HARVEST_ABILITY_ID,
+        [
+            mod("anam", "奋斗采集"),
+            mod("atp1", "奋斗采集", level=1),
+            mod(
+                "aub1",
+                "在奋斗状态下采集黄金或木材，"
+                "伐木伤害、木材携带量和黄金携带量提高 100%。",
+                level=1,
+            ),
+            mod(
+                "aart",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod(
+                "arar",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod("aani", "attack"),
+            mod("adur", 1.1, kind=O.T_UNREAL, level=1),
+            mod("Har1", 2, kind=O.T_INT, level=1, column=1),
+            mod("Har2", 20, kind=O.T_INT, level=1, column=2),
+            mod("Har3", 20, kind=O.T_INT, level=1, column=3),
+            mod("aran", 116.0, kind=O.T_UNREAL, level=1),
+            mod("atar", "tree,alive,dead", level=1),
+            mod("ahky", "G"),
+            mod("abpx", 3, kind=O.T_INT),
+            mod("abpy", 1, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    overtime_ghoul_harvest_ability = entry(
+        "Ahrl",
+        OVERTIME_GHOUL_HARVEST_ABILITY_ID,
+        [
+            mod("anam", "奋斗采集木材"),
+            mod("atp1", "奋斗采集木材", level=1),
+            mod(
+                "aub1",
+                "在奋斗状态下采集木材，伐木伤害和木材携带量提高 100%。",
+                level=1,
+            ),
+            mod(
+                "aart",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod(
+                "arar",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod("aani", "attack"),
+            mod("adur", 1.35, kind=O.T_UNREAL, level=1),
+            mod("Har1", 4, kind=O.T_INT, level=1, column=1),
+            mod("Har2", 40, kind=O.T_INT, level=1, column=2),
+            mod("aran", 116.0, kind=O.T_UNREAL, level=1),
+            mod("atar", "tree,alive,dead", level=1),
+            mod("ahky", "G"),
+            mod("abpx", 3, kind=O.T_INT),
+            mod("abpy", 1, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    overtime_alpha_harvest_ability = entry(
+        "Ahar",
+        OVERTIME_ALPHA_HARVEST_ABILITY_ID,
+        [
+            mod("anam", "工程奋斗采集"),
+            mod("atp1", "工程奋斗采集", level=1),
+            mod(
+                "aub1",
+                "Alpha 工程机器人在奋斗状态下采集，"
+                "伐木伤害、木材携带量和黄金携带量提高 100%。",
+                level=1,
+            ),
+            mod(
+                "aart",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod(
+                "arar",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod("aani", "attack"),
+            mod("adur", 0.75, kind=O.T_UNREAL, level=1),
+            mod("Har1", 4, kind=O.T_INT, level=1, column=1),
+            mod("Har2", 40, kind=O.T_INT, level=1, column=2),
+            mod("Har3", 40, kind=O.T_INT, level=1, column=3),
+            mod("aran", 116.0, kind=O.T_UNREAL, level=1),
+            mod("atar", "tree,alive,dead", level=1),
+            mod("ahky", "G"),
+            mod("abpx", 3, kind=O.T_INT),
+            mod("abpy", 1, kind=O.T_INT),
+            mod("aite", 0, kind=O.T_INT),
+            mod("aher", 0, kind=O.T_INT),
+            mod("arac", "other"),
+            mod("alev", 1, kind=O.T_INT),
+        ],
+    )
+    overtime_excellent_harvest_ability = entry(
+        "Ahar",
+        OVERTIME_EXCELLENT_HARVEST_ABILITY_ID,
+        [
+            mod("anam", "卓越工程奋斗采集"),
+            mod("atp1", "卓越工程奋斗采集", level=1),
+            mod(
+                "aub1",
+                "卓越工程机器人在奋斗状态下采集，"
+                "伐木伤害、木材携带量和黄金携带量提高 100%。",
+                level=1,
+            ),
+            mod(
+                "aart",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod(
+                "arar",
+                r"ReplaceableTextures\CommandButtons\BTNGatherGold.blp",
+            ),
+            mod("aani", "attack"),
+            mod("adur", 0.5, kind=O.T_UNREAL, level=1),
+            mod("Har1", 6, kind=O.T_INT, level=1, column=1),
+            mod("Har2", 60, kind=O.T_INT, level=1, column=2),
+            mod("Har3", 60, kind=O.T_INT, level=1, column=3),
             mod("aran", 116.0, kind=O.T_UNREAL, level=1),
             mod("atar", "tree,alive,dead", level=1),
             mod("ahky", "G"),
@@ -1911,6 +2124,7 @@ def build_object_files(
                 f"{TEST_BUILD_ABILITY_ID},{ROBOT_FRENZY_ABILITY_ID},"
                 f"{ROBOT_REPAIR_ABILITY_ID}",
             ),
+            mod("umvs", ROBOT_MOVE_SPEED, kind=O.T_INT),
             mod("ucol", 16.0, kind=O.T_UNREAL),
             mod("ubui", BUILDABLE_IDS),
             mod("uupt", ""),
@@ -1930,10 +2144,11 @@ def build_object_files(
             mod("ulev", 1, kind=O.T_INT),
             mod(
                 "uabi",
-                f"{ROBOT_HARVEST_ABILITY_ID},"
+                f"{EXCELLENT_ROBOT_HARVEST_ABILITY_ID},"
                 f"{TEST_BUILD_ABILITY_ID},{ROBOT_FRENZY_ABILITY_ID},"
                 f"{ROBOT_REPAIR_ABILITY_ID}",
             ),
+            mod("umvs", EXCELLENT_ROBOT_MOVE_SPEED, kind=O.T_INT),
             mod("ucol", 16.0, kind=O.T_UNREAL),
             mod("ubui", BUILDABLE_IDS),
             mod("uupt", ""),
@@ -2352,6 +2567,11 @@ def build_object_files(
                 robot_frenzy_ability,
                 robot_repair_ability,
                 robot_harvest_ability,
+                excellent_robot_harvest_ability,
+                overtime_worker_harvest_ability,
+                overtime_ghoul_harvest_ability,
+                overtime_alpha_harvest_ability,
+                overtime_excellent_harvest_ability,
                 sky_splash_ability,
                 earth_splash_ability,
                 *sky_splash_level_abilities[1:],
@@ -2365,7 +2585,12 @@ def build_object_files(
             "w3a",
         ),
         "war3map.w3t": O.build_bytes(2, [], [], "w3t"),
-        "war3map.w3h": O.build_bytes(2, [], [robot_summon_buff], "w3h"),
+        "war3map.w3h": O.build_bytes(
+            2,
+            [],
+            [robot_summon_buff, robot_overtime_buff],
+            "w3h",
+        ),
         "war3map.w3u": O.build_bytes(
             2,
             [],
@@ -2888,79 +3113,1026 @@ endfunction
 
 ROBOT_SCRIPT_MODULE = r"""
 // ==== ENGINEERING ROBOT SINGLETON START ====
+function EEB_IsAlphaRobotType takes integer unitType returns boolean
+    return unitType == 'hB0D'
+endfunction
+
+function EEB_IsExcellentRobotType takes integer unitType returns boolean
+    return unitType == 'hB0F'
+endfunction
+
+function EEB_IsRobotType takes integer unitType returns boolean
+    return EEB_IsAlphaRobotType(unitType) or EEB_IsExcellentRobotType(unitType)
+endfunction
+
+function EEB_OvertimeCurrentHarvestAbilityId takes unit u returns integer
+    if u == null then
+        return 0
+    elseif GetUnitAbilityLevel(u, 'A1B8') > 0 then
+        return 'A1B8'
+    elseif GetUnitAbilityLevel(u, 'A1CC') > 0 then
+        return 'A1CC'
+    elseif GetUnitAbilityLevel(u, 'Ahar') > 0 then
+        return 'Ahar'
+    elseif GetUnitAbilityLevel(u, 'Ahrl') > 0 then
+        return 'Ahrl'
+    elseif GetUnitAbilityLevel(u, 'A1CD') > 0 then
+        return 'A1CD'
+    elseif GetUnitAbilityLevel(u, 'A1CE') > 0 then
+        return 'A1CE'
+    elseif GetUnitAbilityLevel(u, 'A1CF') > 0 then
+        return 'A1CF'
+    elseif GetUnitAbilityLevel(u, 'A1D0') > 0 then
+        return 'A1D0'
+    endif
+    return 0
+endfunction
+
+function EEB_OvertimeHasHarvestAbility takes unit u returns boolean
+    return EEB_OvertimeCurrentHarvestAbilityId(u) != 0
+endfunction
+
+function EEB_OvertimeSwappedHarvestAbilityId takes integer originalId returns integer
+    if originalId == 'Ahar' then
+        return 'A1CD'
+    elseif originalId == 'Ahrl' then
+        return 'A1CE'
+    elseif originalId == 'A1B8' then
+        return 'A1CF'
+    elseif originalId == 'A1CC' then
+        return 'A1D0'
+    endif
+    return 0
+endfunction
+
+function EEB_OvertimeGetHarvestAbilityForId takes unit u, integer abilityId returns ability
+    if u == null or abilityId == 0 then
+        return null
+    endif
+    return BlzGetUnitAbility(u, abilityId)
+endfunction
+
+function EEB_OvertimeGetHarvestAbility takes unit u returns ability
+    return EEB_OvertimeGetHarvestAbilityForId(u, EEB_OvertimeCurrentHarvestAbilityId(u))
+endfunction
+
+function EEB_OvertimeIsRobot takes unit u returns boolean
+    local integer unitType
+    if u == null then
+        return false
+    endif
+    set unitType = GetUnitTypeId(u)
+    if unitType == 0 or not EEB_IsRobotType(unitType) then
+        return false
+    endif
+    if GetWidgetLife(u) <= 0.405 then
+        return false
+    endif
+    return true
+endfunction
+
+function EEB_OvertimeIsHarvestUnit takes unit u returns boolean
+    if u == null or GetWidgetLife(u) <= 0.405 then
+        return false
+    endif
+    return EEB_OvertimeHasHarvestAbility(u)
+endfunction
+
+function EEB_OvertimeClockNoOp takes nothing returns nothing
+endfunction
+
+// OVERTIME_DIAG_START
+function EEB_OvertimeIsWorkOrder takes integer orderId returns boolean
+    return orderId == OrderId("harvest") or orderId == OrderId("resumeharvesting")
+endfunction
+
+function EEB_OvertimeIsHarvestOrder takes integer orderId returns boolean
+    return orderId == OrderId("harvest")
+endfunction
+
+function EEB_OvertimeIsReturnOrder takes integer orderId returns boolean
+    return orderId == OrderId("returnresources") or orderId == OrderId("returnresourcesgold") or orderId == OrderId("returnresourceslumber")
+endfunction
+
+function EEB_OvertimeOrderText takes integer orderId returns string
+    local string orderText = OrderId2String(orderId)
+    if orderText == "" then
+        return "未知(" + I2S(orderId) + ")"
+    endif
+    return orderText + "(" + I2S(orderId) + ")"
+endfunction
+
+function EEB_OvertimeBoolText takes boolean value returns string
+    if value then
+        return "true"
+    endif
+    return "false"
+endfunction
+
+function EEB_OvertimeLogFlush takes nothing returns nothing
+    local integer i = 0
+    local integer start = 0
+    if EEB_OvertimeLogCount <= 0 then
+        set EEB_OvertimeLogDirty = false
+        return
+    endif
+    set start = EEB_OvertimeLogNext - EEB_OvertimeLogCount
+    if start < 0 then
+        set start = start + 160
+    endif
+    call PreloadGenClear()
+    call PreloadGenStart()
+    loop
+        exitwhen i >= EEB_OvertimeLogCount
+        call Preload(EEB_OvertimeLogLines[ModuloInteger(start + i, 160)])
+        set i = i + 1
+    endloop
+    call PreloadGenEnd("ALAS-OvertimeLog.txt")
+    set EEB_OvertimeLogDirty = false
+    set EEB_OvertimeLogLastWrite = TimerGetElapsed(EEB_OvertimeClock)
+endfunction
+
+function EEB_OvertimeLogToFile takes string message returns nothing
+    local integer slot = 0
+    set EEB_OvertimeLogSeq = EEB_OvertimeLogSeq + 1
+    set slot = ModuloInteger(EEB_OvertimeLogNext, 160)
+    set EEB_OvertimeLogLines[slot] = "[OVERTIME " + I2S(EEB_OvertimeLogSeq) + "] t=" + R2S(TimerGetElapsed(EEB_OvertimeClock)) + " " + message
+    set EEB_OvertimeLogNext = ModuloInteger(EEB_OvertimeLogNext + 1, 160)
+    if EEB_OvertimeLogCount < 160 then
+        set EEB_OvertimeLogCount = EEB_OvertimeLogCount + 1
+    endif
+    set EEB_OvertimeLogDirty = true
+endfunction
+
+function EEB_OvertimeTrace takes string message returns nothing // OVERTIME_DIAG
+    call EEB_OvertimeLogToFile(message)
+endfunction // OVERTIME_DIAG
+
+function EEB_OvertimeQueueOwner takes player owner returns nothing
+    local unit robot
+    if owner == null then
+        return
+    endif
+    set robot = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 0)
+    if robot == null then
+        set robot = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 1)
+    endif
+    if robot == null then
+        return
+    endif
+    set EEB_OvertimeUrgent[GetPlayerId(owner)] = true
+    set robot = null
+endfunction
+
+function EEB_OvertimeLog takes string message returns nothing // OVERTIME_DIAG
+    call EEB_OvertimeLogToFile(message)
+    call BJDebugMsg("|cff00ff00[加班调试]|r " + message) // OVERTIME_DIAG
+endfunction // OVERTIME_DIAG
+// OVERTIME_DIAG_END
+
+function EEB_OvertimeCaptureWorkOrder takes unit u, integer orderId returns nothing
+    local integer key
+    local destructable tree
+    local unit targetUnit
+    local real pointX
+    local real pointY
+    if u == null then
+        return
+    endif
+    set key = GetHandleId(u)
+    set tree = GetOrderTargetDestructable()
+    set targetUnit = GetOrderTargetUnit()
+    set pointX = GetOrderPointX()
+    set pointY = GetOrderPointY()
+    call SaveInteger(EEB_OvertimeResumeTable, key, 0, orderId)
+    call SaveDestructableHandle(EEB_OvertimeResumeTable, key, 1, tree)
+    call SaveUnitHandle(EEB_OvertimeResumeTable, key, 2, targetUnit)
+    call SaveReal(EEB_OvertimeResumeTable, key, 3, pointX)
+    call SaveReal(EEB_OvertimeResumeTable, key, 4, pointY)
+    call SaveBoolean(EEB_OvertimeResumeTable, key, 5, tree == null and targetUnit == null)
+    set tree = null
+    set targetUnit = null
+endfunction
+
+function EEB_OvertimeCaptureTrackedHarvestOrder takes unit u returns nothing
+    local integer key
+    local destructable tree
+    local unit targetUnit
+    if u == null then
+        return
+    endif
+    set key = GetHandleId(u)
+    set tree = LoadDestructableHandle(EEB_OvertimeOrderTable, key, 5)
+    set targetUnit = LoadUnitHandle(EEB_OvertimeOrderTable, key, 6)
+    if tree != null and GetDestructableTypeId(tree) != 0 then
+        call FlushChildHashtable(EEB_OvertimeResumeTable, key)
+        call SaveInteger(EEB_OvertimeResumeTable, key, 0, OrderId("harvest"))
+        call SaveDestructableHandle(EEB_OvertimeResumeTable, key, 1, tree)
+        call EEB_OvertimeTrace("恢复目标更新 " + GetUnitName(u) + " 目标=树木") // OVERTIME_DIAG
+    elseif targetUnit != null and GetUnitTypeId(targetUnit) != 0 then
+        call FlushChildHashtable(EEB_OvertimeResumeTable, key)
+        call SaveInteger(EEB_OvertimeResumeTable, key, 0, OrderId("harvest"))
+        call SaveUnitHandle(EEB_OvertimeResumeTable, key, 2, targetUnit)
+        call EEB_OvertimeTrace("恢复目标更新 " + GetUnitName(u) + " 目标=" + GetUnitName(targetUnit)) // OVERTIME_DIAG
+    endif
+    set tree = null
+    set targetUnit = null
+endfunction
+
+function EEB_OvertimeResumeWork takes unit u returns nothing
+    local integer key
+    local integer orderId
+    local destructable tree
+    local unit targetUnit
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    set key = GetHandleId(u)
+    set orderId = LoadInteger(EEB_OvertimeResumeTable, key, 0)
+    if orderId == 0 then
+        return
+    endif
+    set tree = LoadDestructableHandle(EEB_OvertimeResumeTable, key, 1)
+    set targetUnit = LoadUnitHandle(EEB_OvertimeResumeTable, key, 2)
+    if tree != null and GetDestructableTypeId(tree) != 0 then
+        call IssueTargetOrderById(u, orderId, tree)
+        call EEB_OvertimeLog("恢复工作：" + GetUnitName(u) + " 目标=树木") // OVERTIME_DIAG
+    elseif targetUnit != null and GetUnitTypeId(targetUnit) != 0 then
+        call IssueTargetOrderById(u, orderId, targetUnit)
+        call EEB_OvertimeLog("恢复工作：" + GetUnitName(u) + " 目标=" + GetUnitName(targetUnit)) // OVERTIME_DIAG
+    elseif LoadBoolean(EEB_OvertimeResumeTable, key, 5) then
+        call IssuePointOrderById(u, orderId, LoadReal(EEB_OvertimeResumeTable, key, 3), LoadReal(EEB_OvertimeResumeTable, key, 4))
+        call EEB_OvertimeLog("恢复工作：" + GetUnitName(u) + " 目标=坐标") // OVERTIME_DIAG
+    else
+        call IssueImmediateOrderById(u, orderId)
+        call EEB_OvertimeLog("恢复工作：" + GetUnitName(u) + " 目标=立即命令") // OVERTIME_DIAG
+    endif
+    set tree = null
+    set targetUnit = null
+endfunction
+
+function EEB_OvertimeRemove takes unit u returns nothing
+    local integer key
+    local integer originalId
+    local integer swappedId
+    local integer restoredValue1
+    local integer restoredValue2
+    local integer restoredValue3
+    local ability harvest
+    if u == null then
+        return
+    endif
+    set key = GetHandleId(u)
+    if not LoadBoolean(EEB_OvertimeTable, key, 0) then
+        return
+    endif
+    set originalId = LoadInteger(EEB_OvertimeTable, key, 4)
+    set swappedId = LoadInteger(EEB_OvertimeTable, key, 5)
+    if swappedId != 0 and GetUnitAbilityLevel(u, swappedId) > 0 then
+        call UnitMakeAbilityPermanent(u, false, swappedId)
+        call UnitRemoveAbility(u, swappedId)
+    endif
+    if GetUnitTypeId(u) != 0 and originalId != 0 and GetUnitAbilityLevel(u, originalId) <= 0 then
+        call UnitAddAbility(u, originalId)
+        call UnitMakeAbilityPermanent(u, true, originalId)
+        call SetUnitAbilityLevel(u, originalId, 1)
+    endif
+    set harvest = EEB_OvertimeGetHarvestAbilityForId(u, originalId)
+    if harvest != null then
+        set restoredValue1 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_DAMAGE_TO_TREE, 0)
+        set restoredValue2 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_LUMBER_CAPACITY, 0)
+        set restoredValue3 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_GOLD_CAPACITY, 0)
+        call EEB_OvertimeLog("恢复 " + GetUnitName(u) + " 当前=" + I2S(restoredValue1) + "/" + I2S(restoredValue2) + "/" + I2S(restoredValue3)) // OVERTIME_DIAG
+        call EEB_OvertimeResumeWork(u)
+    else
+        call EEB_OvertimeLog("恢复失败：无法还原采集技能 " + GetUnitName(u)) // OVERTIME_DIAG
+    endif
+    call GroupRemoveUnit(EEB_OvertimeGroup, u)
+    call FlushChildHashtable(EEB_OvertimeTable, key)
+    set harvest = null
+endfunction
+
+function EEB_OvertimeRecalculate takes unit u returns nothing
+    local integer key
+    local integer swappedId
+    local integer recalculatedValue1
+    local integer recalculatedValue2
+    local integer recalculatedValue3
+    local ability harvest
+    if u == null then
+        return
+    endif
+    set key = GetHandleId(u)
+    if not LoadBoolean(EEB_OvertimeTable, key, 0) then
+        return
+    endif
+    if not EEB_OvertimeIsHarvestUnit(u) or GetUnitAbilityLevel(u, 'B653') <= 0 then
+        call EEB_OvertimeRemove(u)
+        return
+    endif
+    set swappedId = LoadInteger(EEB_OvertimeTable, key, 5)
+    if swappedId == 0 or GetUnitAbilityLevel(u, swappedId) <= 0 then
+        call EEB_OvertimeRemove(u)
+        return
+    endif
+    call SetUnitAbilityLevel(u, swappedId, 1)
+    set harvest = EEB_OvertimeGetHarvestAbilityForId(u, swappedId)
+    if harvest == null then
+        call EEB_OvertimeRemove(u)
+        return
+    endif
+    set recalculatedValue1 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_DAMAGE_TO_TREE, 0)
+    set recalculatedValue2 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_LUMBER_CAPACITY, 0)
+    set recalculatedValue3 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_GOLD_CAPACITY, 0)
+    call EEB_OvertimeLog("采集刷新 " + GetUnitName(u) + " 当前=" + I2S(recalculatedValue1) + "/" + I2S(recalculatedValue2) + "/" + I2S(recalculatedValue3)) // OVERTIME_DIAG
+    set harvest = null
+endfunction
+
+function EEB_OvertimeRecalculateAllForPlayer takes player p returns nothing
+    local group active = CreateGroup()
+    local unit u
+    if p == null then
+        set active = null
+        return
+    endif
+    call GroupAddGroup(EEB_OvertimeGroup, active)
+    loop
+        set u = FirstOfGroup(active)
+        exitwhen u == null
+        call GroupRemoveUnit(active, u)
+        if GetOwningPlayer(u) == p then
+            call EEB_OvertimeRecalculate(u)
+        endif
+    endloop
+    call DestroyGroup(active)
+    set active = null
+    set u = null
+endfunction
+
+function EEB_OvertimeOrderTargetText takes unit u returns string
+    local integer key
+    local destructable tree
+    local unit targetUnit
+    if u == null then
+        return "无"
+    endif
+    set key = GetHandleId(u)
+    set tree = LoadDestructableHandle(EEB_OvertimeOrderTable, key, 3)
+    set targetUnit = LoadUnitHandle(EEB_OvertimeOrderTable, key, 4)
+    if tree != null and GetDestructableTypeId(tree) != 0 then
+        set targetUnit = null
+        return "树木:" + GetDestructableName(tree) + "(" + I2S(GetDestructableTypeId(tree)) + ")"
+    elseif targetUnit != null and GetUnitTypeId(targetUnit) != 0 then
+        set tree = null
+        return "单位:" + GetUnitName(targetUnit) + "(" + I2S(GetUnitTypeId(targetUnit)) + ")"
+    endif
+    set tree = null
+    set targetUnit = null
+    return "无"
+endfunction
+
+function EEB_OvertimeWorkTargetText takes unit u returns string
+    local integer key
+    local destructable tree
+    local unit targetUnit
+    if u == null then
+        return "无"
+    endif
+    set key = GetHandleId(u)
+    set tree = LoadDestructableHandle(EEB_OvertimeOrderTable, key, 5)
+    set targetUnit = LoadUnitHandle(EEB_OvertimeOrderTable, key, 6)
+    if tree != null and GetDestructableTypeId(tree) != 0 then
+        set targetUnit = null
+        return "树木:" + GetDestructableName(tree) + "(" + I2S(GetDestructableTypeId(tree)) + ")"
+    elseif targetUnit != null and GetUnitTypeId(targetUnit) != 0 then
+        set tree = null
+        return "单位:" + GetUnitName(targetUnit) + "(" + I2S(GetUnitTypeId(targetUnit)) + ")"
+    endif
+    set tree = null
+    set targetUnit = null
+    return "无"
+endfunction
+
+function EEB_OvertimeWorkTargetDistance takes unit u returns real
+    local integer key
+    local destructable tree
+    local unit targetUnit
+    local real deltaX
+    local real deltaY
+    if u == null then
+        return -1.0
+    endif
+    set key = GetHandleId(u)
+    set tree = LoadDestructableHandle(EEB_OvertimeOrderTable, key, 5)
+    set targetUnit = LoadUnitHandle(EEB_OvertimeOrderTable, key, 6)
+    if tree != null and GetDestructableTypeId(tree) != 0 then
+        set deltaX = GetUnitX(u) - GetDestructableX(tree)
+        set deltaY = GetUnitY(u) - GetDestructableY(tree)
+        set targetUnit = null
+        return SquareRoot(deltaX * deltaX + deltaY * deltaY)
+    elseif targetUnit != null and GetUnitTypeId(targetUnit) != 0 then
+        set deltaX = GetUnitX(u) - GetUnitX(targetUnit)
+        set deltaY = GetUnitY(u) - GetUnitY(targetUnit)
+        set tree = null
+        return SquareRoot(deltaX * deltaX + deltaY * deltaY)
+    endif
+    set tree = null
+    set targetUnit = null
+    return -1.0
+endfunction
+
+function EEB_OvertimeUnitDistance takes unit first, unit second returns real
+    local real deltaX
+    local real deltaY
+    if first == null or second == null then
+        return -1.0
+    endif
+    if GetUnitTypeId(first) == 0 or GetUnitTypeId(second) == 0 then
+        return -1.0
+    endif
+    set deltaX = GetUnitX(first) - GetUnitX(second)
+    set deltaY = GetUnitY(first) - GetUnitY(second)
+    return SquareRoot(deltaX * deltaX + deltaY * deltaY)
+endfunction
+
+function EEB_OvertimeCurrentTargetMatchesWorkTarget takes unit u returns boolean
+    local integer key
+    local destructable currentTree
+    local unit currentUnit
+    local destructable workTree
+    local unit workUnit
+    local boolean matches
+    if u == null then
+        return false
+    endif
+    set key = GetHandleId(u)
+    set currentTree = LoadDestructableHandle(EEB_OvertimeOrderTable, key, 3)
+    set currentUnit = LoadUnitHandle(EEB_OvertimeOrderTable, key, 4)
+    set workTree = LoadDestructableHandle(EEB_OvertimeOrderTable, key, 5)
+    set workUnit = LoadUnitHandle(EEB_OvertimeOrderTable, key, 6)
+    if currentTree != null and GetDestructableTypeId(currentTree) != 0 then
+        set matches = workTree != null and currentTree == workTree
+        set currentUnit = null
+        set workUnit = null
+        set workTree = null
+        set currentTree = null
+        return matches
+    elseif currentUnit != null and GetUnitTypeId(currentUnit) != 0 then
+        set matches = workUnit != null and currentUnit == workUnit
+        set currentTree = null
+        set workTree = null
+        set workUnit = null
+        set currentUnit = null
+        return matches
+    endif
+    set currentTree = null
+    set currentUnit = null
+    set workTree = null
+    set workUnit = null
+    return true
+endfunction
+
+function EEB_OvertimeIsAtWorkTarget takes unit u returns boolean
+    local real distance = EEB_OvertimeWorkTargetDistance(u)
+    return distance >= 0.0 and distance <= 300.0
+endfunction
+
+function EEB_OvertimeRecordOrder takes unit u, integer orderId returns nothing
+    local integer key
+    local destructable tree
+    local unit targetUnit
+    if u == null or not EEB_OvertimeHasHarvestAbility(u) then
+        return
+    endif
+    set key = GetHandleId(u)
+    set tree = GetOrderTargetDestructable()
+    set targetUnit = GetOrderTargetUnit()
+    call SaveInteger(EEB_OvertimeOrderTable, key, 0, orderId)
+    call SaveReal(EEB_OvertimeOrderTable, key, 1, GetOrderPointX())
+    call SaveReal(EEB_OvertimeOrderTable, key, 2, GetOrderPointY())
+    call RemoveSavedHandle(EEB_OvertimeOrderTable, key, 3)
+    call RemoveSavedHandle(EEB_OvertimeOrderTable, key, 4)
+    call SaveDestructableHandle(EEB_OvertimeOrderTable, key, 3, tree)
+    call SaveUnitHandle(EEB_OvertimeOrderTable, key, 4, targetUnit)
+    if EEB_OvertimeIsHarvestOrder(orderId) then
+        call SaveBoolean(EEB_OvertimeOrderTable, key, 7, false)
+        if tree != null and GetDestructableTypeId(tree) != 0 then
+            call RemoveSavedHandle(EEB_OvertimeOrderTable, key, 5)
+            call RemoveSavedHandle(EEB_OvertimeOrderTable, key, 6)
+            call SaveDestructableHandle(EEB_OvertimeOrderTable, key, 5, tree)
+        elseif targetUnit != null and GetUnitTypeId(targetUnit) != 0 then
+            call RemoveSavedHandle(EEB_OvertimeOrderTable, key, 5)
+            call RemoveSavedHandle(EEB_OvertimeOrderTable, key, 6)
+            call SaveUnitHandle(EEB_OvertimeOrderTable, key, 6, targetUnit)
+        endif
+        call EEB_OvertimeTrace("订单 " + GetUnitName(u) + " 当前=" + EEB_OvertimeOrderText(orderId) + " 工作目标=" + EEB_OvertimeWorkTargetText(u)) // OVERTIME_DIAG
+    elseif orderId == OrderId("resumeharvesting") then
+        call SaveBoolean(EEB_OvertimeOrderTable, key, 7, false)
+        call EEB_OvertimeTrace("订单 " + GetUnitName(u) + " 当前=" + EEB_OvertimeOrderText(orderId) + " 保留工作目标=" + EEB_OvertimeWorkTargetText(u)) // OVERTIME_DIAG
+    elseif EEB_OvertimeIsReturnOrder(orderId) then
+        call SaveBoolean(EEB_OvertimeOrderTable, key, 7, true)
+        call EEB_OvertimeTrace("订单 " + GetUnitName(u) + " 当前=" + EEB_OvertimeOrderText(orderId) + " 返还目标=" + EEB_OvertimeOrderTargetText(u)) // OVERTIME_DIAG
+    else
+        call SaveBoolean(EEB_OvertimeOrderTable, key, 7, false)
+    endif
+    set tree = null
+    set targetUnit = null
+endfunction
+
+function EEB_OvertimeIsReturningResources takes unit u returns boolean
+    local integer orderId = GetUnitCurrentOrder(u)
+    if EEB_OvertimeIsReturnOrder(orderId) then
+        return true
+    endif
+    if EEB_OvertimeIsWorkOrder(orderId) and not EEB_OvertimeCurrentTargetMatchesWorkTarget(u) then
+        return true
+    endif
+    return LoadBoolean(EEB_OvertimeOrderTable, GetHandleId(u), 7) and not EEB_OvertimeIsAtWorkTarget(u)
+endfunction
+
+function EEB_OvertimeIsWorkingHarvester takes unit u returns boolean
+    local integer orderId = GetUnitCurrentOrder(u)
+    return EEB_OvertimeIsWorkOrder(orderId)
+endfunction
+
+function EEB_OvertimeCandidateStatus takes unit u returns string
+    local integer orderId = GetUnitCurrentOrder(u)
+    if EEB_OvertimeIsReturnOrder(orderId) then
+        return "RETURN_CURRENT"
+    endif
+    if LoadBoolean(EEB_OvertimeOrderTable, GetHandleId(u), 7) and not EEB_OvertimeIsAtWorkTarget(u) then
+        return "RETURN_TRACKED"
+    endif
+    if EEB_OvertimeIsWorkOrder(orderId) and not EEB_OvertimeCurrentTargetMatchesWorkTarget(u) then
+        return "TASK_TARGET_MISMATCH"
+    endif
+    if not EEB_OvertimeIsWorkOrder(orderId) then
+        return "NOT_WORK"
+    endif
+    if not EEB_OvertimeIsAtWorkTarget(u) then
+        return "NOT_AT_RESOURCE"
+    endif
+    return "ELIGIBLE"
+endfunction
+
+function EEB_OvertimeIsTargetReserved takes unit target returns boolean
+    if target == null then
+        return true
+    endif
+    return LoadInteger(EEB_OvertimeReserveTable, GetHandleId(target), 0) > EEB_OvertimeTick
+endfunction
+
+function EEB_OvertimeReserveTarget takes unit target returns nothing
+    if target == null then
+        return
+    endif
+    call SaveInteger(EEB_OvertimeReserveTable, GetHandleId(target), 0, EEB_OvertimeTick + 8)
+endfunction
+
+function EEB_OvertimeCanAutoTarget takes unit caster, unit candidate returns boolean
+    local real casterDistance
+    if caster == null or candidate == null then
+        return false
+    endif
+    if EEB_OvertimeCandidateStatus(candidate) != "ELIGIBLE" or GetUnitAbilityLevel(candidate, 'B653') > 0 then
+        return false
+    endif
+    if not IsUnitAlly(candidate, GetOwningPlayer(caster)) then
+        return false
+    endif
+    set casterDistance = EEB_OvertimeUnitDistance(caster, candidate)
+    if casterDistance < 0.0 or casterDistance > 600.0 then
+        return false
+    endif
+    return true
+endfunction
+
+function EEB_OvertimeApply takes unit u returns nothing
+    local integer key
+    local integer originalId
+    local integer swappedId
+    local integer finalValue1
+    local integer finalValue2
+    local integer finalValue3
+    local ability harvest
+    if not EEB_OvertimeIsHarvestUnit(u) or GetUnitAbilityLevel(u, 'B653') <= 0 then
+        return
+    endif
+    set key = GetHandleId(u)
+    if LoadBoolean(EEB_OvertimeTable, key, 0) then
+        return
+    endif
+    set originalId = EEB_OvertimeCurrentHarvestAbilityId(u)
+    set swappedId = EEB_OvertimeSwappedHarvestAbilityId(originalId)
+    if swappedId == 0 then
+        call EEB_OvertimeLog("生效失败：采集技能无法切换 " + GetUnitName(u)) // OVERTIME_DIAG
+        return
+    endif
+    call UnitMakeAbilityPermanent(u, false, originalId)
+    call UnitRemoveAbility(u, originalId)
+    call UnitAddAbility(u, swappedId)
+    call UnitMakeAbilityPermanent(u, true, swappedId)
+    call SetUnitAbilityLevel(u, swappedId, 1)
+    if GetUnitAbilityLevel(u, swappedId) <= 0 then
+        call UnitAddAbility(u, originalId)
+        call EEB_OvertimeLog("生效失败：无法添加加班采集技能 " + GetUnitName(u)) // OVERTIME_DIAG
+        return
+    endif
+    call SaveInteger(EEB_OvertimeTable, key, 4, originalId)
+    call SaveInteger(EEB_OvertimeTable, key, 5, swappedId)
+    call SaveBoolean(EEB_OvertimeTable, key, 0, true)
+    call GroupAddUnit(EEB_OvertimeGroup, u)
+    set harvest = EEB_OvertimeGetHarvestAbilityForId(u, swappedId)
+    set finalValue1 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_DAMAGE_TO_TREE, 0)
+    set finalValue2 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_LUMBER_CAPACITY, 0)
+    set finalValue3 = BlzGetAbilityIntegerLevelField(harvest, ABILITY_ILF_GOLD_CAPACITY, 0)
+    call EEB_OvertimeLog("生效 " + GetUnitName(u) + " 等级=" + I2S(GetUnitAbilityLevel(u, swappedId)) + " 当前=" + I2S(finalValue1) + "/" + I2S(finalValue2) + "/" + I2S(finalValue3) + " 技能=" + I2S(swappedId)) // OVERTIME_DIAG
+    call EEB_OvertimeResumeWork(u)
+    set harvest = null
+endfunction
+
+function EEB_OvertimeTryAutoCast takes unit caster returns nothing
+    local integer key
+    local integer currentOrderId
+    local integer lastOrderId
+    local player owner
+    local group candidates
+    local unit target
+    local unit candidate
+    local unit workingTarget = null
+    local real cooldownRemaining
+    local real candidateDistance
+    local real bestDistance = 1000000.0
+    local real workDistance
+    if not EEB_OvertimeIsRobot(caster) or GetUnitAbilityLevel(caster, 'A1B4') <= 0 then
+        return
+    endif
+    set key = GetHandleId(caster)
+    if not LoadBoolean(EEB_OvertimeAutoTable, key, 0) then
+        return
+    endif
+    set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(caster, 'A1B4')
+    call EEB_OvertimeTrace("自动扫描：机器人=" + GetUnitName(caster) + " 句柄=" + I2S(GetHandleId(caster)) + " 类型=" + I2S(GetUnitTypeId(caster)) + " 当前=" + EEB_OvertimeOrderText(GetUnitCurrentOrder(caster)) + " 剩余冷却=" + R2S(cooldownRemaining)) // OVERTIME_DIAG
+    if cooldownRemaining > 0.0 then
+        return
+    endif
+    set owner = GetOwningPlayer(caster)
+    set candidates = CreateGroup()
+    call GroupEnumUnitsInRange(candidates, GetUnitX(caster), GetUnitY(caster), 800.0, null)
+    loop
+        set candidate = FirstOfGroup(candidates)
+        exitwhen candidate == null
+        call GroupRemoveUnit(candidates, candidate)
+        if EEB_OvertimeIsHarvestUnit(candidate) and IsUnitAlly(candidate, owner) and GetUnitAbilityLevel(candidate, 'B653') <= 0 then
+            set currentOrderId = GetUnitCurrentOrder(candidate)
+            set lastOrderId = LoadInteger(EEB_OvertimeOrderTable, GetHandleId(candidate), 0)
+            set workDistance = EEB_OvertimeWorkTargetDistance(candidate)
+            set candidateDistance = EEB_OvertimeUnitDistance(caster, candidate)
+            call EEB_OvertimeTrace("候选 " + GetUnitName(candidate) + " 句柄=" + I2S(GetHandleId(candidate)) + " 类型=" + I2S(GetUnitTypeId(candidate)) + " 当前=" + EEB_OvertimeOrderText(currentOrderId) + " 上次=" + EEB_OvertimeOrderText(lastOrderId) + " 状态=" + EEB_OvertimeCandidateStatus(candidate)) // OVERTIME_DIAG
+            call EEB_OvertimeTrace("候选详情 句柄=" + I2S(GetHandleId(candidate)) + " 工作目标=" + EEB_OvertimeWorkTargetText(candidate) + " 最近目标=" + EEB_OvertimeOrderTargetText(candidate) + " 采集点距离=" + R2S(workDistance) + " 施法者距离=" + R2S(candidateDistance)) // OVERTIME_DIAG
+            if EEB_OvertimeIsTargetReserved(candidate) then
+                call EEB_OvertimeTrace("排除候选 句柄=" + I2S(GetHandleId(candidate)) + "：已由另一台机器人预留") // OVERTIME_DIAG
+            elseif EEB_OvertimeIsReturningResources(candidate) then
+                call EEB_OvertimeTrace("排除候选 " + GetUnitName(candidate) + "：返还资源") // OVERTIME_DIAG
+            elseif EEB_OvertimeCanAutoTarget(caster, candidate) then
+                if candidateDistance < bestDistance then
+                    set workingTarget = candidate
+                    set bestDistance = candidateDistance
+                endif
+            endif
+        endif
+        set candidate = null
+    endloop
+    set target = workingTarget
+    if target != null then
+        call SaveInteger(EEB_OvertimeAutoTable, key, 2, EEB_OvertimeTick)
+        call SaveBoolean(EEB_OvertimeAutoTable, key, 1, false)
+        call EEB_OvertimeReserveTarget(target)
+        call EEB_OvertimeTrace("自动施法命令：机器人句柄=" + I2S(GetHandleId(caster)) + " 目标=" + GetUnitName(target) + " 目标句柄=" + I2S(GetHandleId(target)) + " 当前=" + EEB_OvertimeOrderText(GetUnitCurrentOrder(target)) + " 工作目标=" + EEB_OvertimeWorkTargetText(target) + " 采集点距离=" + R2S(EEB_OvertimeWorkTargetDistance(target)) + " 施法者距离=" + R2S(EEB_OvertimeUnitDistance(caster, target))) // OVERTIME_DIAG
+        call IssueTargetOrderById(caster, OrderId("innerfire"), target)
+    elseif not LoadBoolean(EEB_OvertimeAutoTable, key, 1) then
+        call SaveInteger(EEB_OvertimeAutoTable, key, 2, EEB_OvertimeTick - 36)
+        call SaveBoolean(EEB_OvertimeAutoTable, key, 1, true)
+        call EEB_OvertimeTrace("自动施法：范围内没有正在采集且未加班的单位") // OVERTIME_DIAG
+    endif
+    call DestroyGroup(candidates)
+    set candidates = null
+    set candidate = null
+    set workingTarget = null
+    set target = null
+    set owner = null
+endfunction
+
+function EEB_OvertimeAutoScan takes nothing returns nothing
+    local integer i = 0
+    local player owner
+    local unit robot
+    loop
+        exitwhen i >= bj_MAX_PLAYERS
+        set owner = Player(i)
+        set robot = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 0)
+        if robot != null then
+            call EEB_OvertimeTryAutoCast(robot)
+        endif
+        set robot = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 1)
+        if robot != null then
+            call EEB_OvertimeTryAutoCast(robot)
+        endif
+        set i = i + 1
+    endloop
+    set owner = null
+    set robot = null
+endfunction
+
+function EEB_OvertimePeriodic takes nothing returns nothing
+    local integer i = 0
+    local player owner
+    local unit robot
+    local unit u
+    local boolean handled
+    set EEB_OvertimeTick = EEB_OvertimeTick + 1
+    if ModuloInteger(EEB_OvertimeTick, 4) == 0 then
+        if EEB_OvertimeLogDirty then
+            if EEB_OvertimeLogLastWrite <= 0.0 or TimerGetElapsed(EEB_OvertimeClock) - EEB_OvertimeLogLastWrite >= 1.0 then
+                call EEB_OvertimeLogFlush()
+            endif
+        endif
+    endif
+    if ModuloInteger(EEB_OvertimeTick, 8) == 0 then
+        call EEB_OvertimeAutoScan()
+    endif
+    loop
+        exitwhen i >= bj_MAX_PLAYERS
+        if EEB_OvertimeUrgent[i] then
+            set owner = Player(i)
+            set handled = false
+            set robot = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 0)
+            if robot != null and BlzGetUnitAbilityCooldownRemaining(robot, 'A1B4') <= 0.0 then
+                call EEB_OvertimeTryAutoCast(robot)
+                set handled = true
+            endif
+            set robot = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 1)
+            if robot != null and BlzGetUnitAbilityCooldownRemaining(robot, 'A1B4') <= 0.0 then
+                call EEB_OvertimeTryAutoCast(robot)
+                set handled = true
+            endif
+            if handled then
+                call EEB_OvertimeTrace("快速扫描完成：" + GetPlayerName(owner)) // OVERTIME_DIAG
+                set EEB_OvertimeUrgent[i] = false
+            endif
+        endif
+        set i = i + 1
+    endloop
+    loop
+        set u = FirstOfGroup(EEB_OvertimeGroup)
+        exitwhen u == null
+        call GroupRemoveUnit(EEB_OvertimeGroup, u)
+        if EEB_OvertimeIsHarvestUnit(u) then
+            if GetUnitAbilityLevel(u, 'B653') > 0 then
+                call EEB_OvertimeApply(u)
+            else
+                call EEB_OvertimeRemove(u)
+            endif
+            if EEB_OvertimeIsRobot(u) then
+                call GroupAddUnit(EEB_OvertimeGroup, u)
+            elseif GetUnitAbilityLevel(u, 'B653') > 0 then
+                call GroupAddUnit(EEB_OvertimeGroup, u)
+            endif
+        else
+            call EEB_OvertimeRemove(u)
+        endif
+    endloop
+    set owner = null
+    set robot = null
+    set u = null
+endfunction
+
+function EEB_OvertimeOnCast takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local unit target = GetSpellTargetUnit()
+    if u == null or GetSpellAbilityId() != 'A1B4' then
+        set u = null
+        set target = null
+        return
+    endif
+    if target == null then
+        call EEB_OvertimeLog("施法事件：机器人句柄=" + I2S(GetHandleId(u)) + " 目标=无") // OVERTIME_DIAG
+    else
+        call EEB_OvertimeLog("施法事件：机器人句柄=" + I2S(GetHandleId(u)) + " 目标=" + GetUnitName(target) + " 目标句柄=" + I2S(GetHandleId(target))) // OVERTIME_DIAG
+    endif
+    call TriggerSleepAction(0.05)
+    call EEB_OvertimeApply(u)
+    if target != null and GetUnitTypeId(target) != 0 then
+        call EEB_OvertimeTrace("施法后记录 " + GetUnitName(target) + " 当前=" + EEB_OvertimeOrderText(GetUnitCurrentOrder(target)) + " 工作目标=" + EEB_OvertimeWorkTargetText(target) + " 距离=" + R2S(EEB_OvertimeWorkTargetDistance(target)) + " 状态=" + EEB_OvertimeCandidateStatus(target)) // OVERTIME_DIAG
+        call EEB_OvertimeApply(target)
+    endif
+    if EEB_OvertimeIsRobot(u) then
+        call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(u), 2, EEB_OvertimeTick)
+    endif
+    call TriggerSleepAction(60.25)
+    if target != null and GetUnitTypeId(target) != 0 and GetUnitAbilityLevel(target, 'B653') <= 0 then
+        call EEB_OvertimeRemove(target)
+    endif
+    set u = null
+    set target = null
+endfunction
+
+function EEB_OvertimeOnResearchFinish takes nothing returns nothing
+    local player p
+    local unit researchUnit = GetTriggerUnit()
+    if researchUnit != null and GetUnitTypeId(researchUnit) != 0 then
+        set p = GetOwningPlayer(researchUnit)
+    else
+        set p = GetTriggerPlayer()
+    endif
+    call TriggerSleepAction(0.05)
+    call EEB_OvertimeRecalculateAllForPlayer(p)
+    set researchUnit = null
+    set p = null
+endfunction
+
 function EEB_OnRobotSummon takes nothing returns nothing
     local unit caster = GetTriggerUnit()
     local player owner
     local group robots = CreateGroup()
     local unit u
-    local unit tracked
-    local unit keep = null
+    local unit tracked0
+    local unit tracked1
+    local unit newRobot = null
+    local unit keep0 = null
+    local unit keep1 = null
+    local integer abilityId
     if caster == null or GetUnitTypeId(caster) == 0 or (GetSpellAbilityId() != 'A1B3' and GetSpellAbilityId() != 'A1BA') then
         set caster = null
         set robots = null
         return
     endif
+    set abilityId = GetSpellAbilityId()
     set owner = GetOwningPlayer(caster)
     call TriggerSleepAction(0.05)
-    set tracked = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 0)
+    set tracked0 = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 0)
+    set tracked1 = LoadUnitHandle(EEB_RobotTable, GetHandleId(owner), 1)
     call GroupEnumUnitsOfPlayer(robots, owner, null)
     loop
         set u = FirstOfGroup(robots)
         exitwhen u == null
         call GroupRemoveUnit(robots, u)
-        if GetUnitTypeId(u) == 'hB0D' or GetUnitTypeId(u) == 'hB0F' then
-            if u == tracked then
-                call RemoveUnit(u)
-            elseif keep == null then
-                set keep = u
-            else
-                call RemoveUnit(u)
+        if EEB_IsRobotType(GetUnitTypeId(u)) then
+            if u != tracked0 and u != tracked1 and newRobot == null then
+                set newRobot = u
             endif
         endif
     endloop
-    if keep == null then
-        call FlushChildHashtable(EEB_RobotTable, GetHandleId(owner))
+
+    if newRobot != null and GetUnitTypeId(newRobot) != 0 then
+        set keep0 = newRobot
+        if abilityId == 'A1BA' then
+            if tracked0 != null and GetUnitTypeId(tracked0) != 0 and EEB_IsExcellentRobotType(GetUnitTypeId(tracked0)) then
+                set keep1 = tracked0
+            elseif tracked1 != null and GetUnitTypeId(tracked1) != 0 and EEB_IsExcellentRobotType(GetUnitTypeId(tracked1)) then
+                set keep1 = tracked1
+            endif
+        endif
     else
-        call SaveUnitHandle(EEB_RobotTable, GetHandleId(owner), 0, keep)
+        set keep0 = tracked0
+        if abilityId == 'A1BA' and tracked1 != null and GetUnitTypeId(tracked1) != 0 and EEB_IsExcellentRobotType(GetUnitTypeId(tracked1)) then
+            set keep1 = tracked1
+        endif
+    endif
+
+    call GroupEnumUnitsOfPlayer(robots, owner, null)
+    loop
+        set u = FirstOfGroup(robots)
+        exitwhen u == null
+        call GroupRemoveUnit(robots, u)
+        if EEB_IsRobotType(GetUnitTypeId(u)) and u != keep0 and u != keep1 then
+            call RemoveUnit(u)
+        endif
+    endloop
+
+    call FlushChildHashtable(EEB_RobotTable, GetHandleId(owner))
+    if keep0 != null and GetUnitTypeId(keep0) != 0 then
+        call SaveUnitHandle(EEB_RobotTable, GetHandleId(owner), 0, keep0)
+    endif
+    if keep1 != null and keep1 != keep0 and GetUnitTypeId(keep1) != 0 then
+        call SaveUnitHandle(EEB_RobotTable, GetHandleId(owner), 1, keep1)
+    endif
+    if keep0 != null and EEB_IsRobotType(GetUnitTypeId(keep0)) then
+        call GroupAddUnit(EEB_OvertimeGroup, keep0)
+        call UnitMakeAbilityPermanent(keep0, false, 'A1B4')
+        call UnitRemoveAbility(keep0, 'A1B4')
+        call UnitAddAbility(keep0, 'A1B4')
+        call UnitMakeAbilityPermanent(keep0, true, 'A1B4')
+        call SetUnitAbilityLevel(keep0, 'A1B4', 1)
+        call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(keep0), 0, false)
+        call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(keep0), 2, EEB_OvertimeTick - 40)
+        call IssueImmediateOrderById(keep0, OrderId("innerfireoff"))
+        call EEB_OvertimeLog("监视机器人：" + GetUnitName(keep0) + " 加班等级=" + I2S(GetUnitAbilityLevel(keep0, 'A1B4'))) // OVERTIME_DIAG
+    endif
+    if keep1 != null and EEB_IsRobotType(GetUnitTypeId(keep1)) then
+        call GroupAddUnit(EEB_OvertimeGroup, keep1)
+        call UnitMakeAbilityPermanent(keep1, false, 'A1B4')
+        call UnitRemoveAbility(keep1, 'A1B4')
+        call UnitAddAbility(keep1, 'A1B4')
+        call UnitMakeAbilityPermanent(keep1, true, 'A1B4')
+        call SetUnitAbilityLevel(keep1, 'A1B4', 1)
+        call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(keep1), 0, false)
+        call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(keep1), 2, EEB_OvertimeTick - 40)
+        call IssueImmediateOrderById(keep1, OrderId("innerfireoff"))
+        call EEB_OvertimeLog("监视机器人：" + GetUnitName(keep1) + " 加班等级=" + I2S(GetUnitAbilityLevel(keep1, 'A1B4'))) // OVERTIME_DIAG
+    endif
+    if keep0 == null then
+        call FlushChildHashtable(EEB_RobotTable, GetHandleId(owner))
     endif
     call DestroyGroup(robots)
     set robots = null
     set u = null
-    set tracked = null
-    set keep = null
+    set tracked0 = null
+    set tracked1 = null
+    set newRobot = null
+    set keep0 = null
+    set keep1 = null
     set owner = null
     set caster = null
 endfunction
 
 function EEB_OnRobotOrder takes nothing returns nothing
     local unit u = GetTriggerUnit()
+    local unit target = GetOrderTargetUnit()
+    local integer orderId = GetIssuedOrderId()
+    call EEB_OvertimeRecordOrder(u, orderId)
+    if EEB_OvertimeIsWorkOrder(orderId) and EEB_OvertimeIsHarvestUnit(u) and not EEB_IsRobotType(GetUnitTypeId(u)) then
+        call EEB_OvertimeQueueOwner(GetOwningPlayer(u))
+    endif
+    if orderId == OrderId("harvest") or orderId == OrderId("returnresources") or orderId == OrderId("returnresourcesgold") or orderId == OrderId("returnresourceslumber") then
+        call EEB_OvertimeCaptureWorkOrder(u, orderId)
+    elseif orderId == OrderId("resumeharvesting") then
+        call EEB_OvertimeCaptureTrackedHarvestOrder(u)
+    elseif orderId != OrderId("innerfire") and orderId != OrderId("innerfireon") and orderId != OrderId("innerfireoff") then
+        call FlushChildHashtable(EEB_OvertimeResumeTable, GetHandleId(u))
+    endif
     if GetUnitTypeId(u) == 'hB0D' or GetUnitTypeId(u) == 'hB0F' then
-        if GetIssuedOrderId() == OrderId("repair") then
+        if orderId == OrderId("innerfireon") then
+            call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(u), 0, true)
+            call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(u), 2, EEB_OvertimeTick - 40)
+            call EEB_OvertimeLog("自动施法开关：ON " + GetUnitName(u)) // OVERTIME_DIAG
+        elseif orderId == OrderId("innerfireoff") then
+            call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(u), 0, false)
+            call EEB_OvertimeLog("自动施法开关：OFF " + GetUnitName(u)) // OVERTIME_DIAG
+        elseif orderId == OrderId("innerfire") then
+            if target == null then
+                call EEB_OvertimeLog("自动施法命令：目标=无") // OVERTIME_DIAG
+            else
+                call EEB_OvertimeLog("自动施法命令：目标=" + GetUnitName(target)) // OVERTIME_DIAG
+            endif
+        endif
+        if orderId == OrderId("repair") then
             call SetUnitTimeScale(u, 1.5)
         else
             call SetUnitTimeScale(u, 1.0)
         endif
     endif
     set u = null
+    set target = null
 endfunction
 
 function EEB_RobotInit takes nothing returns nothing
     local integer i = 0
     local trigger summonTrigger = CreateTrigger()
     local trigger orderTrigger = CreateTrigger()
+    local trigger overtimeCastTrigger = CreateTrigger()
+    local trigger researchTrigger = CreateTrigger()
     set EEB_RobotTable = InitHashtable()
+    set EEB_OvertimeTable = InitHashtable()
+    set EEB_OvertimeAutoTable = InitHashtable()
+    set EEB_OvertimeResumeTable = InitHashtable()
+    set EEB_OvertimeOrderTable = InitHashtable()
+    set EEB_OvertimeReserveTable = InitHashtable()
+    set EEB_OvertimeGroup = CreateGroup()
+    set EEB_OvertimeTimer = CreateTimer()
+    set EEB_OvertimeClock = CreateTimer()
+    call TimerStart(EEB_OvertimeClock, 8640000.0, false, function EEB_OvertimeClockNoOp)
     loop
         exitwhen i >= bj_MAX_PLAYERS
         call TriggerRegisterPlayerUnitEvent(summonTrigger, Player(i), EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
         call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER, null)
         call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER, null)
         call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_ORDER, null)
+        call TriggerRegisterPlayerUnitEvent(overtimeCastTrigger, Player(i), EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
+        call TriggerRegisterPlayerUnitEvent(researchTrigger, Player(i), EVENT_PLAYER_UNIT_RESEARCH_FINISH, null)
         set i = i + 1
     endloop
     call TriggerAddAction(summonTrigger, function EEB_OnRobotSummon)
     call TriggerAddAction(orderTrigger, function EEB_OnRobotOrder)
+    call TriggerAddAction(overtimeCastTrigger, function EEB_OvertimeOnCast)
+    call TriggerAddAction(researchTrigger, function EEB_OvertimeOnResearchFinish)
+    call TimerStart(EEB_OvertimeTimer, 0.25, true, function EEB_OvertimePeriodic)
+    call EEB_OvertimeLog("调试已启用：日志=CustomMapData\\ALAS-OvertimeLog.txt") // OVERTIME_DIAG
+    call EEB_OvertimeLogFlush()
     set summonTrigger = null
     set orderTrigger = null
+    set overtimeCastTrigger = null
+    set researchTrigger = null
 endfunction
 // ==== ENGINEERING ROBOT SINGLETON END ====
 """.strip("\n")
@@ -3379,7 +4551,6 @@ def validate_script(data: bytes) -> None:
         b"SetUnitAcquireRange",
         b"EET_ApplyUnitAcquireRange",
         b"EET_ApplyBuildingAcquireRange",
-        b"EVENT_PLAYER_UNIT_RESEARCH_FINISH",
         b"EVENT_PLAYER_UNIT_CONSTRUCT_FINISH",
         b"EVENT_PLAYER_UNIT_TRAIN_FINISH",
         b"EVENT_PLAYER_UNIT_SUMMON",
@@ -3463,8 +4634,25 @@ def patch_script(data: bytes) -> bytes:
         )
 
     text = re.sub(
-        r"(?m)^[ \t]*hashtable EEB_RobotTable = null"
-        r"[ \t]*(?://[^\r\n]*)?\r?\n?",
+        r"(?m)^[ \t]*(?:"
+        r"hashtable EEB_RobotTable = null|"
+        r"hashtable EEB_OvertimeTable = null|"
+        r"hashtable EEB_OvertimeAutoTable = null|"
+        r"hashtable EEB_OvertimeResumeTable = null|"
+        r"hashtable EEB_OvertimeOrderTable = null|"
+        r"hashtable EEB_OvertimeReserveTable = null|"
+        r"group EEB_OvertimeGroup = null|"
+        r"timer EEB_OvertimeTimer = null|"
+        r"timer EEB_OvertimeClock = null|"
+        r"integer EEB_OvertimeTick = 0|"
+        r"string array EEB_OvertimeLogLines|"
+        r"integer EEB_OvertimeLogSeq = 0|"
+        r"integer EEB_OvertimeLogNext = 0|"
+        r"integer EEB_OvertimeLogCount = 0|"
+        r"boolean EEB_OvertimeLogDirty = false|"
+        r"real EEB_OvertimeLogLastWrite = 0.0|"
+        r"boolean array EEB_OvertimeUrgent"
+        r")[ \t]*(?://[^\r\n]*)?\r?\n?",
         "",
         text,
     )
@@ -3497,6 +4685,22 @@ def patch_script(data: bytes) -> bytes:
         raise RuntimeError("war3map.j 中缺少 endglobals")
     declaration = (
         "    hashtable EEB_RobotTable = null\n"
+        "    hashtable EEB_OvertimeTable = null\n"
+        "    hashtable EEB_OvertimeAutoTable = null\n"
+        "    hashtable EEB_OvertimeResumeTable = null\n"
+        "    hashtable EEB_OvertimeOrderTable = null\n"
+        "    hashtable EEB_OvertimeReserveTable = null\n"
+        "    group EEB_OvertimeGroup = null\n"
+        "    timer EEB_OvertimeTimer = null\n"
+        "    timer EEB_OvertimeClock = null\n"
+        "    integer EEB_OvertimeTick = 0\n"
+        "    string array EEB_OvertimeLogLines\n"
+        "    integer EEB_OvertimeLogSeq = 0\n"
+        "    integer EEB_OvertimeLogNext = 0\n"
+        "    integer EEB_OvertimeLogCount = 0\n"
+        "    boolean EEB_OvertimeLogDirty = false\n"
+        "    real EEB_OvertimeLogLastWrite = 0.0\n"
+        "    boolean array EEB_OvertimeUrgent\n"
         "    hashtable EET_FireVictims = null\n"
         "    hashtable EET_FireExplosions = null\n"
         "    timer EET_FireClock = null\n"
@@ -3596,6 +4800,29 @@ def validate_script(data: bytes) -> None:
     if data.count(b"hashtable EEB_RobotTable = null") != 1:
         raise RuntimeError("robot singleton table declaration is not unique")
     for declaration in (
+        b"hashtable EEB_OvertimeTable = null",
+        b"hashtable EEB_OvertimeAutoTable = null",
+        b"hashtable EEB_OvertimeResumeTable = null",
+        b"hashtable EEB_OvertimeOrderTable = null",
+        b"hashtable EEB_OvertimeReserveTable = null",
+        b"group EEB_OvertimeGroup = null",
+        b"timer EEB_OvertimeTimer = null",
+        b"timer EEB_OvertimeClock = null",
+        b"integer EEB_OvertimeTick = 0",
+        b"string array EEB_OvertimeLogLines",
+        b"integer EEB_OvertimeLogSeq = 0",
+        b"integer EEB_OvertimeLogNext = 0",
+        b"integer EEB_OvertimeLogCount = 0",
+        b"boolean EEB_OvertimeLogDirty = false",
+        b"real EEB_OvertimeLogLastWrite = 0.0",
+        b"boolean array EEB_OvertimeUrgent",
+    ):
+        if data.count(declaration) != 1:
+            raise RuntimeError(
+                "robot overtime declaration is not unique: "
+                + declaration.decode("ascii")
+            )
+    for declaration in (
         b"hashtable EET_FireVictims = null",
         b"hashtable EET_FireExplosions = null",
         b"timer EET_FireClock = null",
@@ -3615,6 +4842,27 @@ def validate_script(data: bytes) -> None:
         raise RuntimeError("robot singleton initializer is not unique")
     if data.count(b"call EEB_RobotInit()") != 1:
         raise RuntimeError("robot singleton call is not unique")
+    for contract in (
+        b"function EEB_OvertimeApply",
+        b"function EEB_OvertimeRemove",
+        b"function EEB_OvertimeLogFlush",
+        b"PreloadGenEnd(\"ALAS-OvertimeLog.txt\")",
+        b"function EEB_OvertimeRecordOrder",
+        b"function EEB_OvertimeCaptureTrackedHarvestOrder",
+        b"function EEB_OvertimeWorkTargetDistance",
+        b"function EEB_OvertimeCurrentTargetMatchesWorkTarget",
+        b"function EEB_OvertimeRecalculateAllForPlayer",
+        b"function EEB_OvertimePeriodic",
+        b"EVENT_PLAYER_UNIT_RESEARCH_FINISH",
+        b"ABILITY_ILF_DAMAGE_TO_TREE",
+        b"ABILITY_ILF_LUMBER_CAPACITY",
+        b"ABILITY_ILF_GOLD_CAPACITY",
+    ):
+        if contract not in data:
+            raise RuntimeError(
+                "robot overtime runtime contract is missing: "
+                + contract.decode("ascii")
+            )
     if data.count(b"function EET_FireLogInit") != 1:
         raise RuntimeError("fire tower debug initializer is not unique")
     if data.count(b"call EET_FireLogInit()") != 1:
@@ -3652,6 +4900,22 @@ def validate_script(data: bytes) -> None:
     harness = (
         "globals\n"
         "    hashtable EEB_RobotTable = null\n"
+        "    hashtable EEB_OvertimeTable = null\n"
+        "    hashtable EEB_OvertimeAutoTable = null\n"
+        "    hashtable EEB_OvertimeResumeTable = null\n"
+        "    hashtable EEB_OvertimeOrderTable = null\n"
+        "    hashtable EEB_OvertimeReserveTable = null\n"
+        "    group EEB_OvertimeGroup = null\n"
+        "    timer EEB_OvertimeTimer = null\n"
+        "    timer EEB_OvertimeClock = null\n"
+        "    integer EEB_OvertimeTick = 0\n"
+        "    string array EEB_OvertimeLogLines\n"
+        "    integer EEB_OvertimeLogSeq = 0\n"
+        "    integer EEB_OvertimeLogNext = 0\n"
+        "    integer EEB_OvertimeLogCount = 0\n"
+        "    boolean EEB_OvertimeLogDirty = false\n"
+        "    real EEB_OvertimeLogLastWrite = 0.0\n"
+        "    boolean array EEB_OvertimeUrgent\n"
         "    hashtable EET_FireVictims = null\n"
         "    hashtable EET_FireExplosions = null\n"
         "    timer EET_FireClock = null\n"
@@ -3691,6 +4955,29 @@ def _fields(record: dict[str, object]) -> dict[str, object]:
         if mod_data[2] is not None:
             fields[(mod_data[0], mod_data[2])] = mod_data[4]
     return fields
+
+
+def _verify_overtime_harvest_abilities(
+    abilities_by_id: dict[str, dict[str, object]],
+) -> None:
+    expected = {
+        OVERTIME_WORKER_HARVEST_ABILITY_ID: (2, 20, 20),
+        OVERTIME_GHOUL_HARVEST_ABILITY_ID: (4, 40, None),
+        OVERTIME_ALPHA_HARVEST_ABILITY_ID: (4, 40, 40),
+        OVERTIME_EXCELLENT_HARVEST_ABILITY_ID: (6, 60, 60),
+    }
+    for ability_id, values in expected.items():
+        fields = _fields(abilities_by_id[ability_id])
+        if fields.get("alev") != 1:
+            raise RuntimeError(ability_id + " overtime harvest must be one level")
+        actual = tuple(
+            None if value is None else fields.get(field_id)
+            for field_id, value in zip(("Har1", "Har2", "Har3"), values)
+        )
+        if actual != values:
+            raise RuntimeError(
+                f"{ability_id} overtime harvest fields are {actual}"
+            )
 
 
 def verify_legacy_object_files(files: dict[str, bytes]) -> None:
@@ -4214,12 +5501,18 @@ def verify_object_files(
         TEST_BUILD_ABILITY_ID: "ANbu",
         FIRE_BURN_ABILITY_ID: FIRE_BURN_BASE_ID,
         ROBOT_SUMMON_ABILITY_ID: "AIsh",
-        ROBOT_FRENZY_ABILITY_ID: "Aagt",
+        ROBOT_FRENZY_ABILITY_ID: ROBOT_OVERTIME_ABILITY_BASE_ID,
         ROBOT_REPAIR_ABILITY_ID: "Ahrp",
         ROBOT_HARVEST_ABILITY_ID: "Ahar",
+        EXCELLENT_ROBOT_HARVEST_ABILITY_ID: "Ahar",
+        OVERTIME_WORKER_HARVEST_ABILITY_ID: "Ahar",
+        OVERTIME_GHOUL_HARVEST_ABILITY_ID: "Ahrl",
+        OVERTIME_ALPHA_HARVEST_ABILITY_ID: "Ahar",
+        OVERTIME_EXCELLENT_HARVEST_ABILITY_ID: "Ahar",
         SKY_SPLASH_ABILITY_ID: "Aflk",
         EARTH_SPLASH_ABILITY_ID: "Afsh",
     }
+    _verify_overtime_harvest_abilities(abilities_by_id)
     for ability_id, base_id in required_abilities.items():
         row = abilities_by_id.get(ability_id)
         if row is None or row.get("old") != base_id:
@@ -4250,6 +5543,33 @@ def verify_object_files(
         raise RuntimeError("engineering robot is not mechanical")
     if robot_fields.get("ucol") != 16.0:
         raise RuntimeError("engineering robot collision is incorrect")
+    if robot_fields.get("umvs") != ROBOT_MOVE_SPEED:
+        raise RuntimeError("engineering robot movement speed is incorrect")
+
+    excellent_robot = units_by_id.get(EXCELLENT_ROBOT_UNIT_ID)
+    if (
+        excellent_robot is None
+        or excellent_robot.get("old") != ROBOT_BASE_ID
+    ):
+        raise RuntimeError(
+            "excellent engineering robot is missing or has wrong base"
+        )
+    excellent_robot_fields = _fields(excellent_robot)
+    if set(
+        str(excellent_robot_fields.get("uabi", "")).split(",")
+    ) != {
+        TEST_BUILD_ABILITY_ID,
+        ROBOT_FRENZY_ABILITY_ID,
+        ROBOT_REPAIR_ABILITY_ID,
+        EXCELLENT_ROBOT_HARVEST_ABILITY_ID,
+    }:
+        raise RuntimeError(
+            "excellent engineering robot ability list is incorrect"
+        )
+    if excellent_robot_fields.get("umvs") != EXCELLENT_ROBOT_MOVE_SPEED:
+        raise RuntimeError(
+            "excellent engineering robot movement speed is incorrect"
+        )
 
     hub = units_by_id.get(HUB_ID)
     if hub is None or hub.get("old") != HUB_BASE_ID:
@@ -4532,9 +5852,49 @@ def verify_object_files(
     if summon_buff_fields.get("fnam") != "卓越工程机器人":
         raise RuntimeError("robot summon buff has the wrong name")
 
+    overtime_buff = buffs_by_id.get(ROBOT_OVERTIME_BUFF_ID)
+    if overtime_buff is None or overtime_buff.get("old") != "Bfzy":
+        raise RuntimeError("robot overtime buff is missing or has wrong base")
+    overtime_buff_fields = _fields(overtime_buff)
+    if overtime_buff_fields.get("fnam") != "奋斗":
+        raise RuntimeError("robot overtime buff has the wrong name")
+    if "fart" in overtime_buff_fields:
+        raise RuntimeError("robot overtime buff must inherit the frenzy icon")
+
     frenzy_fields = _fields(abilities_by_id[ROBOT_FRENZY_ABILITY_ID])
-    if frenzy_fields.get("amcs") != 0:
-        raise RuntimeError("robot frenzy still consumes mana")
+    expected_overtime_fields = {
+        "anam": "奋斗",
+        "atp1": "奋斗",
+        "abuf": ROBOT_OVERTIME_BUFF_ID,
+        "areq": "",
+        "arqa": 0,
+        "aart": r"ReplaceableTextures\CommandButtons\BTNBloodLustOn.blp",
+        "arar": r"ReplaceableTextures\CommandButtons\BTNBloodLustOn.blp",
+        "auar": r"ReplaceableTextures\CommandButtons\BTNBloodLustOff.blp",
+        "aut1": "奋斗",
+        "auu1": "自动施放奋斗",
+        "auhk": "G",
+        "atar": (
+            "air,ground,friend,organic,mechanical,self,neutral,vuln,invu"
+        ),
+        "Inf1": 0.0,
+        "Inf2": 0,
+        "Inf3": OVERTIME_CAST_RANGE,
+        "adur": 60.0,
+        "acdn": 10.0,
+        "amcs": 0,
+        "aite": 0,
+    }
+    mismatches = [
+        f"{key}={frenzy_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_overtime_fields.items()
+        if frenzy_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "robot overtime ability fields are incorrect: "
+            + "; ".join(mismatches)
+        )
 
     repair_fields = _fields(abilities_by_id[ROBOT_REPAIR_ABILITY_ID])
     expected_repair_visuals = {
@@ -4587,6 +5947,29 @@ def verify_object_files(
             raise RuntimeError(
                 f"Har{column} is not written to data column {column}"
             )
+    excellent_harvest_fields = _fields(
+        abilities_by_id[EXCELLENT_ROBOT_HARVEST_ABILITY_ID]
+    )
+    expected_excellent_harvest = {
+        "adur": 0.5,
+        "Har1": 3,
+        "Har2": 30,
+        "Har3": 30,
+        "aran": 116.0,
+        "atar": "tree,alive,dead",
+        "aani": "attack",
+    }
+    mismatches = [
+        f"{key}={excellent_harvest_fields.get(key)!r} "
+        f"(expected {value!r})"
+        for key, value in expected_excellent_harvest.items()
+        if excellent_harvest_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "excellent robot harvest fields are incorrect: "
+            + "; ".join(mismatches)
+        )
 
     expected_splash = {
         SKY_SPLASH_ABILITY_ID: {
@@ -4637,6 +6020,7 @@ def verify_object_files(
 
     _, _, abilities = parse_object_data(files["war3map.w3a"], "w3a")
     _, _, items = parse_object_data(files["war3map.w3t"], "w3t")
+    _, _, buffs = parse_object_data(files["war3map.w3h"], "w3h")
     _, unit_orig, units = parse_object_data(files["war3map.w3u"], "w3u")
     _, _, upgrades = parse_object_data(files["war3map.w3q"], "w3q")
 
@@ -4645,6 +6029,8 @@ def verify_object_files(
         str(row["new"]): row for row in [*unit_orig, *units]
     }
     upgrades_by_id = {str(row["new"]): row for row in upgrades}
+    buffs_by_id = {str(row["new"]): row for row in buffs}
+    _verify_overtime_harvest_abilities(abilities_by_id)
 
     if any(str(row["new"]) == ITEM_ID for row in items):
         raise RuntimeError("obsolete engineering terminal item remains")
@@ -4653,9 +6039,14 @@ def verify_object_files(
         TEST_BUILD_ABILITY_ID: "ANbu",
         FIRE_BURN_ABILITY_ID: FIRE_BURN_BASE_ID,
         ROBOT_SUMMON_ABILITY_ID: "AIsh",
-        ROBOT_FRENZY_ABILITY_ID: "Aagt",
+        ROBOT_FRENZY_ABILITY_ID: ROBOT_OVERTIME_ABILITY_BASE_ID,
         ROBOT_REPAIR_ABILITY_ID: "Ahrp",
         ROBOT_HARVEST_ABILITY_ID: "Ahar",
+        EXCELLENT_ROBOT_HARVEST_ABILITY_ID: "Ahar",
+        OVERTIME_WORKER_HARVEST_ABILITY_ID: "Ahar",
+        OVERTIME_GHOUL_HARVEST_ABILITY_ID: "Ahrl",
+        OVERTIME_ALPHA_HARVEST_ABILITY_ID: "Ahar",
+        OVERTIME_EXCELLENT_HARVEST_ABILITY_ID: "Ahar",
         SKY_SPLASH_ABILITY_ID: "Aflk",
         EARTH_SPLASH_ABILITY_ID: "Afsh",
     }
@@ -4665,6 +6056,51 @@ def verify_object_files(
             raise RuntimeError(
                 ability_id + " ability is missing or has wrong base"
             )
+    overtime_buff = buffs_by_id.get(ROBOT_OVERTIME_BUFF_ID)
+    if overtime_buff is None or overtime_buff.get("old") != "Bfzy":
+        raise RuntimeError("robot overtime buff is missing or has wrong base")
+    overtime_buff_fields = _fields(overtime_buff)
+    if overtime_buff_fields.get("fnam") != "奋斗":
+        raise RuntimeError("robot overtime buff has the wrong name")
+    if "fart" in overtime_buff_fields:
+        raise RuntimeError("robot overtime buff must inherit the frenzy icon")
+    overtime_fields = _fields(
+        abilities_by_id[ROBOT_FRENZY_ABILITY_ID]
+    )
+    expected_overtime_fields = {
+        "anam": "奋斗",
+        "atp1": "奋斗",
+        "abuf": ROBOT_OVERTIME_BUFF_ID,
+        "areq": "",
+        "arqa": 0,
+        "aart": r"ReplaceableTextures\CommandButtons\BTNBloodLustOn.blp",
+        "arar": r"ReplaceableTextures\CommandButtons\BTNBloodLustOn.blp",
+        "auar": r"ReplaceableTextures\CommandButtons\BTNBloodLustOff.blp",
+        "aut1": "奋斗",
+        "auu1": "自动施放奋斗",
+        "ahky": "G",
+        "auhk": "G",
+        "atar": (
+            "air,ground,friend,organic,mechanical,self,neutral,vuln,invu"
+        ),
+        "Inf1": 0.0,
+        "Inf2": 0,
+        "Inf3": OVERTIME_CAST_RANGE,
+        "adur": 60.0,
+        "acdn": 10.0,
+        "amcs": 0,
+        "aite": 0,
+    }
+    mismatches = [
+        f"{key}={overtime_fields.get(key)!r} (expected {value!r})"
+        for key, value in expected_overtime_fields.items()
+        if overtime_fields.get(key) != value
+    ]
+    if mismatches:
+        raise RuntimeError(
+            "robot overtime ability fields are incorrect: "
+            + "; ".join(mismatches)
+        )
     for ability_ids, base_id in (
         (SKY_SPLASH_ABILITY_IDS[1:], "Aflk"),
         (EARTH_SPLASH_ABILITY_IDS[1:], "Afsh"),
@@ -4714,11 +6150,16 @@ def verify_object_files(
             for part in str(robot_fields.get("uabi", "")).split(",")
             if part
         }
+        expected_harvest_id = (
+            ROBOT_HARVEST_ABILITY_ID
+            if robot_id == ROBOT_UNIT_ID
+            else EXCELLENT_ROBOT_HARVEST_ABILITY_ID
+        )
         if robot_abilities != {
             TEST_BUILD_ABILITY_ID,
             ROBOT_FRENZY_ABILITY_ID,
             ROBOT_REPAIR_ABILITY_ID,
-            ROBOT_HARVEST_ABILITY_ID,
+            expected_harvest_id,
         }:
             raise RuntimeError(robot_id + " ability list is incorrect")
         if str(robot_fields.get("ubui", "")) != BUILDABLE_IDS:
@@ -4731,6 +6172,13 @@ def verify_object_files(
             raise RuntimeError(robot_id + " is not mechanical")
         if robot_fields.get("ucol") != 16.0:
             raise RuntimeError(robot_id + " collision is incorrect")
+        expected_move_speed = (
+            ROBOT_MOVE_SPEED
+            if robot_id == ROBOT_UNIT_ID
+            else EXCELLENT_ROBOT_MOVE_SPEED
+        )
+        if robot_fields.get("umvs") != expected_move_speed:
+            raise RuntimeError(robot_id + " movement speed is incorrect")
 
     hub = units_by_id.get(HUB_ID)
     if hub is None or hub.get("old") != HUB_BASE_ID:
@@ -4990,8 +6438,20 @@ def verify_object_files(
                 raise RuntimeError(level_id + " has the wrong build button")
 
     expected_upgrade_ids = set(TOWER_TECH_IDS) | {TOWER_AUTH_TECH_ID}
-    if set(upgrades_by_id) != expected_upgrade_ids:
-        raise RuntimeError("engineering research object list is incorrect")
+    missing_upgrade_ids = expected_upgrade_ids - set(upgrades_by_id)
+    if missing_upgrade_ids:
+        raise RuntimeError(
+            "engineering research object list is incomplete: missing "
+            + ", ".join(sorted(missing_upgrade_ids))
+        )
+    obsolete_upgrade_ids = set(upgrades_by_id).intersection(
+        set(OBSOLETE_TECH_IDS)
+    )
+    if obsolete_upgrade_ids:
+        raise RuntimeError(
+            "obsolete engineering research objects remain: "
+            + ", ".join(sorted(obsolete_upgrade_ids))
+        )
     for (
         upgrade_id,
         name,

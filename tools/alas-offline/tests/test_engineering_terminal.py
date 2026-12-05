@@ -354,12 +354,20 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         )
         self.assertIn(f'f"{{ROBOT_REPAIR_ABILITY_ID}}"', source)
         self.assertIn('ROBOT_HARVEST_ABILITY_ID = "A1B8"', source)
+        self.assertIn(
+            'EXCELLENT_ROBOT_HARVEST_ABILITY_ID = "A1CC"',
+            source,
+        )
         self.assertIn('ROBOT_HARVEST_BASE_ID = "Ahar"', source)
         self.assertIn('mod("ucol", 16.0, kind=O.T_UNREAL)', source)
         self.assertIn('mod("ubui", BUILDABLE_IDS)', source)
         self.assertIn('ROBOT_REPAIR_ABILITY_ID = "A1B5"', source)
         self.assertIn('ROBOT_REPAIR_BASE_ID = "Ahrp"', source)
         self.assertIn('ROBOT_SUMMON_BUFF_ID = "B64F"', source)
+        self.assertIn('mod("areq", "")', source)
+        self.assertIn("mod(\"arqa\", 0, kind=O.T_INT)", source)
+        self.assertIn("EEB_IsExcellentRobotType", source)
+        self.assertIn("if abilityId == 'A1BA' then", source)
         self.assertIn('mod("abuf", ROBOT_SUMMON_BUFF_ID, level=1)', source)
         self.assertIn('mod("fnam", "工程机器人")', source)
         self.assertIn('mod("aart", ROBOT_ICON)', source)
@@ -400,6 +408,11 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         harvest_block = source[start:end]
 
         self.assertIn('mod("anam", "工程采集")', harvest_block)
+        self.assertIn('mod("anam", "奋斗采集")', harvest_block)
+        self.assertIn('mod("anam", "奋斗采集木材")', harvest_block)
+        self.assertIn('mod("anam", "工程奋斗采集")', harvest_block)
+        self.assertIn('mod("anam", "卓越工程奋斗采集")', harvest_block)
+        self.assertIn("在奋斗状态下采集", harvest_block)
         self.assertIn('mod("aani", "attack")', harvest_block)
         self.assertIn(
             'mod("adur", 0.75, kind=O.T_UNREAL, level=1)',
@@ -603,11 +616,11 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertNotIn(b"SetUnitAcquireRange", patched)
         self.assertNotIn(b"A0HA", patched)
         self.assertNotIn(b"R0EO", patched)
-        self.assertNotIn(b"ABILITY_ILF_DAMAGE_TO_TREE", patched)
+        self.assertIn(b"ABILITY_ILF_DAMAGE_TO_TREE", patched)
         self.assertNotIn(b"UnitSetConstructionProgress", patched)
         self.assertNotIn(b"EET_ApplyUnitAcquireRange", patched)
         self.assertNotIn(b"EET_ApplyBuildingAcquireRange", patched)
-        self.assertNotIn(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH", patched)
+        self.assertIn(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH", patched)
         self.assertNotIn(b"EVENT_PLAYER_UNIT_TRAIN_FINISH", patched)
         self.assertIn(b"EEB_OnRobotSummon", patched)
         self.assertIn(b"EEB_OnRobotOrder", patched)
@@ -618,6 +631,201 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn(b"EVENT_PLAYER_UNIT_SPELL_EFFECT", patched)
         self.assertIn(b"GroupEnumUnitsOfPlayer", patched)
         self.assertNotIn(b"UnitAddAbility(u, 'A0EJ')", patched)
+
+    def test_robot_overtime_runtime_uses_incremental_harvest_values(
+        self,
+    ) -> None:
+        module = EET.ROBOT_SCRIPT_MODULE
+
+        for ability_id in (
+            "A1B8",
+            "A1CC",
+            "Ahar",
+            "Ahrl",
+            "A1CD",
+            "A1CE",
+            "A1CF",
+            "A1D0",
+        ):
+            self.assertIn(f"GetUnitAbilityLevel(u, '{ability_id}')", module)
+        self.assertIn("function EEB_OvertimeSwappedHarvestAbilityId", module)
+        self.assertIn("return 'A1CD'", module)
+        self.assertIn("return 'A1CE'", module)
+        self.assertIn("return 'A1CF'", module)
+        self.assertIn("return 'A1D0'", module)
+        self.assertIn("GetUnitAbilityLevel(u, 'B653')", module)
+        self.assertIn("function EEB_OvertimeIsRobot", module)
+        self.assertIn("function EEB_OvertimeIsHarvestUnit", module)
+        self.assertIn("function EEB_OvertimeTryAutoCast", module)
+        self.assertIn("function EEB_OvertimeIsWorkingHarvester", module)
+        self.assertIn("function EEB_OvertimeIsReturningResources", module)
+        self.assertIn("function EEB_OvertimeRecordOrder", module)
+        self.assertIn("function EEB_OvertimeIsHarvestOrder", module)
+        self.assertIn(
+            "function EEB_OvertimeCaptureTrackedHarvestOrder",
+            module,
+        )
+        self.assertIn("function EEB_OvertimeWorkTargetDistance", module)
+        self.assertIn("function EEB_OvertimeUnitDistance", module)
+        self.assertIn(
+            "function EEB_OvertimeCurrentTargetMatchesWorkTarget",
+            module,
+        )
+        self.assertIn("function EEB_OvertimeIsAtWorkTarget", module)
+        self.assertIn("function EEB_OvertimeCanAutoTarget", module)
+        self.assertIn("function EEB_OvertimeIsTargetReserved", module)
+        self.assertIn("function EEB_OvertimeReserveTarget", module)
+        self.assertIn("function EEB_OvertimeLogFlush", module)
+        self.assertIn("function EEB_OvertimeLogToFile", module)
+        self.assertIn("function EEB_OvertimeTrace", module)
+        self.assertIn("function EEB_OvertimeQueueOwner", module)
+        self.assertIn("PreloadGenEnd(\"ALAS-OvertimeLog.txt\")", module)
+        self.assertIn("CustomMapData\\\\ALAS-OvertimeLog.txt", module)
+        self.assertIn("自动扫描：机器人=", module)
+        self.assertIn("剩余冷却=", module)
+        self.assertIn("distance >= 0.0 and distance <= 300.0", module)
+        self.assertIn(
+            "if EEB_OvertimeIsReturningResources(candidate) then",
+            module,
+        )
+        self.assertIn(
+            "EEB_OvertimeIsWorkOrder(orderId) and not "
+            "EEB_OvertimeCurrentTargetMatchesWorkTarget(u)",
+            module,
+        )
+        self.assertIn('return "TASK_TARGET_MISMATCH"', module)
+        self.assertIn(
+            'return orderId == OrderId("harvest") or '
+            'orderId == OrderId("resumeharvesting")',
+            module,
+        )
+        self.assertIn("return EEB_OvertimeIsWorkOrder(orderId)", module)
+        self.assertIn("function EEB_OvertimeCaptureWorkOrder", module)
+        self.assertIn("function EEB_OvertimeResumeWork", module)
+        self.assertIn("SaveDestructableHandle", module)
+        self.assertIn("IssueTargetOrderById(u, orderId, tree)", module)
+        self.assertIn("IssuePointOrderById(u, orderId", module)
+        self.assertIn("call EEB_OvertimeResumeWork(u)", module)
+        self.assertIn("set workingTarget = candidate", module)
+        self.assertIn("set bestDistance = candidateDistance", module)
+        self.assertIn("candidateDistance < bestDistance", module)
+        self.assertNotIn("idleTarget", module)
+        self.assertIn(
+            "set lastOrderId = LoadInteger(EEB_OvertimeOrderTable",
+            module,
+        )
+        self.assertIn("状态=\" + EEB_OvertimeCandidateStatus(candidate)", module)
+        self.assertIn("call EEB_OvertimeRecordOrder(u, orderId)", module)
+        self.assertIn("call EEB_OvertimeReserveTarget(target)", module)
+        self.assertIn("已由另一台机器人预留", module)
+        self.assertIn("机器人句柄=", module)
+        self.assertIn(
+            "call EEB_OvertimeQueueOwner(GetOwningPlayer(u))",
+            module,
+        )
+        self.assertIn("if EEB_OvertimeUrgent[i] then", module)
+        self.assertIn("快速扫描完成：", module)
+        self.assertIn(
+            "elseif orderId == OrderId(\"resumeharvesting\") then\n"
+            "        call SaveBoolean(EEB_OvertimeOrderTable, key, 7, false)",
+            module.replace("\r\n", "\n"),
+        )
+        self.assertIn(
+            "call EEB_OvertimeCaptureTrackedHarvestOrder(u)",
+            module,
+        )
+        self.assertIn("句柄=", module)
+        self.assertIn(
+            'EEB_OvertimeCandidateStatus(candidate) != "ELIGIBLE"',
+            module,
+        )
+        self.assertNotIn("EEB_OvertimeIsSafeToSwap", module)
+        self.assertNotIn(
+            "UnitRemoveAbility(target, 'B653')",
+            module,
+        )
+        self.assertIn("call EEB_OvertimeApply(target)", module)
+        self.assertIn(
+            "GroupEnumUnitsInRange(candidates, GetUnitX(caster), "
+            "GetUnitY(caster), 800.0, null)",
+            module,
+        )
+        self.assertIn("IssueTargetOrderById(caster, OrderId(\"innerfire\"), target)", module)
+        self.assertIn("IssueImmediateOrderById(keep0, OrderId(\"innerfireoff\"))", module)
+        self.assertIn("call UnitRemoveAbility(keep0, 'A1B4')", module)
+        self.assertIn("call UnitAddAbility(keep0, 'A1B4')", module)
+        self.assertIn("call UnitMakeAbilityPermanent(keep0, true, 'A1B4')", module)
+        self.assertIn(
+            "call GroupAddUnit(EEB_OvertimeGroup, keep0)",
+            module,
+        )
+        self.assertIn(
+            "call GroupAddUnit(EEB_OvertimeGroup, keep1)",
+            module,
+        )
+        self.assertIn(
+            "call EEB_OvertimeApply(u)",
+            module,
+        )
+        self.assertIn(
+            "call EEB_OvertimeRemove(u)",
+            module,
+        )
+        self.assertIn(
+            "BlzGetUnitAbilityCooldownRemaining(caster, 'A1B4')",
+            module,
+        )
+        self.assertNotIn("EEB_OvertimeTick - lastAttempt < 40", module)
+        self.assertIn("casterDistance > 600.0", module)
+        self.assertIn(
+            "SaveInteger(EEB_OvertimeAutoTable, key, 2, EEB_OvertimeTick)",
+            module,
+        )
+        self.assertIn("function EEB_OvertimeAutoScan", module)
+        self.assertIn("ModuloInteger(EEB_OvertimeTick, 8) == 0", module)
+        self.assertNotIn("ModuloInteger(EEB_OvertimeTick, 12) == 0", module)
+        self.assertIn("ModuloInteger(EEB_OvertimeTick, 4) == 0", module)
+        self.assertIn("call EEB_OvertimeLogFlush()", module)
+        self.assertIn("function EEB_OvertimeClockNoOp", module)
+        self.assertIn("TriggerSleepAction(60.25)", module)
+        self.assertIn("function EEB_OvertimeLog", module)
+        self.assertIn("BJDebugMsg", module)
+        self.assertIn("自动施法开关：ON", module)
+        self.assertIn("自动施法命令：目标=", module)
+        self.assertIn("施法事件：", module)
+        self.assertIn("生效 ", module)
+        self.assertIn("恢复 ", module)
+        self.assertIn("采集刷新 ", module)
+        self.assertIn("OVERTIME_DIAG_START", module)
+        self.assertIn("OVERTIME_DIAG_END", module)
+        self.assertIn(
+            "if LoadBoolean(EEB_OvertimeTable, key, 0) then",
+            module,
+        )
+        self.assertIn("call UnitRemoveAbility(u, originalId)", module)
+        self.assertIn("call UnitAddAbility(u, swappedId)", module)
+        self.assertIn("call UnitMakeAbilityPermanent(u, true, swappedId)", module)
+        self.assertIn("call UnitMakeAbilityPermanent(u, false, swappedId)", module)
+        self.assertIn("call SetUnitAbilityLevel(u, swappedId, 1)", module)
+        self.assertIn("call SaveInteger(EEB_OvertimeTable, key, 4, originalId)", module)
+        self.assertIn("call SaveInteger(EEB_OvertimeTable, key, 5, swappedId)", module)
+        self.assertIn("call UnitRemoveAbility(u, swappedId)", module)
+        self.assertIn("call UnitAddAbility(u, originalId)", module)
+        self.assertIn("call UnitMakeAbilityPermanent(u, true, originalId)", module)
+        self.assertIn(
+            "TimerStart(EEB_OvertimeTimer, 0.25, true, "
+            "function EEB_OvertimePeriodic)",
+            module,
+        )
+        self.assertIn(
+            "EVENT_PLAYER_UNIT_RESEARCH_FINISH",
+            module,
+        )
+        self.assertIn(
+            "call FlushChildHashtable(EEB_OvertimeTable, key)",
+            module,
+        )
+        self.assertNotIn("BlzSetAbilityIntegerLevelField", module)
 
     def test_ranged_detection_ignores_unused_hero_secondary_weapon(self) -> None:
         class FakeGame:
@@ -1172,6 +1380,32 @@ class EngineeringObjectDataTests(unittest.TestCase):
         self.assertIn("Alpha 防御科技", by_id["R0ES"]["gub1"])
         self.assertEqual(by_id["R0EV"]["ginh"], 1)
 
+    def test_verification_preserves_unrelated_research_objects(self) -> None:
+        files = dict(self.files)
+        version, original, custom = EET.parse_object_data(
+            files["war3map.w3q"],
+            "w3q",
+        )
+        custom = [
+            *custom,
+            EET.entry(
+                "Rhme",
+                "R60A",
+                [
+                    EET.mod("gnam", "unrelated", level=1),
+                    EET.mod("gtp1", "unrelated", level=1),
+                ],
+            ),
+        ]
+        files["war3map.w3q"] = EET.encode_object_data(
+            version,
+            original,
+            custom,
+            "w3q",
+        )
+
+        EET.verify_object_files(files, EET.RESOURCE_MODE_GOLD_LUMBER)
+
     def test_tower_levels_have_independent_costs_and_requirements(self) -> None:
         _, _, units = EET.parse_object_data(
             self.files["war3map.w3u"],
@@ -1287,6 +1521,157 @@ class EngineeringObjectDataTests(unittest.TestCase):
             by_id[EET.EXCELLENT_ROBOT_UNIT_ID]["unam"],
             "卓越工程机器人",
         )
+
+    def test_engineering_robot_tiers_scale_harvest_and_speed(self) -> None:
+        _, _, units = EET.parse_object_data(
+            self.files["war3map.w3u"],
+            "w3u",
+        )
+        _, _, abilities = EET.parse_object_data(
+            self.files["war3map.w3a"],
+            "w3a",
+        )
+        units_by_id = {
+            str(row["new"]): EET._fields(row) for row in units
+        }
+        abilities_by_id = {
+            str(row["new"]): EET._fields(row) for row in abilities
+        }
+
+        self.assertEqual(
+            units_by_id[EET.ROBOT_UNIT_ID]["umvs"],
+            EET.ROBOT_MOVE_SPEED,
+        )
+        self.assertEqual(
+            units_by_id[EET.EXCELLENT_ROBOT_UNIT_ID]["umvs"],
+            EET.EXCELLENT_ROBOT_MOVE_SPEED,
+        )
+        self.assertIn(
+            EET.ROBOT_HARVEST_ABILITY_ID,
+            units_by_id[EET.ROBOT_UNIT_ID]["uabi"].split(","),
+        )
+        self.assertIn(
+            EET.EXCELLENT_ROBOT_HARVEST_ABILITY_ID,
+            units_by_id[EET.EXCELLENT_ROBOT_UNIT_ID]["uabi"].split(","),
+        )
+
+        alpha_harvest = abilities_by_id[EET.ROBOT_HARVEST_ABILITY_ID]
+        excellent_harvest = abilities_by_id[
+            EET.EXCELLENT_ROBOT_HARVEST_ABILITY_ID
+        ]
+        self.assertEqual(
+            (
+                alpha_harvest["adur"],
+                alpha_harvest["Har1"],
+                alpha_harvest["Har2"],
+                alpha_harvest["Har3"],
+            ),
+            (0.75, 2, 20, 20),
+        )
+        self.assertEqual(
+            (
+                excellent_harvest["adur"],
+                excellent_harvest["Har1"],
+                excellent_harvest["Har2"],
+                excellent_harvest["Har3"],
+            ),
+            (0.5, 3, 30, 30),
+        )
+
+    def test_engineering_robots_replace_frenzy_with_overtime(self) -> None:
+        _, _, abilities = EET.parse_object_data(
+            self.files["war3map.w3a"],
+            "w3a",
+        )
+        _, _, buffs = EET.parse_object_data(
+            self.files["war3map.w3h"],
+            "w3h",
+        )
+        abilities_by_id = {
+            str(row["new"]): row for row in abilities
+        }
+        buffs_by_id = {str(row["new"]): row for row in buffs}
+
+        overtime = abilities_by_id[EET.ROBOT_FRENZY_ABILITY_ID]
+        self.assertEqual(
+            overtime["old"],
+            EET.ROBOT_OVERTIME_ABILITY_BASE_ID,
+        )
+        self.assertEqual(overtime["old"], "Ainf")
+        fields = EET._fields(overtime)
+        self.assertEqual(
+            {
+                key: fields.get(key)
+                for key in (
+                    "anam",
+                    "atp1",
+                    "abuf",
+                    "areq",
+                    "arqa",
+                    "atar",
+                    "Inf1",
+                    "Inf2",
+                    "Inf3",
+                    "adur",
+                    "acdn",
+                    "amcs",
+                    "aite",
+                    "ahky",
+                    "aart",
+                    "arar",
+                    "auar",
+                    "aut1",
+                    "auu1",
+                    "auhk",
+                )
+            },
+            {
+                "anam": "奋斗",
+                "atp1": "奋斗",
+                "abuf": EET.ROBOT_OVERTIME_BUFF_ID,
+                "areq": "",
+                "arqa": 0,
+                "atar": (
+                    "air,ground,friend,organic,mechanical,"
+                    "self,neutral,vuln,invu"
+                ),
+                "Inf1": 0.0,
+                "Inf2": 0,
+                "Inf3": EET.OVERTIME_CAST_RANGE,
+                "adur": 60.0,
+                "acdn": 10.0,
+                "amcs": 0,
+                "aite": 0,
+                "ahky": "G",
+                "aart": (
+                    r"ReplaceableTextures\CommandButtons"
+                    r"\BTNBloodLustOn.blp"
+                ),
+                "arar": (
+                    r"ReplaceableTextures\CommandButtons"
+                    r"\BTNBloodLustOn.blp"
+                ),
+                "auar": (
+                    r"ReplaceableTextures\CommandButtons"
+                    r"\BTNBloodLustOff.blp"
+                ),
+                "aut1": "奋斗",
+                "auu1": "自动施放奋斗",
+                "auhk": "G",
+            },
+        )
+
+        overtime_buff = buffs_by_id[EET.ROBOT_OVERTIME_BUFF_ID]
+        self.assertEqual(overtime_buff["old"], "Bfzy")
+        buff_fields = EET._fields(overtime_buff)
+        self.assertEqual(buff_fields["fnam"], "奋斗")
+        self.assertEqual(buff_fields["ftip"], "奋斗")
+        self.assertIn("正在奋斗", buff_fields["fube"])
+        self.assertIn("提高 100%", buff_fields["fube"])
+        self.assertNotIn("机器人", buff_fields["fube"])
+        self.assertIn("鼓舞一名友方采集单位", fields["aub1"])
+        self.assertIn("持续 60 秒", fields["aub1"])
+        self.assertNotIn("fart", buff_fields)
 
     def test_tower_skill_variants_scale_with_level(self) -> None:
         _, _, abilities = EET.parse_object_data(
@@ -1489,7 +1874,7 @@ class EngineeringObjectDataTests(unittest.TestCase):
             'PreloadGenEnd("ALAS-FireTowerLog.txt")',
             source,
         )
-        self.assertNotIn("PreloadGenEnd", source)
+        self.assertNotIn("PreloadGenEnd", EET.FIRE_LOG_SCRIPT_MODULE)
         self.assertIn("function EET_FireApply", source)
         self.assertIn("function EET_FireExplodeFinish", source)
         self.assertIn("FireLordDeathExplode.mdx", source)

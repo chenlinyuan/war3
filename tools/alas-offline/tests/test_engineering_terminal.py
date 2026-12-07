@@ -18,6 +18,64 @@ import build_engineering_terminal as EET  # noqa: E402
 
 
 class EngineeringTerminalScriptTests(unittest.TestCase):
+    def test_map_script_detection_supports_lua_and_jass(self) -> None:
+        class FakeArchive:
+            def __init__(self, files: dict[str, bytes]) -> None:
+                self.files = files
+
+            def read_file(self, internal: str) -> bytes | None:
+                return self.files.get(internal)
+
+        jass_internal, jass, jass_type = EET.read_map_script(
+            FakeArchive({"war3map.j": b"jass"})
+        )
+        self.assertEqual((jass_internal, jass, jass_type), (
+            "war3map.j",
+            b"jass",
+            "jass",
+        ))
+
+        lua_internal, lua, lua_type = EET.read_map_script(
+            FakeArchive({"war3map.lua": b"lua"})
+        )
+        self.assertEqual((lua_internal, lua, lua_type), (
+            "war3map.lua",
+            b"lua",
+            "lua",
+        ))
+
+        with self.assertRaisesRegex(RuntimeError, "同时包含"):
+            EET.read_map_script(
+                FakeArchive({
+                    "war3map.j": b"jass",
+                    "war3map.lua": b"lua",
+                })
+            )
+
+    def test_lua_script_patch_injects_runtime_once(self) -> None:
+        source = (
+            "function main()\n"
+            "end\n"
+        ).encode("utf-8")
+        patched = EET.patch_lua_script(source)
+        text = patched.decode("utf-8")
+
+        EET.validate_lua_script(patched)
+        self.assertEqual(text.count(EET.LUA_MODULE_START), 1)
+        self.assertEqual(text.count(EET.LUA_MODULE_END), 1)
+        self.assertEqual(text.count("function EEB_RobotInit()"), 1)
+        self.assertEqual(text.count("function EET_FireLogInit()"), 1)
+        self.assertEqual(text.count("    EEB_RobotInit()"), 1)
+        self.assertEqual(text.count("    EET_FireLogInit()"), 1)
+
+    def test_lua_script_patch_replaces_existing_module(self) -> None:
+        source = b"function main()\nend\n"
+        patched_once = EET.patch_lua_script(source)
+        patched_twice = EET.patch_lua_script(patched_once)
+
+        self.assertEqual(patched_once, patched_twice)
+        EET.validate_lua_script(patched_twice)
+
     def test_script_patch_preserves_crlf_and_inserts_once(self) -> None:
         source = (
             "globals\r\nendglobals\r\n"
@@ -87,6 +145,70 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             "    call EEB_RobotInit()\r\n"
             "    call EET_FireLogInit()\r\n",
             text,
+        )
+
+    def test_script_patch_accepts_generated_inlined_initialization_call(
+        self,
+    ) -> None:
+        source = (
+            "globals\r\nendglobals\r\n"
+            "function main takes nothing returns nothing\r\n"
+            "    call InitGlobals()\r\n"
+            "    call InitCustomTriggers()\r\n"
+            "    call ConditionalTriggerExecute("
+            "gg_trg________________u) // INLINED!!\r\n"
+            "endfunction\r\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+        text = patched.decode("utf-8")
+
+        self.assertEqual(patched.count(b"call EEB_RobotInit()"), 1)
+        self.assertEqual(patched.count(b"call EET_FireLogInit()"), 1)
+        self.assertIn(
+            "    call ConditionalTriggerExecute("
+            "gg_trg________________u) // INLINED!!\r\n"
+            "    call EEB_RobotInit()\r\n",
+            text,
+        )
+        self.assertIn(
+            "    call EEB_RobotInit()\r\n"
+            "    call EET_FireLogInit()\r\n",
+            text,
+        )
+
+    def test_script_patch_rejects_multiple_generated_initialization_calls(
+        self,
+    ) -> None:
+        source = (
+            "globals\nendglobals\n"
+            "function main takes nothing returns nothing\n"
+            "    call ConditionalTriggerExecute(gg_trg________________u)\n"
+            "    call ConditionalTriggerExecute(gg_trg____________________003)\n"
+            "endfunction\n"
+        ).encode("utf-8")
+
+        with self.assertRaisesRegex(RuntimeError, "初始化锚点数量异常"):
+            EET.patch_script(source)
+
+    def test_script_patch_preserves_cr_only_legacy_line_endings(self) -> None:
+        source = (
+            "globals\rendglobals\r"
+            "function main takes nothing returns nothing\r"
+            "    call InitCustomTriggers()\r"
+            "    call ConditionalTriggerExecute("
+            "gg_trg________________u) // INLINED!!\r"
+            "endfunction\r"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+
+        self.assertNotIn(b"\n", patched)
+        self.assertEqual(patched.count(b"call EEB_RobotInit()"), 1)
+        self.assertEqual(patched.count(b"call EET_FireLogInit()"), 1)
+        self.assertIn(
+            b"    call ConditionalTriggerExecute("
+            b"gg_trg________________u) // INLINED!!\r"
+            b"    call EEB_RobotInit()\r",
+            patched,
         )
 
     def test_script_patch_rejects_duplicate_initialization_calls(self) -> None:
@@ -616,11 +738,18 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertNotIn(b"SetUnitAcquireRange", patched)
         self.assertNotIn(b"A0HA", patched)
         self.assertNotIn(b"R0EO", patched)
-        self.assertIn(b"ABILITY_ILF_DAMAGE_TO_TREE", patched)
+        self.assertNotIn(b"ABILITY_ILF_DAMAGE_TO_TREE", patched)
+        self.assertIn(b"ABILITY_ILF_GOLD_CAPACITY", patched)
+        self.assertIn(b"ABILITY_ILF_LUMBER_CAPACITY", patched)
         self.assertNotIn(b"UnitSetConstructionProgress", patched)
         self.assertNotIn(b"EET_ApplyUnitAcquireRange", patched)
         self.assertNotIn(b"EET_ApplyBuildingAcquireRange", patched)
-        self.assertIn(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH", patched)
+        self.assertEqual(
+            patched.count(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH"),
+            1,
+        )
+        self.assertIn(b"EEB_SyncRangeOverdrive", patched)
+        self.assertIn(b"TriggerRegisterPlayerStateEvent", patched)
         self.assertNotIn(b"EVENT_PLAYER_UNIT_TRAIN_FINISH", patched)
         self.assertIn(b"EEB_OnRobotSummon", patched)
         self.assertIn(b"EEB_OnRobotOrder", patched)
@@ -632,7 +761,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn(b"GroupEnumUnitsOfPlayer", patched)
         self.assertNotIn(b"UnitAddAbility(u, 'A0EJ')", patched)
 
-    def test_robot_overtime_runtime_uses_incremental_harvest_values(
+    def test_robot_overtime_runtime_uses_resource_return_bonus(
         self,
     ) -> None:
         module = EET.ROBOT_SCRIPT_MODULE
@@ -648,11 +777,10 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             "A1D0",
         ):
             self.assertIn(f"GetUnitAbilityLevel(u, '{ability_id}')", module)
-        self.assertIn("function EEB_OvertimeSwappedHarvestAbilityId", module)
-        self.assertIn("return 'A1CD'", module)
-        self.assertIn("return 'A1CE'", module)
-        self.assertIn("return 'A1CF'", module)
-        self.assertIn("return 'A1D0'", module)
+        self.assertNotIn(
+            "call EEB_OvertimeSwappedHarvestAbilityId",
+            module,
+        )
         self.assertIn("GetUnitAbilityLevel(u, 'B653')", module)
         self.assertIn("function EEB_OvertimeIsRobot", module)
         self.assertIn("function EEB_OvertimeIsHarvestUnit", module)
@@ -673,6 +801,10 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         )
         self.assertIn("function EEB_OvertimeIsAtWorkTarget", module)
         self.assertIn("function EEB_OvertimeCanAutoTarget", module)
+        self.assertIn(
+            "if caster == null or candidate == null then",
+            module,
+        )
         self.assertIn("function EEB_OvertimeIsTargetReserved", module)
         self.assertIn("function EEB_OvertimeReserveTarget", module)
         self.assertIn("function EEB_OvertimeLogFlush", module)
@@ -684,21 +816,32 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn("自动扫描：机器人=", module)
         self.assertIn("剩余冷却=", module)
         self.assertIn("distance >= 0.0 and distance <= 300.0", module)
-        self.assertIn(
+        self.assertNotIn(
             "if EEB_OvertimeIsReturningResources(candidate) then",
             module,
+        )
+        self.assertIn(
+            "if EEB_OvertimeIsReturnOrder(orderId) then\n"
+            '        return "ELIGIBLE"',
+            module.replace("\r\n", "\n"),
         )
         self.assertIn(
             "EEB_OvertimeIsWorkOrder(orderId) and not "
             "EEB_OvertimeCurrentTargetMatchesWorkTarget(u)",
             module,
         )
-        self.assertIn('return "TASK_TARGET_MISMATCH"', module)
+        self.assertNotIn('return "TASK_TARGET_MISMATCH"', module)
         self.assertIn(
             'return orderId == OrderId("harvest") or '
             'orderId == OrderId("resumeharvesting")',
             module,
         )
+        self.assertIn(
+            'return orderId != 0 and orderId == OrderId("returnresources")',
+            module,
+        )
+        self.assertNotIn("returnresourcesgold", module)
+        self.assertNotIn("returnresourceslumber", module)
         self.assertIn("return EEB_OvertimeIsWorkOrder(orderId)", module)
         self.assertIn("function EEB_OvertimeCaptureWorkOrder", module)
         self.assertIn("function EEB_OvertimeResumeWork", module)
@@ -756,6 +899,19 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn("call UnitAddAbility(keep0, 'A1B4')", module)
         self.assertIn("call UnitMakeAbilityPermanent(keep0, true, 'A1B4')", module)
         self.assertIn(
+            "if keep0 == newRobot and newRobot != null then",
+            module,
+        )
+        self.assertIn(
+            'call EEB_OvertimeLog("保留机器人：" + GetUnitName(keep1)',
+            module,
+        )
+        self.assertNotIn(
+            "call SaveBoolean(EEB_OvertimeAutoTable, "
+            "GetHandleId(keep1), 0, false)",
+            module,
+        )
+        self.assertIn(
             "call GroupAddUnit(EEB_OvertimeGroup, keep0)",
             module,
         )
@@ -769,6 +925,18 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         )
         self.assertIn(
             "call EEB_OvertimeRemove(u)",
+            module,
+        )
+        self.assertIn(
+            "set remaining = BlzGroupGetSize(EEB_OvertimeGroup)",
+            module,
+        )
+        self.assertIn(
+            "exitwhen remaining <= 0",
+            module,
+        )
+        self.assertIn(
+            "set remaining = remaining - 1",
             module,
         )
         self.assertIn(
@@ -787,38 +955,82 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn("ModuloInteger(EEB_OvertimeTick, 4) == 0", module)
         self.assertIn("call EEB_OvertimeLogFlush()", module)
         self.assertIn("function EEB_OvertimeClockNoOp", module)
-        self.assertIn("TriggerSleepAction(60.25)", module)
+        self.assertNotIn("TriggerSleepAction", module)
         self.assertIn("function EEB_OvertimeLog", module)
-        self.assertIn("BJDebugMsg", module)
+        self.assertNotIn("BJDebugMsg", module)
         self.assertIn("自动施法开关：ON", module)
         self.assertIn("自动施法命令：目标=", module)
         self.assertIn("施法事件：", module)
-        self.assertIn("生效 ", module)
-        self.assertIn("恢复 ", module)
-        self.assertIn("采集刷新 ", module)
+        self.assertIn("资源变化：玩家=", module)
+        self.assertIn("返还关联：", module)
+        self.assertIn("资源补发：", module)
         self.assertIn("OVERTIME_DIAG_START", module)
         self.assertIn("OVERTIME_DIAG_END", module)
         self.assertIn(
             "if LoadBoolean(EEB_OvertimeTable, key, 0) then",
             module,
         )
-        self.assertIn("call UnitRemoveAbility(u, originalId)", module)
-        self.assertIn("call UnitAddAbility(u, swappedId)", module)
-        self.assertIn("call UnitMakeAbilityPermanent(u, true, swappedId)", module)
-        self.assertIn("call UnitMakeAbilityPermanent(u, false, swappedId)", module)
-        self.assertIn("call SetUnitAbilityLevel(u, swappedId, 1)", module)
-        self.assertIn("call SaveInteger(EEB_OvertimeTable, key, 4, originalId)", module)
-        self.assertIn("call SaveInteger(EEB_OvertimeTable, key, 5, swappedId)", module)
-        self.assertIn("call UnitRemoveAbility(u, swappedId)", module)
-        self.assertIn("call UnitAddAbility(u, originalId)", module)
-        self.assertIn("call UnitMakeAbilityPermanent(u, true, originalId)", module)
+
+        self.assertIn("function EEB_OvertimeTryResourceBonus", module)
+        self.assertIn("function EEB_OvertimeResourceMonitor", module)
+        self.assertIn("function EEB_OvertimeGrantResourceBonus", module)
+        self.assertIn("TriggerRegisterPlayerStateEvent", module)
+        self.assertIn("PLAYER_STATE_RESOURCE_GOLD", module)
+        self.assertIn("PLAYER_STATE_RESOURCE_LUMBER", module)
         self.assertIn(
-            "TimerStart(EEB_OvertimeTimer, 0.25, true, "
-            "function EEB_OvertimePeriodic)",
+            "set EEB_ResourceGoldLevel[playerId] = newValue",
             module,
         )
         self.assertIn(
-            "EVENT_PLAYER_UNIT_RESEARCH_FINISH",
+            "set EEB_ResourceLumberLevel[playerId] = newValue",
+            module,
+        )
+        self.assertIn("ABILITY_ILF_GOLD_CAPACITY", module)
+        self.assertIn("ABILITY_ILF_LUMBER_CAPACITY", module)
+        self.assertIn("set bonusAmount = amount / 2", module)
+        self.assertIn(
+            "if bonusAmount > 0 and GetUnitAbilityLevel(u, 'B653') > 0 "
+            "and EEB_OvertimeIsNearDeliveryStructure(u) then",
+            module,
+        )
+        self.assertIn(
+            "call EEB_OvertimeGrantResourceBonus(u, bonusAmount, resourceType)",
+            module,
+        )
+        self.assertIn("实收=", module)
+        self.assertIn("加成=", module)
+        self.assertIn(
+            'call SetTextTagText(tt, "+" + I2S(amount), 0.020)',
+            module,
+        )
+        self.assertIn(
+            "call SetTextTagPos(tt, GetUnitX(u) + 40.0, "
+            "GetUnitY(u), 64.0)",
+            module,
+        )
+        self.assertIn("call SetTextTagVelocity(tt, 0.0, 0.02)", module)
+        self.assertIn(
+            "call SetTextTagVisibility(tt, GetLocalPlayer() == p)",
+            module,
+        )
+        self.assertIn(
+            "call EEB_OvertimeTryResourceBonus(u, orderId)",
+            module,
+        )
+        self.assertIn(
+            "set EEB_ResourcePendingExpire[playerId] = "
+            "EEB_OvertimeTick + 8",
+            module,
+        )
+        self.assertIn("call EEB_OvertimeClearPendingResources()", module)
+        self.assertNotIn("EEB_ResourcePendingTimer", module)
+        self.assertIn("function EEB_OvertimeIsNearDeliveryStructure", module)
+        self.assertIn("GetUnitAbilityLevel(candidate, 'Argl') > 0", module)
+        self.assertIn("GetUnitAbilityLevel(candidate, 'Arlm') > 0", module)
+
+        self.assertIn(
+            "TimerStart(EEB_OvertimeTimer, 0.25, true, "
+            "function EEB_OvertimePeriodic)",
             module,
         )
         self.assertIn(
@@ -826,6 +1038,16 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             module,
         )
         self.assertNotIn("BlzSetAbilityIntegerLevelField", module)
+        self.assertNotIn("EEB_OvertimeRefreshHarvestAbility", module)
+        self.assertNotIn("EEB_OvertimeRecalculate", module)
+        self.assertEqual(
+            module.count("EVENT_PLAYER_UNIT_RESEARCH_FINISH"),
+            1,
+        )
+        self.assertIn("call SetPlayerTechResearched(p, 'R0EY', 1)", module)
+        self.assertNotIn("call UnitRemoveAbility(u, abilityId)", module)
+        self.assertNotIn("call UnitAddAbility(u, abilityId)", module)
+        self.assertNotIn("EEB_OvertimeIsSafeToSwap", module)
 
     def test_ranged_detection_ignores_unused_hero_secondary_weapon(self) -> None:
         class FakeGame:
@@ -993,11 +1215,35 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         build_map_body = source[source.index("def build_map("):]
 
         self.assertIn("patch_script(source_script)", build_map_body)
+        self.assertIn("patch_lua_script(source_script)", build_map_body)
         self.assertIn("validate_script(patched_script)", build_map_body)
-        self.assertIn('("war3map.j", patched_script)', build_map_body)
+        self.assertIn("validate_lua_script(patched_script)", build_map_body)
+        self.assertIn("(script_internal, patched_script)", build_map_body)
         self.assertIn("EEB_OnRobotSummon", EET.ROBOT_SCRIPT_MODULE)
         self.assertIn("GroupEnumUnitsOfPlayer", EET.ROBOT_SCRIPT_MODULE)
         self.assertIn("EEB_OnRobotOrder", EET.ROBOT_SCRIPT_MODULE)
+        self.assertIn("function EEB_ProcessRobotSummon", EET.ROBOT_SCRIPT_MODULE)
+        self.assertIn("function EEB_FinishRobotSummon", EET.ROBOT_SCRIPT_MODULE)
+        self.assertIn("function EEB_OvertimeCheckpoint", EET.ROBOT_SCRIPT_MODULE)
+        self.assertIn(
+            'PreloadGenEnd("ALAS-EngineeringSummonLog.txt")',
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertIn(
+            "event-scheduled player=",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertIn(
+            "first-enum-done newRobot=",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertIn(
+            "TimerStart(EEB_RobotSummonTimer, 0.05, false, "
+            "function EEB_FinishRobotSummon)",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertNotIn("TriggerSleepAction", EET.ROBOT_SCRIPT_MODULE)
+        self.assertNotIn("TriggerSleepAction", EET.FIRE_LOG_SCRIPT_MODULE)
         self.assertNotIn("SetUnitAnimation", EET.ROBOT_SCRIPT_MODULE)
         self.assertIn('OrderId("repair")', EET.ROBOT_SCRIPT_MODULE)
         self.assertIn(
@@ -1020,7 +1266,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                     "acquire": "2000",
                 }
             ),
-            1200.0,
+            900.0,
         )
         self.assertEqual(
             EET.preset_building_acquire_range(
@@ -1030,6 +1276,18 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                     "rangen2": "700",
                     "acquire": "900",
                 }
+            ),
+            900.0,
+        )
+        self.assertEqual(
+            EET.preset_building_acquire_range(
+                {
+                    "weapson": "1",
+                    "rangen1": "700",
+                    "rangen2": "-",
+                    "acquire": "2000",
+                },
+                5,
             ),
             1200.0,
         )
@@ -1076,7 +1334,16 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             self.assertNotIn(helper, source)
         self.assertEqual(
             set(EET.MANAGED_TECH_IDS),
-            {"R0EQ", "R0ER", "R0ES", "R0ET", "R0EU"},
+            {
+                "R0EQ",
+                "R0ER",
+                "R0ES",
+                "R0ET",
+                "R0EU",
+                "R0EW",
+                "R0EX",
+                "R0EY",
+            },
         )
         self.assertEqual(
             set(EET.LEGACY_GLOBAL_TECH_IDS),
@@ -1233,7 +1500,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                 description,
             )
 
-    def test_engineering_towers_take_four_seconds_to_build(self) -> None:
+    def test_engineering_tower_build_and_upgrade_times(self) -> None:
         source = (
             APP_DIR / "build_engineering_terminal.py"
         ).read_text(encoding="utf-8")
@@ -1247,7 +1514,10 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             "TOWER_LEVEL_BUILD_TIMES[level_index]",
             tower_block,
         )
-        self.assertEqual(EET.TOWER_LEVEL_BUILD_TIMES[0], 4)
+        self.assertEqual(
+            EET.TOWER_LEVEL_BUILD_TIMES,
+            (45, 15, 22, 32, 45, 60),
+        )
 
     def test_talent_visibility_patch_hides_selected_nodes(self) -> None:
         source = (
@@ -1356,7 +1626,7 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     self.assertEqual(by_id[current_id]["ubpx"], 0)
                     self.assertEqual(by_id[current_id]["ubpy"], 1)
 
-    def test_research_grants_range_and_speed_then_unlocks_tower_level(
+    def test_tier_research_unlocks_and_combat_research_is_separate(
         self,
     ) -> None:
         _, _, upgrades = EET.parse_object_data(
@@ -1364,13 +1634,15 @@ class EngineeringObjectDataTests(unittest.TestCase):
             "w3q",
         )
         by_id = {str(row["new"]): EET._fields(row) for row in upgrades}
-        self.assertEqual(set(by_id), set(EET.TOWER_TECH_IDS) | {"R0EV"})
+        self.assertEqual(
+            set(by_id),
+            set(EET.MANAGED_TECH_IDS) | {EET.TOWER_AUTH_TECH_ID},
+        )
         for tech_id in EET.TOWER_TECH_IDS:
             fields = by_id[tech_id]
-            self.assertEqual(fields["gef1"], "rats")
-            self.assertEqual(fields["gef2"], "ratr")
-            self.assertAlmostEqual(fields["gba1"], 0.20)
-            self.assertAlmostEqual(fields["gba2"], 100.0)
+            self.assertEqual(fields["gef1"], "-")
+            self.assertNotIn("gef2", fields)
+            self.assertAlmostEqual(fields["gba1"], 0.0)
         self.assertEqual(by_id["R0ES"]["greq"], "R0ER")
         self.assertEqual(by_id["R0ES"]["grqc"], 1)
         self.assertEqual(
@@ -1378,6 +1650,36 @@ class EngineeringObjectDataTests(unittest.TestCase):
             0,
         )
         self.assertIn("Alpha 防御科技", by_id["R0ES"]["gub1"])
+        range_fields = by_id[EET.TOWER_RANGE_TECH_ID]
+        self.assertEqual(range_fields["glvl"], 5)
+        self.assertEqual(range_fields["gef1"], "ratr")
+        self.assertAlmostEqual(range_fields["gba1"], 25.0)
+        self.assertAlmostEqual(range_fields["gmo1"], 25.0)
+        self.assertEqual(
+            [
+                range_fields[("greq", level)]
+                for level in range(1, 6)
+            ],
+            [tech_id for tech_id in EET.TOWER_TECH_IDS],
+        )
+        self.assertIn("攻击距离 +200", range_fields[("gub1", 5)])
+        rate_fields = by_id[EET.TOWER_RATE_TECH_ID]
+        self.assertEqual(rate_fields["glvl"], 5)
+        self.assertEqual(rate_fields["gef1"], "rats")
+        self.assertAlmostEqual(rate_fields["gba1"], 0.10)
+        self.assertAlmostEqual(rate_fields["gmo1"], 0.10)
+        self.assertEqual(
+            [
+                rate_fields[("greq", level)]
+                for level in range(1, 6)
+            ],
+            [""] * 5,
+        )
+        self.assertIn("攻击速度 +50%", rate_fields[("gub1", 5)])
+        overdrive = by_id[EET.TOWER_RANGE_OVERDRIVE_TECH_ID]
+        self.assertEqual(overdrive["ginh"], 1)
+        self.assertEqual(overdrive["gef1"], "ratr")
+        self.assertAlmostEqual(overdrive["gba1"], 75.0)
         self.assertEqual(by_id["R0EV"]["ginh"], 1)
 
     def test_verification_preserves_unrelated_research_objects(self) -> None:
@@ -1483,29 +1785,70 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     unit_fields[level_id]["uabi"].split(","),
                 )
 
-    def test_tower_panel_uses_next_technology_as_last_upgrade(self) -> None:
+    def test_tower_growth_matches_approved_balance(self) -> None:
+        expected_rates = (1.0, 1.25, 1.5, 1.75, 2.0, 3.0)
+        self.assertEqual(EET.TOWER_LEVEL_DAMAGE_RATES, expected_rates)
+        self.assertEqual(EET.TOWER_LEVEL_ATTACK_RATES, expected_rates)
+        self.assertEqual(EET.TOWER_LEVEL_HP_RATES, expected_rates)
+        self.assertEqual(
+            EET.TOWER_LEVEL_RANGE_BONUS,
+            (0.0, 25.0, 50.0, 100.0, 150.0, 300.0),
+        )
+        self.assertEqual(EET.TOWER_LEVEL_ARMOR, (0, 1, 2, 3, 4, 5))
+
         _, _, units = EET.parse_object_data(
             self.files["war3map.w3u"],
             "w3u",
         )
         by_id = {str(row["new"]): EET._fields(row) for row in units}
-        expected = (
-            "R0EQ",
-            "R0ER",
-            "R0ES",
-            "R0ET",
-            "R0EU",
-            "R0EU",
+        for tower_id, _base_id, _name, *_rest in EET.TOWER_DEFINITIONS:
+            base_hp = EET.TOWER_BASE_HP[tower_id]
+            base_cool = EET.TOWER_BASE_COOLDOWN[tower_id]
+            base_armor = EET.TOWER_BASE_ARMOR[tower_id]
+            base_range = EET.TOWER_BASE_RANGE[tower_id]
+            for index, level_id in enumerate(EET.TOWER_LEVEL_IDS[tower_id]):
+                fields = by_id[level_id]
+                self.assertEqual(
+                    fields["uhpm"],
+                    int(base_hp * EET.TOWER_LEVEL_HP_RATES[index] + 0.5),
+                )
+                self.assertEqual(
+                    fields["udef"],
+                    base_armor + EET.TOWER_LEVEL_ARMOR[index],
+                )
+                self.assertAlmostEqual(
+                    fields["ua1r"],
+                    base_range + EET.TOWER_LEVEL_RANGE_BONUS[index],
+                )
+                self.assertAlmostEqual(
+                    fields["ua1c"],
+                    base_cool / EET.TOWER_LEVEL_ATTACK_RATES[index],
+                )
+                self.assertAlmostEqual(
+                    fields["uacq"],
+                    (
+                        base_range
+                        + EET.TOWER_LEVEL_RANGE_BONUS[index]
+                        + EET.TOWER_RANGE_TECH_MAX_BONUS
+                    ),
+                )
+
+    def test_every_tower_level_tracks_both_combat_technologies(self) -> None:
+        _, _, units = EET.parse_object_data(
+            self.files["war3map.w3u"],
+            "w3u",
+        )
+        by_id = {str(row["new"]): EET._fields(row) for row in units}
+        expected = ",".join(
+            (
+                EET.TOWER_RATE_TECH_ID,
+                EET.TOWER_RANGE_TECH_ID,
+                EET.TOWER_RANGE_OVERDRIVE_TECH_ID,
+            )
         )
         for tower_id, *_rest in EET.TOWER_DEFINITIONS:
-            for index, level_id in enumerate(EET.TOWER_LEVEL_IDS[tower_id]):
-                if index == 5:
-                    self.assertEqual(by_id[level_id]["upgr"], "")
-                else:
-                    self.assertEqual(
-                        by_id[level_id]["upgr"].split(",")[-1],
-                        expected[index],
-                    )
+            for level_id in EET.TOWER_LEVEL_IDS[tower_id]:
+                self.assertEqual(by_id[level_id]["upgr"], expected)
 
     def test_engineering_robots_have_tier_specific_names(self) -> None:
         _, _, units = EET.parse_object_data(
@@ -1620,8 +1963,6 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     "aart",
                     "arar",
                     "auar",
-                    "aut1",
-                    "auu1",
                     "auhk",
                 )
             },
@@ -1655,8 +1996,6 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     r"ReplaceableTextures\CommandButtons"
                     r"\BTNBloodLustOff.blp"
                 ),
-                "aut1": "奋斗",
-                "auu1": "自动施放奋斗",
                 "auhk": "G",
             },
         )
@@ -1667,10 +2006,13 @@ class EngineeringObjectDataTests(unittest.TestCase):
         self.assertEqual(buff_fields["fnam"], "奋斗")
         self.assertEqual(buff_fields["ftip"], "奋斗")
         self.assertIn("正在奋斗", buff_fields["fube"])
-        self.assertIn("提高 100%", buff_fields["fube"])
+        self.assertIn("额外获得 50% 资源", buff_fields["fube"])
         self.assertNotIn("机器人", buff_fields["fube"])
-        self.assertIn("鼓舞一名友方采集单位", fields["aub1"])
-        self.assertIn("持续 60 秒", fields["aub1"])
+        self.assertEqual(fields["aub1"], EET.OVERTIME_ABILITY_DESCRIPTION)
+        self.assertIn("额外获得 50% 金币或木材", fields["aub1"])
+        self.assertNotIn("aut1", fields)
+        self.assertNotIn("auu1", fields)
+        self.assertIn("self", fields["atar"].split(","))
         self.assertNotIn("fart", buff_fields)
 
     def test_tower_skill_variants_scale_with_level(self) -> None:
@@ -1925,7 +2267,7 @@ class EngineeringObjectDataTests(unittest.TestCase):
         self.assertEqual(excellent["uupt"], "")
         self.assertEqual(
             excellent["ures"].split(","),
-            list(EET.TOWER_TECH_IDS),
+            list(EET.VISIBLE_TOWER_TECH_IDS),
         )
         self.assertEqual(excellent["ureq"], "R0ER,R0EV")
         self.assertEqual(excellent["urqc"], 2)

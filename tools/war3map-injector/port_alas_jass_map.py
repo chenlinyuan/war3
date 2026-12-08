@@ -366,6 +366,11 @@ def build_lua_map(
                 raise SystemExit("wild drop Lua init is missing")
             if b'__alasRunInit("WED", WED_Init)' not in module:
                 raise SystemExit("wild drop Lua init is not guarded")
+        if "function ALUI_Init takes" in extra_functions:
+            if b"function ALUI_Init()" not in module:
+                raise SystemExit("unit-info Lua init is missing")
+            if b'__alasRunInit("UNITINFO", ALUI_Init)' not in module:
+                raise SystemExit("unit-info Lua init is not guarded")
     if info_path is not None:
         extra_files["war3map.w3i"] = info_path.read_bytes()
     ITEM.inject_chapter(

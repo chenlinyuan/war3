@@ -240,7 +240,9 @@ class TalentPanelDependencyTests(unittest.TestCase):
         self.assertTrue(app.new_backpack_equipment_var.get())
         app.update_new_backpack_capability.assert_called_once_with(info)
 
-    def test_backpack_base_panels_are_fixed_and_disabled(self) -> None:
+    def test_selecting_backpack_enables_equipment_and_talent_panels(
+        self,
+    ) -> None:
         app = type("App", (), {})()
         app.preflight_info = type(
             "Info",
@@ -264,6 +266,8 @@ class TalentPanelDependencyTests(unittest.TestCase):
 
         self.assertTrue(app.new_backpack_inventory_var.get())
         self.assertTrue(app.new_backpack_stats_var.get())
+        self.assertTrue(app.new_backpack_equipment_var.get())
+        self.assertTrue(app.new_backpack_talents_var.get())
         self.assertEqual(
             [check.state for check in app.new_backpack_panel_checks],
             ["disabled", "disabled", "normal", "normal"],

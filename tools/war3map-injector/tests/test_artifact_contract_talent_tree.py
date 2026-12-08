@@ -80,6 +80,81 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             classic_items,
         )
 
+    def test_terminal_tooltips_describe_robot_tiers(self) -> None:
+        alpha = fields(TALENT.inciting_totem_item_entry())
+        excellent = fields(TALENT.excellent_inciting_totem_item_entry())
+        summon = fields(
+            self.contract_entries[
+                TALENT.EXCELLENT_INCITING_SUMMON_ABILITY_ID
+            ]
+        )
+
+        self.assertIn("最多 1 台", alpha["utub"])
+        self.assertIn("采金耗时 0.75 秒", alpha["utub"])
+        self.assertIn("最多 2 台", excellent["utub"])
+        self.assertIn("首次召唤会清除已有 Alpha 机器人", excellent["utub"])
+        self.assertIn("每次携带 30 黄金或木材", excellent["utub"])
+        self.assertIn("采金耗时 0.5 秒", excellent["utub"])
+        self.assertIn("伐木伤害 3", excellent["utub"])
+        self.assertIn("移动速度 320", excellent["utub"])
+        self.assertIn("最多 2 台", summon["aub1"])
+        self.assertIn("采金耗时 0.5 秒", summon["aub1"])
+
+    def test_inciting_aura_buff_ids_can_be_remapped(self) -> None:
+        inciting_buff_id = "BF01"
+        excellent_buff_id = "BF02"
+        entries = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_entries(
+                artifact_contract=True,
+                inciting_aura_buff_id=inciting_buff_id,
+                excellent_inciting_aura_buff_id=excellent_buff_id,
+            )
+        }
+
+        self.assertEqual(
+            fields(entries[TALENT.INCITING_AURA_ID])["abuf"],
+            inciting_buff_id,
+        )
+        self.assertEqual(
+            fields(entries[TALENT.EXCELLENT_INCITING_AURA_ID])["abuf"],
+            excellent_buff_id,
+        )
+        self.assertEqual(
+            {
+                str(entry["new"])
+                for entry in TALENT.inciting_aura_buff_entries(
+                    inciting_buff_id,
+                    excellent_buff_id,
+                )
+            },
+            {inciting_buff_id, excellent_buff_id},
+        )
+
+    def test_occupied_inciting_buff_ids_are_skipped(self) -> None:
+        existing = {
+            TALENT.INCITING_AURA_BUFF_ID,
+            TALENT.EXCELLENT_INCITING_AURA_BUFF_ID,
+            TALENT.INCITING_SUMMON_BUFF_ID,
+        }
+        inciting_buff_id = UNIVERSAL._choose_free_buff_id(
+            existing,
+            TALENT.INCITING_AURA_BUFF_ID,
+            {TALENT.BREAKTHROUGH_BUFF_ID_BASE},
+        )
+        excellent_buff_id = UNIVERSAL._choose_free_buff_id(
+            existing,
+            TALENT.EXCELLENT_INCITING_AURA_BUFF_ID,
+            {
+                TALENT.BREAKTHROUGH_BUFF_ID_BASE,
+                TALENT.INCITING_SUMMON_BUFF_ID,
+                inciting_buff_id,
+            },
+        )
+
+        self.assertEqual(inciting_buff_id, "B651")
+        self.assertEqual(excellent_buff_id, "B652")
+
     def test_contract_tier_two_uses_three_exclusive_routes(self) -> None:
         artifact = fields(self.contract_entries["T500"])
         focused = fields(self.contract_entries["T501"])
@@ -95,8 +170,16 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertEqual(focused["aub1"], "主属性 +15。")
         self.assertNotIn("真正", focused["aub1"])
         self.assertNotIn("最高属性", focused["aub1"])
-        self.assertEqual(balanced["atp1"], "均衡契约")
-        self.assertIn("各 +8", balanced["aub1"])
+        self.assertEqual(balanced["atp1"], "Alpha 工程终端")
+        self.assertEqual(
+            balanced["aart"],
+            r"ReplaceableTextures\CommandButtons\BTNClockwerkGoblin.blp",
+        )
+        self.assertIn("获得物品", balanced["aub1"])
+        self.assertEqual(
+            balanced["aart"],
+            TALENT.ICON_INCITING_TOTEM,
+        )
         for ident in (
             "T250",
             "T251",
@@ -109,8 +192,105 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             "T25A",
             "T257",
             "T258",
+            "T482",
+            TALENT.INCITING_AURA_ID,
         ):
             self.assertIn(ident, self.contract_entries)
+
+    def test_alpha_engineering_terminal_aura_is_fifty_percent(self) -> None:
+        aura = fields(self.contract_entries[TALENT.INCITING_AURA_ID])
+        self.assertEqual(aura[("Oae2", 1)], 0.5)
+        self.assertEqual(aura[("Oae1", 1)], 0.0)
+        self.assertIn("+50%", aura[("aub1", 1)])
+        self.assertNotIn("+500%", aura[("aub1", 1)])
+
+    def test_contract_awakening_upgrades_to_excellent_terminal(self) -> None:
+        aura = fields(
+            self.contract_entries[TALENT.EXCELLENT_INCITING_AURA_ID]
+        )
+        summon = fields(
+            self.contract_entries[TALENT.EXCELLENT_INCITING_SUMMON_ABILITY_ID]
+        )
+        item = fields(
+            self.items[TALENT.EXCELLENT_INCITING_TOTEM_ITEM_ID]
+        )
+        buff = fields(
+            next(
+                entry
+                for entry in TALENT.inciting_aura_buff_entries()
+                if entry["new"] == TALENT.EXCELLENT_INCITING_AURA_BUFF_ID
+            )
+        )
+
+        self.assertEqual(aura[("Oae2", 1)], 1.0)
+        self.assertEqual(aura[("Oae1", 1)], 0.0)
+        self.assertEqual(aura[("aare", 1)], 900.0)
+        self.assertEqual(
+            aura[("abuf", 1)],
+            TALENT.EXCELLENT_INCITING_AURA_BUFF_ID,
+        )
+        self.assertEqual(buff["fube"], "友方建筑攻击速度 +100%。")
+        self.assertEqual(summon[("adur", 1)], 180.0)
+        self.assertEqual(summon[("acdn", 1)], 20.0)
+        self.assertEqual(summon[("Osf1", 1)], "hB0F")
+        self.assertEqual(summon[("Osf2", 1)], 1)
+        self.assertEqual(
+            item["iabi"],
+            TALENT.EXCELLENT_INCITING_SUMMON_ABILITY_ID
+            + ","
+            + TALENT.EXCELLENT_INCITING_AURA_ID,
+        )
+        self.assertEqual(
+            item["icid"],
+            TALENT.EXCELLENT_INCITING_SUMMON_ABILITY_ID,
+        )
+        self.assertEqual(item["unam"], "|cffff8c00卓越工程终端|r")
+        self.assertEqual(item["utip"], "卓越工程终端")
+        self.assertIn("+100%", item["utub"])
+        self.assertIn("传说品质", item["utub"])
+        self.assertEqual(item["icla"], "Artifact")
+        self.assertEqual(item["ilev"], 8)
+        self.assertEqual(item["ifil"], "Chest_Legendary.mdx")
+        self.assertNotIn("I10C", self.items)
+        self.assertIn(
+            "function TT_SyncEngineeringAuthorization takes unit u returns nothing",
+            self.runtime,
+        )
+        self.assertIn(
+            "call SetPlayerTechResearched(p, 'R0EV', 1)",
+            self.runtime,
+        )
+        self.assertIn(
+            "SetPlayerTechMaxAllowed(p, 'R0ES', allowed)",
+            self.runtime,
+        )
+        t503 = fields(self.contract_entries["T503"])
+        self.assertIn("卓越工程终端", t503[("aub1", 1)])
+        self.assertIn(
+            "TT_SyncIncitingTotemTier",
+            self.runtime,
+        )
+        self.assertIn(
+            "call TT_SyncIncitingTotemTier(u)",
+            self.runtime,
+        )
+
+    def test_terminal_tier_replacement_keeps_equipment_slot(self) -> None:
+        start = self.runtime.index(
+            "function TT_ReplaceIncitingTotemItem takes unit u, "
+            "item oldItem, integer newId, integer container, "
+            "integer slot returns nothing"
+        )
+        end = self.runtime.index("\nendfunction", start)
+        replace_body = self.runtime[start:end]
+        self.assertIn(
+            "if container == 3 and UnitEquipItem(u, newItem) then",
+            replace_body,
+        )
+        self.assertIn(
+            "TT_ReplaceIncitingTotemItem(u, it, desired, 3, i)",
+            self.runtime,
+        )
 
     def test_selectable_talent_icons_are_unique(self) -> None:
         selectable = [
@@ -202,10 +382,10 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             self.runtime,
         )
         self.assertIn(
-            "call TT_SyncTalentPassive(u, 'T259', "
-            "balanced and doubled)",
+            "call TT_SyncTalentPassive(u, 'T259', false)",
             self.runtime,
         )
+        self.assertIn("call TT_GrantIncitingTotem(u)", self.runtime)
         self.assertIn("call TT_GrantUnsealItem(u)", self.runtime)
         self.assertIn(
             "if GetUnitAbilityLevel(u, 'T500') > 0 and "
@@ -220,6 +400,88 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertNotIn(
             "GetHeroStr(u, true) > GetHeroAgi(u, true)",
             self.runtime,
+        )
+
+    def test_tier_two_inciting_totem_item_and_aura(self) -> None:
+        item = fields(self.items[TALENT.INCITING_TOTEM_ITEM_ID])
+        aura = fields(self.contract_entries[TALENT.INCITING_AURA_ID])
+        buff = fields(TALENT.inciting_aura_buff_entries()[0])
+
+        self.assertEqual(
+            self.items[TALENT.INCITING_TOTEM_ITEM_ID]["old"],
+            "eagt",
+        )
+        self.assertEqual(
+            item["iabi"],
+            TALENT.INCITING_SUMMON_ABILITY_ID
+            + ","
+            + TALENT.INCITING_AURA_ID,
+        )
+        self.assertEqual(
+            item["icid"],
+            TALENT.INCITING_SUMMON_ABILITY_ID,
+        )
+        self.assertEqual(item["unam"], "|cff6295E3Alpha 工程终端|r")
+        self.assertEqual(item["utip"], "Alpha 工程终端")
+        self.assertEqual(
+            item["iico"],
+            r"ReplaceableTextures\CommandButtons\BTNClockwerkGoblin.blp",
+        )
+        self.assertNotEqual(item["utip"], "煽动图腾")
+        self.assertEqual(
+            self.contract_entries[TALENT.INCITING_AURA_ID]["old"],
+            "AIae",
+        )
+        self.assertIn("structure", aura["atar"])
+        self.assertEqual(aura[("Oae1", 1)], 0.0)
+        self.assertEqual(aura[("Oae2", 1)], 0.5)
+        self.assertEqual(aura[("aare", 1)], 900.0)
+        self.assertEqual(
+            aura[("abuf", 1)],
+            TALENT.INCITING_AURA_BUFF_ID,
+        )
+        self.assertEqual(buff["fnam"], "煽动光环")
+        self.assertEqual(buff["fube"], "友方建筑攻击速度 +50%。")
+        clear_start = self.runtime.index(
+            "function TT_ClearTalentArtifact takes unit u returns nothing"
+        )
+        clear_end = self.runtime.index("\nendfunction", clear_start)
+        self.assertIn(
+            "TT_IsIncitingTotemItem(GetItemTypeId(it))",
+            self.runtime[clear_start:clear_end],
+        )
+
+    def test_build_entrypoint_enables_artifact_contract_objects(self) -> None:
+        source = (
+            TALENT.__file__
+        )
+        text = Path(source).read_text(encoding="utf-8")
+        main_start = text.index("def main() -> int:")
+        main_body = text[main_start:]
+
+        self.assertIn(
+            "artifact_contract=True",
+            main_body,
+        )
+        self.assertIn('"--new-backpack"', text)
+        self.assertIn(
+            '"inventory,equipment,stats,talents"',
+            text,
+        )
+
+    def test_build_prepares_contract_enabled_script_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            work = Path(temp_dir)
+            script = TALENT.prepare_artifact_contract_script(work)
+            globals_text = (script / "g.j").read_text(encoding="utf-8")
+
+        self.assertIn(
+            "boolean TT_ARTIFACT_CONTRACT = true",
+            globals_text,
+        )
+        self.assertNotIn(
+            "boolean TT_ARTIFACT_CONTRACT = false",
+            globals_text,
         )
 
     def test_sealed_items_use_expected_native_ability_chains(self) -> None:
@@ -404,6 +666,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertIn("call TT_ClearTalentArtifact(u)", reset_body)
         self.assertIn("call UnitRemoveAbility(u, 'T480')", reset_body)
         self.assertIn("call UnitRemoveAbility(u, 'T481')", reset_body)
+        self.assertIn("call UnitRemoveAbility(u, 'T482')", reset_body)
         self.assertNotIn(
             "if GetUnitAbilityLevel(u, 'T480') > 0",
             reset_body,
@@ -424,7 +687,15 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             fields(self.contract_entries["T503"])["aub1"],
         )
         self.assertIn(
-            "若有均衡契约，三属性额外各 +8",
+            "持有 Alpha 工程终端时，升级为卓越工程终端。",
+            fields(self.contract_entries["T503"])["aub1"],
+        )
+        self.assertNotIn(
+            "建筑攻速光环 +100%",
+            fields(self.contract_entries["T503"])["aub1"],
+        )
+        self.assertNotIn(
+            "均衡契约",
             fields(self.contract_entries["T503"])["aub1"],
         )
         self.assertEqual(self.contract_entries["T504"]["old"], "AIst")

@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "scope": [
+    "lost_temple"
+  ],
+  "recipes": [
+    {
+      "id": "all_stats_1_to_2",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "rnsp", "count": 2 }
+      ],
+      "output": { "id": "cnob", "count": 1 },
+      "label": "优越之戒×2 → 贵族头环"
+    },
+    {
+      "id": "all_stats_2_to_3",
+      "enabled": true,
+      "priority": 110,
+      "inputs": [
+        { "id": "cnob", "count": 2 }
+      ],
+      "output": { "id": "ram3", "count": 1 },
+      "label": "贵族头环×2 → 大法师之戒"
+    },
+    {
+      "id": "all_stats_3_to_5",
+      "enabled": true,
+      "priority": 120,
+      "inputs": [
+        { "id": "ram3", "count": 2 }
+      ],
+      "output": { "id": "ckng", "count": 1 },
+      "label": "大法师之戒×2 → 列王之冠"
+    },
+    {
+      "id": "strength_3_to_6",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "rst1", "count": 2 }
+      ],
+      "output": { "id": "bgst", "count": 1 },
+      "label": "食人魔力量护手×2 → 巨人力量腰带"
+    },
+    {
+      "id": "agility_3_to_6",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "rag1", "count": 2 }
+      ],
+      "output": { "id": "belv", "count": 1 },
+      "label": "敏捷便鞋×2 → 奎尔萨拉斯之靴"
+    },
+    {
+      "id": "intelligence_3_to_6",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "rin1", "count": 2 }
+      ],
+      "output": { "id": "ciri", "count": 1 },
+      "label": "智力斗篷×2 → 法师长袍"
+    },
+    {
+      "id": "attack_3_to_4",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "rat3", "count": 2 }
+      ],
+      "output": { "id": "rat6", "count": 1 },
+      "label": "攻击之爪+3×2 → 攻击之爪+4"
+    },
+    {
+      "id": "attack_4_to_8",
+      "enabled": true,
+      "priority": 110,
+      "inputs": [
+        { "id": "rat6", "count": 2 }
+      ],
+      "output": { "id": "rat9", "count": 1 },
+      "label": "攻击之爪+4×2 → 攻击之爪+8"
+    },
+    {
+      "id": "attack_8_to_12",
+      "enabled": true,
+      "priority": 120,
+      "inputs": [
+        { "id": "rat9", "count": 2 }
+      ],
+      "output": { "id": "ratc", "count": 1 },
+      "label": "攻击之爪+8×2 → 攻击之爪+12"
+    },
+    {
+      "id": "attack_12_to_15",
+      "enabled": true,
+      "priority": 130,
+      "inputs": [
+        { "id": "ratc", "count": 2 }
+      ],
+      "output": { "id": "ratf", "count": 1 },
+      "label": "攻击之爪+12×2 → 攻击之爪+15"
+    },
+    {
+      "id": "armor_1_to_2",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "rde0", "count": 2 }
+      ],
+      "output": { "id": "rde1", "count": 1 },
+      "label": "防护之戒+1×2 → 防护之戒+2"
+    },
+    {
+      "id": "armor_2_to_3",
+      "enabled": true,
+      "priority": 110,
+      "inputs": [
+        { "id": "rde1", "count": 2 }
+      ],
+      "output": { "id": "rde2", "count": 1 },
+      "label": "防护之戒+2×2 → 防护之戒+3"
+    },
+    {
+      "id": "armor_3_to_4",
+      "enabled": true,
+      "priority": 120,
+      "inputs": [
+        { "id": "rde2", "count": 2 }
+      ],
+      "output": { "id": "rde3", "count": 1 },
+      "label": "防护之戒+3×2 → 防护之戒+4"
+    },
+    {
+      "id": "armor_4_to_5",
+      "enabled": true,
+      "priority": 130,
+      "inputs": [
+        { "id": "rde3", "count": 2 }
+      ],
+      "output": { "id": "rde4", "count": 1 },
+      "label": "防护之戒+4×2 → 防护之戒+5"
+    },
+    {
+      "id": "life_150_to_300",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "prvt", "count": 2 }
+      ],
+      "output": { "id": "rhth", "count": 1 },
+      "label": "活力护身符×2 → 卡德加的生命宝石"
+    },
+    {
+      "id": "mana_100_to_250",
+      "enabled": true,
+      "priority": 100,
+      "inputs": [
+        { "id": "penr", "count": 2 }
+      ],
+      "output": { "id": "pmna", "count": 1 },
+      "label": "能量垂饰×2 → 法力垂饰"
+    },
+    {
+      "id": "strength_agility_mix",
+      "enabled": true,
+      "priority": 500,
+      "inputs": [
+        { "id": "bgst", "count": 1 },
+        { "id": "belv", "count": 1 }
+      ],
+      "output": { "id": "hval", "count": 1 },
+      "label": "巨人力量腰带 + 奎尔萨拉斯之靴 → 勇气头盔"
+    },
+    {
+      "id": "strength_intelligence_mix",
+      "enabled": true,
+      "priority": 500,
+      "inputs": [
+        { "id": "bgst", "count": 1 },
+        { "id": "ciri", "count": 1 }
+      ],
+      "output": { "id": "mcou", "count": 1 },
+      "label": "巨人力量腰带 + 法师长袍 → 勇气勋章"
+    },
+    {
+      "id": "agility_intelligence_mix",
+      "enabled": true,
+      "priority": 500,
+      "inputs": [
+        { "id": "belv", "count": 1 },
+        { "id": "ciri", "count": 1 }
+      ],
+      "output": { "id": "hcun", "count": 1 },
+      "label": "奎尔萨拉斯之靴 + 法师长袍 → 灵巧头巾"
+    },
+    {
+      "id": "wing_fallen",
+      "enabled": true,
+      "priority": 1000,
+      "unique_output": true,
+      "inputs": [
+        { "id": "hcun", "count": 1 },
+        { "id": "sbch", "count": 1 },
+        { "id": "odef", "count": 1 },
+        { "id": "spsh", "count": 1 },
+        { "id": "evtl", "count": 1 }
+      ],
+      "output": { "id": "I100", "count": 1 },
+      "label": "堕落天使之翼」现世！"
+    },
+    {
+      "id": "wing_seraph",
+      "enabled": true,
+      "priority": 1000,
+      "unique_output": true,
+      "inputs": [
+        { "id": "mcou", "count": 1 },
+        { "id": "rhth", "count": 1 },
+        { "id": "pmna", "count": 1 },
+        { "id": "kpin", "count": 1 },
+        { "id": "stel", "count": 1 }
+      ],
+      "output": { "id": "I101", "count": 1 },
+      "label": "炽天使之翼」现世！"
+    },
+    {
+      "id": "wing_demon",
+      "enabled": true,
+      "priority": 1000,
+      "unique_output": true,
+      "inputs": [
+        { "id": "hval", "count": 1 },
+        { "id": "ratf", "count": 1 },
+        { "id": "war2", "count": 1 },
+        { "id": "ajen", "count": 1 },
+        { "id": "gcel", "count": 1 }
+      ],
+      "output": { "id": "I102", "count": 1 },
+      "label": "恶魔之翼」现世！"
+    },
+    {
+      "id": "wing_star",
+      "enabled": true,
+      "priority": 1000,
+      "unique_output": true,
+      "inputs": [
+        { "id": "ckng", "count": 1 },
+        { "id": "clfm", "count": 1 },
+        { "id": "bspd", "count": 1 },
+        { "id": "lgdh", "count": 1 },
+        { "id": "lhst", "count": 1 }
+      ],
+      "output": { "id": "I104", "count": 1 },
+      "label": "星魂之力」现世！"
+    }
+  ]
+}

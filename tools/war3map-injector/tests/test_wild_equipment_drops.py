@@ -15,6 +15,19 @@ import wild_equipment_drops as WED  # noqa: E402
 
 
 class HeroDropTuningTests(unittest.TestCase):
+    def test_talent_engineering_terminal_is_not_a_random_pool_item(
+        self,
+    ) -> None:
+        row = {
+            "class": "Equipment",
+            "level": "1",
+            "droppable": "1",
+            "abilities": "A0EJ",
+        }
+
+        self.assertFalse(WED._is_pool_candidate("I10B", row))
+        self.assertTrue(WED._is_pool_candidate("A001", row))
+
     def test_campaign_root_assets_satisfy_chapter_drop_audit(self) -> None:
         class FakeArchive:
             def __init__(self, files: dict[str, bytes]) -> None:

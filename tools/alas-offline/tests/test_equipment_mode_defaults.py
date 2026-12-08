@@ -68,6 +68,35 @@ class EquipmentModeDefaultTests(unittest.TestCase):
             builder.call_args.kwargs["equipment_mode"],
             "item",
         )
+        self.assertEqual(
+            builder.call_args.kwargs["resource_mode"],
+            "auto",
+        )
+
+    def test_resource_mode_defaults_and_cli_override(self) -> None:
+        builder = offline_core.OfflineBuilder()
+        self.assertEqual(builder.resource_mode, "auto")
+        self.assertEqual(
+            alas_offline.RESOURCE_MODE_LABELS["auto"],
+            "自动检测（推荐）",
+        )
+        with mock.patch.object(alas_offline, "OfflineBuilder") as mocked:
+            mocked.return_value.build.return_value = object()
+            result = alas_offline.run_cli(
+                [
+                    "--source",
+                    "input.w3x",
+                    "--output",
+                    "output.w3x",
+                    "--resource-mode",
+                    "gold_only",
+                ]
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            mocked.call_args.kwargs["resource_mode"],
+            "gold_only",
+        )
 
     def test_equipment_validator_tracks_selected_ownership_mode(self) -> None:
         for path in (

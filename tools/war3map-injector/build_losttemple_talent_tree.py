@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(DOCTOR))
 
 import objparse as O  # noqa: E402
+import synthesis as SYNTHESIS  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.data import objects as DOBJ  # noqa: E402
 
@@ -51,6 +53,17 @@ ARTIFACT_CONTRACT_TIER6_NODE_START = 503
 ARTIFACT_CONTRACT_NODE_IDS = (
     "T500", "T501", "T502", "T503", "T504", "T505",
 )
+INCITING_TOTEM_ITEM_ID = "I10B"
+INCITING_AURA_ID = "A1B0"
+INCITING_AURA_BUFF_ID = "B64E"
+INCITING_SUMMON_ABILITY_ID = "A1B3"
+INCITING_SUMMON_BUFF_ID = "B64F"
+EXCELLENT_INCITING_TOTEM_ITEM_ID = "I10D"
+EXCELLENT_INCITING_AURA_ID = "A1B9"
+EXCELLENT_INCITING_AURA_BUFF_ID = "B650"
+EXCELLENT_INCITING_SUMMON_ABILITY_ID = "A1BA"
+ENGINEERING_AUTH_TECH_ID = "R0EV"
+INCITING_TOTEM_MARKER_ID = "T482"
 CONTRACT_PRIMARY_STR_ID = "T250"
 CONTRACT_PRIMARY_AGI_ID = "T251"
 CONTRACT_PRIMARY_INT_ID = "T252"
@@ -146,6 +159,9 @@ ICON_BALANCED_ATTRIBUTE = (
 )
 ICON_MOVEMENT = r"ReplaceableTextures\CommandButtons\BTNBlink.dds"
 ICON_TALENT = r"ReplaceableTextures\CommandButtons\BTNTomeRed.blp"
+ICON_SYNTHESIS = (
+    r"ReplaceableTextures\CommandButtons\BTNOrbOfCorruption.blp"
+)
 ICON_CLEAVE = (
     r"ReplaceableTextures\CommandButtons\BTNCleavingAttack.blp"
 )
@@ -157,6 +173,9 @@ ICON_BREAKTHROUGH = (
 )
 ICON_INCINERATE = (
     r"ReplaceableTextures\CommandButtons\BTNIncinerate.blp"
+)
+ICON_INCITING_TOTEM = (
+    r"ReplaceableTextures\CommandButtons\BTNClockwerkGoblin.blp"
 )
 ICON_MANA_BURN = (
     r"ReplaceableTextures\CommandButtons\BTNManaBurn.dds"
@@ -374,8 +393,9 @@ def marker_talent_entry(
         tip = (
             "若有本命神器，获得一次性解封符。|n"
             "若有本源专精，主属性额外 +15。|n"
-            "若有均衡契约，三属性额外各 +8。|n"
-            "可将一件封印神器原位替换为完整神器。"
+            "可将一件封印神器原位替换为完整神器。|n"
+            "持有 Alpha 工程终端时，升级为卓越工程终端。|n"
+            "解锁 Sigma、卓越与 Omega 防御科技。"
         )
     return ability_entry(
         ident,
@@ -660,6 +680,282 @@ def breakthrough_buff_entries(
             ],
         }
     ]
+
+
+def inciting_aura_entries(
+    inciting_aura_buff_id: str = INCITING_AURA_BUFF_ID,
+    excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
+) -> list[dict[str, object]]:
+    return [
+        ability_entry(
+            INCITING_AURA_ID,
+            "AIae",
+            "煽动光环",
+            "周围友方建筑攻击速度 +50%，作用范围 900。",
+            icon=ICON_INCITING_TOTEM,
+            extra=[
+                mod("aare", 900.0, O.T_UNREAL, level=1),
+                mod(
+                    "atar",
+                    "structure,friend,self,vuln,invu",
+                    O.T_STRING,
+                    level=1,
+                ),
+                mod(
+                    "Oae1",
+                    0.0,
+                    O.T_UNREAL,
+                    level=1,
+                    column=1,
+                ),
+                mod(
+                    "Oae2",
+                    0.5,
+                    O.T_UNREAL,
+                    level=1,
+                    column=2,
+                ),
+                mod(
+                    "abuf",
+                    inciting_aura_buff_id,
+                    O.T_STRING,
+                    level=1,
+                ),
+            ],
+        ),
+        ability_entry(
+            EXCELLENT_INCITING_AURA_ID,
+            "AIae",
+            "卓越煽动光环",
+            "周围友方建筑攻击速度 +100%，作用范围 900。",
+            icon=ICON_INCITING_TOTEM,
+            extra=[
+                mod("aare", 900.0, O.T_UNREAL, level=1),
+                mod(
+                    "atar",
+                    "structure,friend,self,vuln,invu",
+                    O.T_STRING,
+                    level=1,
+                ),
+                mod(
+                    "Oae1",
+                    0.0,
+                    O.T_UNREAL,
+                    level=1,
+                    column=1,
+                ),
+                mod(
+                    "Oae2",
+                    1.0,
+                    O.T_UNREAL,
+                    level=1,
+                    column=2,
+                ),
+                mod(
+                    "abuf",
+                    excellent_inciting_aura_buff_id,
+                    O.T_STRING,
+                    level=1,
+                ),
+            ],
+        ),
+        ability_entry(
+            EXCELLENT_INCITING_SUMMON_ABILITY_ID,
+            "AIsh",
+            "部署卓越工程机器人",
+            "召唤卓越工程机器人，持续 180 秒。",
+            icon=ICON_INCITING_TOTEM,
+            extra=[
+                mod("Osf1", "hB0F", level=1),
+                mod("Osf2", 1, O.T_INT, level=1, column=2),
+                mod("abuf", INCITING_SUMMON_BUFF_ID, level=1),
+                mod("adur", 180.0, O.T_UNREAL, level=1),
+                mod("acdn", 20.0, O.T_UNREAL, level=1),
+                mod("amcs", 0, O.T_INT, level=1),
+                mod("ahky", "E"),
+                mod("abpx", 0, O.T_INT),
+                mod("abpy", 0, O.T_INT),
+                mod("arac", "other"),
+            ],
+        ),
+        marker_talent_entry(
+            INCITING_TOTEM_MARKER_ID,
+            "隐藏·Alpha 工程终端发放标记",
+            ICON_INCITING_TOTEM,
+            "",
+        ),
+    ]
+
+
+def inciting_aura_buff_entries(
+    inciting_aura_buff_id: str = INCITING_AURA_BUFF_ID,
+    excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
+) -> list[dict[str, object]]:
+    return [
+        {
+            "old": "BOae",
+            "new": inciting_aura_buff_id,
+            "mods": [
+                mod("fnam", "煽动光环"),
+                mod("ftip", "煽动光环"),
+                mod("fube", "友方建筑攻击速度 +50%。"),
+                mod("fart", ICON_INCITING_TOTEM),
+            ],
+        },
+        {
+            "old": "BOae",
+            "new": excellent_inciting_aura_buff_id,
+            "mods": [
+                mod("fnam", "卓越煽动光环"),
+                mod("ftip", "卓越煽动光环"),
+                mod("fube", "友方建筑攻击速度 +100%。"),
+                mod("fart", ICON_INCITING_TOTEM),
+            ],
+        },
+    ]
+
+
+def inciting_totem_item_entry() -> dict[str, object]:
+    tooltip = (
+        "|cff6295E3卓越集团 Alpha 工程终端|r|n"
+        "|cffaeaeae携带时强化周围友方建筑|r|n|n"
+        "|cfff23333部署工程机器人|r|n"
+        "召唤工程机器人，持续 120 秒。|n"
+        "机器人可以建造 Alpha 工程枢纽与工程防御塔，"
+        "并自动施放狂乱。|n|n"
+        "|cff66ccff煽动光环|r|n"
+        "周围 900 范围内友方建筑攻击速度 +50%。|n|n"
+        "|cff66ccff科技权限|r|n"
+        "解锁 Delta 与 Alpha 防御科技。"
+    )
+    tooltip += (
+        "\n|cff66ccff机器人规格|r\n"
+        "每名玩家最多 1 台；每次携带 20 黄金或木材，"
+        "采金耗时 0.75 秒，伐木伤害 2，移动速度 270。"
+    )
+    return {
+        "old": "eagt",
+        "new": INCITING_TOTEM_ITEM_ID,
+        "mods": [
+            mod("unam", "|cff6295E3Alpha 工程终端|r"),
+            mod("utip", "Alpha 工程终端"),
+            mod("utub", tooltip),
+            mod("ides", tooltip),
+            mod(
+                "iabi",
+                INCITING_SUMMON_ABILITY_ID + "," + INCITING_AURA_ID,
+            ),
+            mod("icid", INCITING_SUMMON_ABILITY_ID),
+            mod("iico", ICON_INCITING_TOTEM),
+        ],
+    }
+
+
+def excellent_inciting_totem_item_entry() -> dict[str, object]:
+    tooltip = (
+        "|cffff8c00传说品质|r|n"
+        "|cffaeaeae最终强化后的工程核心|r|n|n"
+        "|cfff23333部署工程机器人|r|n"
+        "召唤卓越工程机器人，持续 180 秒，冷却 20 秒。|n"
+        "机器人可以建造、修理、采集黄金与木材，并自动施放狂乱。|n|n"
+        "|cff66ccff卓越煽动光环|r|n"
+        "周围 900 范围内友方建筑攻击速度 +100%。|n|n"
+        "|cff66ccff科技权限|r|n"
+        "解锁 Sigma、卓越与 Omega 防御科技。"
+    )
+    tooltip += (
+        "\n|cff66ccff机器人规格|r\n"
+        "每名玩家最多 2 台；首次召唤会清除已有 Alpha 机器人。"
+        "每次携带 30 黄金或木材，采金耗时 0.5 秒，"
+        "伐木伤害 3，移动速度 320。"
+    )
+    return {
+        "old": "eagt",
+        "new": EXCELLENT_INCITING_TOTEM_ITEM_ID,
+        "mods": [
+            mod("unam", "|cffff8c00卓越工程终端|r"),
+            mod("utip", "卓越工程终端"),
+            mod("utub", tooltip),
+            mod("ides", tooltip),
+            mod(
+                "iabi",
+                EXCELLENT_INCITING_SUMMON_ABILITY_ID
+                + ","
+                + EXCELLENT_INCITING_AURA_ID,
+            ),
+            mod("icid", EXCELLENT_INCITING_SUMMON_ABILITY_ID),
+            mod("iico", ICON_INCITING_TOTEM),
+            mod("icla", "Artifact"),
+            mod("ilev", 8),
+            mod("ifil", "Chest_Legendary.mdx"),
+        ],
+    }
+
+
+def synthesis_ability_entry() -> dict[str, object]:
+    description = (
+        "\u5929\u8d4b\u89c9\u9192\u65f6\u9aa4\u7136\u51fa\u73b0\u7684"
+        "\u5947\u5f02\u77f3\u5934\u3002|n"
+        "\u6572\u51fb\u77f3\u9762\uff0c\u9690\u7ea6\u53ef\u89c1"
+        "\u201c\u8d6b\u62c9\u8fea\u514b\u65b9\u5757\u201d\u7684\u53e4\u7eb9\u3002"
+    )
+    return ability_entry(
+        SYNTHESIS.STONE_ABILITY_ID,
+        "ANcl",
+        "\u79d8\u77f3",
+        description,
+        icon=ICON_SYNTHESIS,
+        extra=[
+            mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
+            mod("Ncl2", 0, level=1, column=2),
+            mod("Ncl3", 1, level=1, column=3),
+            mod("Ncl4", 0.0, O.T_UNREAL, level=1, column=4),
+            mod("Ncl5", 0, level=1, column=5),
+            mod("Ncl6", "synthesis", level=1, column=6),
+            mod("acdn", 0.5, O.T_UNREAL, level=1),
+            mod("amcs", 0, level=1),
+            mod("acat", "", O.T_STRING),
+        ],
+    )
+
+
+def synthesis_marker_entry() -> dict[str, object]:
+    return attribute_entry(
+        SYNTHESIS.UNLOCK_MARKER_ID,
+        "Synthesis Unlock",
+        ICON_SYNTHESIS,
+        (0, 0, 0),
+    )
+
+
+def synthesis_stone_item_entry() -> dict[str, object]:
+    tooltip = (
+        "\u5929\u8d4b\u89c9\u9192\u65f6\u9aa4\u7136\u51fa\u73b0\u7684"
+        "\u5947\u5f02\u77f3\u5934\u3002|n"
+        "\u6572\u51fb\u77f3\u9762\uff0c\u9690\u7ea6\u53ef\u89c1"
+        "\u201c\u8d6b\u62c9\u8fea\u514b\u65b9\u5757\u201d\u7684\u53e4\u7eb9\u3002"
+    )
+    return {
+        "old": "engs",
+        "new": SYNTHESIS.STONE_ITEM_ID,
+        "mods": [
+            mod("unam", "|cff6295E3\u79d8\u77f3|r"),
+            mod("utip", "\u79d8\u77f3"),
+            mod("utub", tooltip),
+            mod("ides", tooltip),
+            mod("iabi", SYNTHESIS.STONE_ABILITY_ID),
+            mod("icid", SYNTHESIS.STONE_ABILITY_ID),
+            mod("iico", ICON_SYNTHESIS),
+            mod("icla", "Miscellaneous"),
+            mod("ilev", 0),
+            mod("igol", 0),
+            mod("ihtp", 1),
+            mod("iusa", 1),
+            mod("idro", 0),
+            mod("ipaw", 0),
+            mod("isel", 0),
+        ],
+    }
 
 
 def sealed_artifact_ability_entries() -> list[dict[str, object]]:
@@ -999,9 +1295,10 @@ def artifact_contract_talent_entries() -> list[dict[str, object]]:
         ),
         marker_talent_entry(
             "T502",
-            "均衡契约",
-            ICON_BALANCED_ATTRIBUTE,
-            "力量、敏捷、智力各 +8。",
+            "Alpha 工程终端",
+            ICON_INCITING_TOTEM,
+            "获得物品：Alpha 工程终端。"
+            "|n解锁 Delta 与 Alpha 防御科技。",
         ),
         marker_talent_entry(
             "T503",
@@ -1011,6 +1308,8 @@ def artifact_contract_talent_entries() -> list[dict[str, object]]:
                 "力量、敏捷、智力总值各提高一倍。"
                 ""
                 "原位替换为完整神器。"
+                "|n若持有 Alpha 工程终端，"
+                "原位替换为卓越工程终端。"
         ),
         marker_talent_entry(
             "T504",
@@ -1031,6 +1330,9 @@ def build_entries(
     breakthrough_buff_id: str = BREAKTHROUGH_BUFF_ID_BASE,
     melee_hero_talents: bool = False,
     artifact_contract: bool = False,
+    inciting_aura_buff_id: str = INCITING_AURA_BUFF_ID,
+    excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
+    item_synthesis: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         *[
@@ -1284,6 +1586,31 @@ def build_entries(
     ]
     if artifact_contract:
         entries.extend(sealed_artifact_ability_entries())
+        inciting_entries = inciting_aura_entries(
+            inciting_aura_buff_id,
+            excellent_inciting_aura_buff_id,
+        )
+        for aura_entry in inciting_entries:
+            if str(aura_entry["new"]) != EXCELLENT_INCITING_SUMMON_ABILITY_ID:
+                continue
+            updated_mods = []
+            for aura_mod in aura_entry["mods"]:
+                if aura_mod[0] == "aub1":
+                    updated_mods.append(
+                        mod(
+                            "aub1",
+                            "召唤卓越工程机器人，持续 180 秒，冷却 20 秒，"
+                            "每名玩家最多 2 台。"
+                            "首次召唤会清除已有 Alpha 机器人。"
+                            "每次携带 30 黄金或木材，采金耗时 0.5 秒，"
+                            "伐木伤害 3，移动速度 320。",
+                            level=1,
+                        )
+                    )
+                else:
+                    updated_mods.append(aura_mod)
+            aura_entry["mods"] = updated_mods
+        entries.extend(inciting_entries)
         entries.extend(artifact_contract_talent_entries())
         entries.extend(artifact_contract_child_entries())
     if melee_hero_talents:
@@ -1297,6 +1624,11 @@ def build_entries(
             ],
             *demon_hunter_node_entries(),
             demon_hunter_speed_entry(),
+        ])
+    if item_synthesis:
+        entries.extend([
+            synthesis_marker_entry(),
+            synthesis_ability_entry(),
         ])
     return entries
 
@@ -1434,6 +1766,7 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
 
 def build_item_entries(
     artifact_contract: bool = False,
+    item_synthesis: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         backpack_entry(
@@ -1444,6 +1777,10 @@ def build_item_entries(
     ]
     if artifact_contract:
         entries.extend(sealed_artifact_item_entries())
+        entries.append(inciting_totem_item_entry())
+        entries.append(excellent_inciting_totem_item_entry())
+    if item_synthesis:
+        entries.append(synthesis_stone_item_entry())
     return entries
 
 
@@ -1463,6 +1800,9 @@ def write_talent_objects(
     breakthrough_buff_id: str = BREAKTHROUGH_BUFF_ID_BASE,
     melee_hero_talents: bool = False,
     artifact_contract: bool = False,
+    inciting_aura_buff_id: str = INCITING_AURA_BUFF_ID,
+    excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
+    item_synthesis: bool = False,
 ) -> None:
     data = DOBJ.write_objects_bytes(
         3,
@@ -1472,6 +1812,9 @@ def write_talent_objects(
                 breakthrough_buff_id,
                 melee_hero_talents,
                 artifact_contract,
+                inciting_aura_buff_id,
+                excellent_inciting_aura_buff_id,
+                item_synthesis,
             )
         ],
         True,
@@ -1481,20 +1824,55 @@ def write_talent_objects(
         2,
         [
             doctor_object(entry)
-            for entry in build_item_entries(artifact_contract)
+            for entry in build_item_entries(
+                artifact_contract,
+                item_synthesis,
+            )
         ],
         False,
     )
     item_path.write_bytes(item_data)
+    buff_entries = breakthrough_buff_entries(breakthrough_buff_id)
+    if artifact_contract:
+        buff_entries.extend(
+            inciting_aura_buff_entries(
+                inciting_aura_buff_id,
+                excellent_inciting_aura_buff_id,
+            )
+        )
     buff_data = DOBJ.write_objects_bytes(
         2,
-        [
-            doctor_object(entry)
-            for entry in breakthrough_buff_entries(breakthrough_buff_id)
-        ],
+        [doctor_object(entry) for entry in buff_entries],
         False,
     )
     buff_path.write_bytes(buff_data)
+
+
+def prepare_artifact_contract_script(
+    work: Path,
+    *,
+    item_synthesis: bool = False,
+) -> Path:
+    target = work / "talent-script"
+    shutil.copytree(TALENT_SCRIPT, target)
+    globals_path = target / "g.j"
+    text = globals_path.read_text(encoding="utf-8")
+    updated, count = re.subn(
+        r"(?m)^boolean TT_ARTIFACT_CONTRACT = (?:true|false)$",
+        "boolean TT_ARTIFACT_CONTRACT = true",
+        text,
+    )
+    if count != 1:
+        raise ValueError(
+            "talent global TT_ARTIFACT_CONTRACT anchor is not unique"
+        )
+    globals_path.write_text(updated, encoding="utf-8", newline="\n")
+    SYNTHESIS.patch_talent_script(
+        target,
+        enabled=item_synthesis,
+        recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
+    )
+    return target
 
 
 def run_full_port(
@@ -1506,6 +1884,10 @@ def run_full_port(
     talent_buff: Path,
     object_source: Path,
 ) -> None:
+    talent_script = prepare_artifact_contract_script(
+        work.parent,
+        item_synthesis=True,
+    )
     env = dict(os.environ)
     env.update({
         "PYTHONUTF8": "1",
@@ -1526,13 +1908,16 @@ def run_full_port(
         "--output",
         str(output),
         "--extra-script",
-        str(TALENT_SCRIPT),
+        str(talent_script),
         "--extra-object",
         "w3a=" + str(talent_ability),
         "--extra-object",
         "w3t=" + str(talent_item),
         "--extra-object",
         "w3h=" + str(talent_buff),
+        "--new-backpack",
+        "--new-backpack-panels",
+        "inventory,equipment,stats,talents",
         "--suppress-source-backpack-auto",
     ]
     result = subprocess.run(
@@ -1599,6 +1984,58 @@ def verify(output: Path) -> None:
     for ident in ("I103", "I105", "I106"):
         if ident not in items:
             raise SystemExit("artifact missing: " + ident)
+    synthesis_item = items.get(SYNTHESIS.STONE_ITEM_ID)
+    if synthesis_item is None or synthesis_item["old"] != "engs":
+        raise SystemExit(
+            "synthesis stone is missing or has the wrong base"
+        )
+    synthesis_item_fields = {
+        m[0]: (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        for m in synthesis_item["mods"]
+    }
+    if (
+        synthesis_item_fields.get("iabi")
+        != SYNTHESIS.STONE_ABILITY_ID
+        or synthesis_item_fields.get("icid")
+        != SYNTHESIS.STONE_ABILITY_ID
+        or synthesis_item_fields.get("iusa") != 1
+        or synthesis_item_fields.get("idro") != 0
+    ):
+        raise SystemExit("synthesis stone fields are incorrect")
+    if SYNTHESIS.STONE_ABILITY_ID not in abilities:
+        raise SystemExit("synthesis item ability is missing")
+    if SYNTHESIS.UNLOCK_MARKER_ID not in abilities:
+        raise SystemExit("synthesis unlock marker is missing")
+    inciting_item = items.get(INCITING_TOTEM_ITEM_ID)
+    if inciting_item is None or inciting_item["old"] != "eagt":
+        raise SystemExit("inciting totem item is missing or has the wrong base")
+    inciting_item_fields = {
+        m[0]: (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        for m in inciting_item["mods"]
+    }
+    expected_inciting_iabi = (
+        INCITING_SUMMON_ABILITY_ID + "," + INCITING_AURA_ID
+    )
+    if inciting_item_fields.get("iabi") != expected_inciting_iabi:
+        raise SystemExit("inciting totem ability list is incorrect")
+    if inciting_item_fields.get("icid") != INCITING_SUMMON_ABILITY_ID:
+        raise SystemExit("inciting totem cooldown id is incorrect")
+    if buffs.get(INCITING_AURA_BUFF_ID) != "BOae":
+        raise SystemExit("inciting aura buff is missing or has the wrong base")
+    if b"boolean TT_ARTIFACT_CONTRACT = true" not in script:
+        raise SystemExit("artifact contract runtime switch is not enabled")
+    if b"boolean TT_ITEM_SYNTHESIS = true" not in script:
+        raise SystemExit("item synthesis runtime switch is not enabled")
+    if b"set SYN_RECIPE_COUNT = 0" in script:
+        raise SystemExit("item synthesis recipes were not compiled")
     for index in range(HERO_POOL_SIZE):
         for _mode in (False,):
             talent = talent_pool_id(index)
@@ -1623,7 +2060,11 @@ def verify(output: Path) -> None:
                 raise SystemExit("wrong tier count: " + talent)
             for tier in range(TIER_COUNT):
                 expected = ",".join(
-                    tier_node_id(tier, choice)
+                    tier_node_id(
+                        tier,
+                        choice,
+                        artifact_contract=True,
+                    )
                     for choice in range(3)
                 )
                 if master_fields.get(("aabi", tier + 1)) != expected:
@@ -1937,6 +2378,7 @@ def verify(output: Path) -> None:
         "W076": "BOac",
         "W077": "BOae",
         "A101": "B641",
+        INCITING_AURA_ID: INCITING_AURA_BUFF_ID,
     }
     for ident, expected_buff in expected_aura_buffs.items():
         entry = abilities.get(ident)
@@ -1953,6 +2395,60 @@ def verify(output: Path) -> None:
                 "%s buff mismatch: %r != %r"
                 % (ident, actual_buff, expected_buff)
             )
+    inciting_aura = abilities.get(INCITING_AURA_ID)
+    if inciting_aura is None or inciting_aura[1] != "AIae":
+        raise SystemExit("inciting aura is missing or has the wrong base")
+    inciting_fields = {}
+    for m in inciting_aura[2]:
+        value = (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        inciting_fields[m[0]] = value
+        inciting_fields[(m[0], m[2])] = value
+    if "structure" not in str(inciting_fields.get("atar", "")):
+        raise SystemExit("inciting aura does not target structures")
+    if abs(float(inciting_fields.get("Oae1", -1.0))) > 0.000001:
+        raise SystemExit("inciting aura movement speed bonus is not zero")
+    if abs(float(inciting_fields.get("Oae2", -1.0)) - 0.5) > 0.000001:
+        raise SystemExit("inciting aura attack speed bonus is not 50%")
+    if abs(float(inciting_fields.get("aare", -1.0)) - 900.0) > 0.000001:
+        raise SystemExit("inciting aura radius is not 900")
+    excellent_aura = abilities.get(EXCELLENT_INCITING_AURA_ID)
+    if excellent_aura is None or excellent_aura[1] != "AIae":
+        raise SystemExit("excellent terminal aura is missing or has the wrong base")
+    excellent_fields = {
+        m[0]: m[4].decode("utf-8", "replace")
+        if isinstance(m[4], bytes)
+        else m[4]
+        for m in excellent_aura[2]
+    }
+    if abs(float(excellent_fields.get("Oae2", -1.0)) - 1.0) > 0.000001:
+        raise SystemExit("excellent terminal attack speed bonus is not 100%")
+    if excellent_fields.get("abuf") != EXCELLENT_INCITING_AURA_BUFF_ID:
+        raise SystemExit("excellent terminal aura has the wrong buff")
+    excellent_summon = abilities.get(EXCELLENT_INCITING_SUMMON_ABILITY_ID)
+    if excellent_summon is None or excellent_summon[1] != "AIsh":
+        raise SystemExit("excellent robot summon is missing or has the wrong base")
+    excellent_summon_fields = {
+        m[0]: (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        for m in excellent_summon[2]
+    }
+    if str(excellent_summon_fields.get("Osf1")) != "hB0F":
+        raise SystemExit("excellent robot summon has the wrong unit")
+    if abs(float(excellent_summon_fields.get("adur", -1.0)) - 180.0) > 0.000001:
+        raise SystemExit("excellent robot duration is not 180")
+    if abs(float(excellent_summon_fields.get("acdn", -1.0)) - 20.0) > 0.000001:
+        raise SystemExit("excellent robot cooldown is not 20")
+    if EXCELLENT_INCITING_TOTEM_ITEM_ID not in items:
+        raise SystemExit("excellent engineering terminal item is missing")
+    if "I10C" in items:
+        raise SystemExit("obsolete overload terminal item remains")
     base_backpack = items.get("B30B")
     if base_backpack is None:
         raise SystemExit("base B30B missing")
@@ -1983,12 +2479,21 @@ def verify(output: Path) -> None:
         b"function TT_SyncTalentChildren takes unit u returns nothing",
         b"function TT_PrimaryAttributeCode takes unit u returns integer",
         b"function TT_SyncContractAttributeTalents takes unit u returns nothing",
+        b"function TT_GrantIncitingTotem takes unit u returns nothing",
+        b"function TT_SyncIncitingTotemTier takes unit u returns nothing",
+        b"function TT_SyncEngineeringAuthorization takes unit u returns nothing",
+        b"function TT_ReplaceIncitingTotemItem takes unit u, item oldItem, integer newId, integer container, integer slot returns nothing",
         b"function TT_SealedArtifactForPrimary takes unit u returns integer",
         b"call TT_SyncTalentPassive(u, 'T250', focused and primary == 1)",
-        b"call TT_SyncTalentPassive(u, 'T259', balanced and doubled)",
         b"call TT_GrantArtifact(u, TT_SealedArtifactForPrimary(u))",
+        b"if GetUnitAbilityLevel(u, 'T502') > 0 then",
+        b"call TT_GrantIncitingTotem(u)",
+        b"call TT_SyncIncitingTotemTier(u)",
+        b"call TT_SyncEngineeringAuthorization(u)",
+        b"call SetPlayerTechResearched(p, 'R0EV', 1)",
         b"if GetUnitAbilityLevel(u, 'T500') > 0 and GetUnitAbilityLevel(u, 'T503') > 0 then",
         b"call TT_GrantUnsealItem(u)",
+        b"call UnitRemoveAbility(u, 'T482')",
         b"call TT_SyncTalentPassive(u, 'T210', vampiric)",
         b"call TT_SyncTalentPassive(u, 'T211', vampiric)",
         b"call TT_SyncTalentPassive(u, 'T212', critical)",
@@ -2184,11 +2689,18 @@ def main() -> int:
         raise SystemExit("output exists")
     if work.exists() and any(work.iterdir()):
         raise SystemExit("work is not empty")
+    SYNTHESIS.load_recipes()
     work.mkdir(parents=True, exist_ok=True)
     talent_ability = work / "talent.w3a"
     talent_item = work / "talent.w3t"
     talent_buff = work / "talent.w3h"
-    write_talent_objects(talent_ability, talent_item, talent_buff)
+    write_talent_objects(
+        talent_ability,
+        talent_item,
+        talent_buff,
+        artifact_contract=True,
+        item_synthesis=True,
+    )
     run_full_port(
         source,
         output,

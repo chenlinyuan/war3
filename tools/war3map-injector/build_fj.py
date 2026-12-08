@@ -68,6 +68,14 @@ if os.path.isfile(skill_path):
 # 读取单位列表 (id<TAB>name<TAB>armor)
 units = []
 unit_path = os.path.join(BASE_DIR, "_unitids.txt")
+if not ITEMS_ONLY:
+    has_rows = False
+    if os.path.isfile(unit_path):
+        with open(unit_path, encoding="utf-8", errors="replace") as fh:
+            has_rows = any(line.strip() for line in fh)
+    bundled_units = os.path.join(HERE, "_unitids.txt")
+    if not has_rows and os.path.isfile(bundled_units):
+        unit_path = bundled_units
 if os.path.isfile(unit_path):
     with open(unit_path, encoding="utf-8") as fh:
         for line in fh:

@@ -289,7 +289,7 @@ endfunction
 
 function WG_ListWings takes player p returns nothing
     // >>> GENERATED:BEGIN wing_list (wings_config.py) >>>
-    call WG_Message(p, "翅膀: I100 堕落天使之翼 / I101 炽天使之翼 / I102 恶魔之翼 / I104 星魂之力 / I130 试穿·纯白羽翼 / I131 试穿·冰蓝天使翼 / I132 试穿·彩虹羽翼 / I133 试穿·暗红骨翼 / I134 试穿·末日守卫翼")
+    call WG_Message(p, "翅膀: I100 堕落天使之翼 / I101 炽天使之翼 / I102 恶魔之翼 / I104 星魂之力")
     // >>> GENERATED:END wing_list <<<
     call WG_Message(p, "用法: wing <名称或ID>")
 endfunction
@@ -821,16 +821,6 @@ function WG_GiveWingByName takes player p, string key returns nothing
         call WG_AddWing(p, 'I102')
     elseif WG_StrEqCI(key, "星魂之力") or WG_StrEqCI(key, "i104") then
         call WG_AddWing(p, 'I104')
-    elseif WG_StrEqCI(key, "试穿·纯白羽翼") or WG_StrEqCI(key, "i130") then
-        call WG_AddWing(p, 'I130')
-    elseif WG_StrEqCI(key, "试穿·冰蓝天使翼") or WG_StrEqCI(key, "i131") then
-        call WG_AddWing(p, 'I131')
-    elseif WG_StrEqCI(key, "试穿·彩虹羽翼") or WG_StrEqCI(key, "i132") then
-        call WG_AddWing(p, 'I132')
-    elseif WG_StrEqCI(key, "试穿·暗红骨翼") or WG_StrEqCI(key, "i133") then
-        call WG_AddWing(p, 'I133')
-    elseif WG_StrEqCI(key, "试穿·末日守卫翼") or WG_StrEqCI(key, "i134") then
-        call WG_AddWing(p, 'I134')
     // >>> GENERATED:END wing_names <<<
     else
         call WG_Message(p, "未找到翅膀: " + key + "（输入 wings 查看列表）")
@@ -1340,42 +1330,7 @@ function WG_InitData takes nothing returns nothing
     // 模型再放大 20% (玩家反馈偏小): 凤凰 0.78 -> 0.936, 龙 0.84 -> 1.008
     //   注意: 只放大坐骑本体; 召唤的小龙仍是 48%(绝对), 所以相对坐骑会更小一点。
     // >>> GENERATED:BEGIN mount_table (wings_config.py) >>>
-    set wg_eggCount = 5
-    set wg_eggItem[0] = 'I110'
-    set wg_eggUnit[0] = 'h01D'
-    set wg_eggOffItem[0] = 'I120'
-    set wg_eggName[0] = "火凤凰"
-    set wg_eggHeight[0] = WG_MOUNT_H
-    set wg_eggHeroHeight[0] = WG_HERO_H + 15.0
-    set wg_eggScale[0] = 0.936
-    set wg_eggItem[1] = 'I111'
-    set wg_eggUnit[1] = 'n02N'
-    set wg_eggOffItem[1] = 'I121'
-    set wg_eggName[1] = "蓝龙"
-    set wg_eggHeight[1] = WG_MOUNT_H
-    set wg_eggHeroHeight[1] = WG_HERO_H
-    set wg_eggScale[1] = 1.008
-    set wg_eggItem[2] = 'I112'
-    set wg_eggUnit[2] = 'n02M'
-    set wg_eggOffItem[2] = 'I122'
-    set wg_eggName[2] = "黑龙"
-    set wg_eggHeight[2] = WG_MOUNT_H
-    set wg_eggHeroHeight[2] = WG_HERO_H
-    set wg_eggScale[2] = 1.008
-    set wg_eggItem[3] = 'I113'
-    set wg_eggUnit[3] = 'n02P'
-    set wg_eggOffItem[3] = 'I123'
-    set wg_eggName[3] = "红龙"
-    set wg_eggHeight[3] = WG_MOUNT_H
-    set wg_eggHeroHeight[3] = WG_HERO_H + 5.0
-    set wg_eggScale[3] = 1.008
-    set wg_eggItem[4] = 'I114'
-    set wg_eggUnit[4] = 'n02L'
-    set wg_eggOffItem[4] = 'I124'
-    set wg_eggName[4] = "青铜龙"
-    set wg_eggHeight[4] = WG_MOUNT_H
-    set wg_eggHeroHeight[4] = WG_HERO_H
-    set wg_eggScale[4] = 1.008
+    set wg_eggCount = 0
     // >>> GENERATED:END mount_table <<<
     // 骑手槽位表: 英雄句柄 -> 槽位 (按英雄记状态, 见 WG_SlotOf)
     if wg_slotTable == null then
@@ -1386,7 +1341,7 @@ function WG_InitData takes nothing returns nothing
     //   ⚠ 翅膀物品里只放 主动+加速+模型(物品技能列表有 4 个上限);
     //     光环/被动装进下面的"隐藏魔法书", 由 WG_WingSync 加到英雄身上并隐藏。
     // >>> GENERATED:BEGIN wing_table (wings_config.py) >>>
-    set wg_wingCount = 9
+    set wg_wingCount = 4
     set wg_wingItem[0] = 'I100'
     set wg_wingBook[0] = 'W080'
     set wg_wingBook2[0] = 0
@@ -1403,26 +1358,6 @@ function WG_InitData takes nothing returns nothing
     set wg_wingBook[3] = 0
     set wg_wingBook2[3] = 0
     set wg_wingName[3] = "星魂之力"
-    set wg_wingItem[4] = 'I130'
-    set wg_wingBook[4] = 0
-    set wg_wingBook2[4] = 0
-    set wg_wingName[4] = "试穿·纯白羽翼"
-    set wg_wingItem[5] = 'I131'
-    set wg_wingBook[5] = 0
-    set wg_wingBook2[5] = 0
-    set wg_wingName[5] = "试穿·冰蓝天使翼"
-    set wg_wingItem[6] = 'I132'
-    set wg_wingBook[6] = 0
-    set wg_wingBook2[6] = 0
-    set wg_wingName[6] = "试穿·彩虹羽翼"
-    set wg_wingItem[7] = 'I133'
-    set wg_wingBook[7] = 0
-    set wg_wingBook2[7] = 0
-    set wg_wingName[7] = "试穿·暗红骨翼"
-    set wg_wingItem[8] = 'I134'
-    set wg_wingBook[8] = 0
-    set wg_wingBook2[8] = 0
-    set wg_wingName[8] = "试穿·末日守卫翼"
     // >>> GENERATED:END wing_table <<<
 endfunction
 
@@ -2129,12 +2064,12 @@ function WG_HandInitialUnit takes nothing returns nothing
     call WG_HandSyncUnit(GetEnumUnit())
 endfunction
 
-function WG_IsFingerSoulTarget takes unit caster, unit target returns boolean
+function WG_IsFingerSoulEligible takes unit caster, unit target returns boolean
     local integer ownerId
     if caster == null or target == null then
         return false
     endif
-    if GetUnitTypeId(target) == 0 or GetWidgetLife(target) > 0.405 then
+    if GetUnitTypeId(target) == 0 or GetWidgetLife(target) <= 0.405 then
         return false
     endif
     if IsUnitType(target, UNIT_TYPE_STRUCTURE) or IsUnitType(target, UNIT_TYPE_MECHANICAL) then
@@ -2200,6 +2135,9 @@ function WG_OnFinger takes nothing returns nothing
     local real refund
     local lightning bolt
     local timer t
+    local boolean awardSoul = false
+    local boolean targetKilled = false
+    local integer soulChance
     if abilityId != WG_FINGER_ABILITY and abilityId != WG_SEALED_FINGER_ABILITY then
         set caster = null
         return
@@ -2267,13 +2205,23 @@ function WG_OnFinger takes nothing returns nothing
         set t = null
         set bolt = null
     endif
+    if WG_HAND_SOUL_GAIN > 0 and WG_HasHandItem(caster) and WG_IsFingerSoulEligible(caster, target) then
+        set soulChance = WG_FingerSoulChance(caster, target)
+        set awardSoul = GetRandomInt(1, 100) <= soulChance
+    endif
+    call SetUnitExploded(target, true)
     call UnitDamageTarget(caster, target, dmg, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
-    if WG_HAND_SOUL_GAIN > 0 and WG_HasHandItem(caster) and WG_IsFingerSoulTarget(caster, target) then
-        if GetRandomInt(1, 100) <= WG_FingerSoulChance(caster, target) then
-            call SetHeroInt(caster, GetHeroInt(caster, false) + 1, true)
-            call WG_FingerSync(caster)
-            call WG_ShowFingerSoulGain(caster)
-        endif
+    if GetUnitTypeId(target) == 0 then
+        set targetKilled = true
+    elseif GetWidgetLife(target) <= 0.405 then
+        set targetKilled = true
+    else
+        call SetUnitExploded(target, false)
+    endif
+    if awardSoul and targetKilled then
+        call SetHeroInt(caster, GetHeroInt(caster, false) + 1, true)
+        call WG_FingerSync(caster)
+        call WG_ShowFingerSoulGain(caster)
     endif
     set caster = null
     set target = null

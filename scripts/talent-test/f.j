@@ -1629,16 +1629,15 @@ endfunction
 function TT_SyncContractAttributeTalents takes unit u returns nothing
     local integer primary = TT_PrimaryAttributeCode(u)
     local boolean focused = GetUnitAbilityLevel(u, 'T501') > 0
-    local boolean balanced = GetUnitAbilityLevel(u, 'T502') > 0
     local boolean doubled = GetUnitAbilityLevel(u, 'T503') > 0
     call TT_SyncTalentPassive(u, 'T250', focused and primary == 1)
     call TT_SyncTalentPassive(u, 'T251', focused and primary == 3)
     call TT_SyncTalentPassive(u, 'T252', focused and primary == 2)
-    call TT_SyncTalentPassive(u, 'T253', balanced)
+    call TT_SyncTalentPassive(u, 'T253', false)
     call TT_SyncTalentPassive(u, 'T254', focused and doubled and primary == 1)
     call TT_SyncTalentPassive(u, 'T255', focused and doubled and primary == 3)
     call TT_SyncTalentPassive(u, 'T256', focused and doubled and primary == 2)
-    call TT_SyncTalentPassive(u, 'T259', balanced and doubled)
+    call TT_SyncTalentPassive(u, 'T259', false)
 endfunction
 
 function TT_SyncTalentChildren takes unit u returns nothing
@@ -2131,6 +2130,62 @@ function TT_InventoryCountAll takes unit u, integer itemId returns integer
     return count
 endfunction
 
+function TT_IsBaseIncitingTotemItem takes integer itemId returns boolean
+    return itemId == 'I10B'
+endfunction
+
+function TT_IsExcellentIncitingTotemItem takes integer itemId returns boolean
+    return itemId == 'I10D'
+endfunction
+
+function TT_IsIncitingTotemItem takes integer itemId returns boolean
+    return TT_IsBaseIncitingTotemItem(itemId) or TT_IsExcellentIncitingTotemItem(itemId)
+endfunction
+
+function TT_IncitingTotemItemId takes unit u returns integer
+    if GetUnitAbilityLevel(u, 'T503') > 0 then
+        return 'I10D'
+    endif
+    return 'I10B'
+endfunction
+
+function TT_PlayerHasEngineeringAuthorization takes player p returns boolean
+    local integer i = 0
+    local unit h
+    loop
+        exitwhen i >= TT_HERO_COUNT or i >= 64
+        set h = TT_HEROES[i]
+        if TT_IsLiveHero(h) and GetOwningPlayer(h) == p and GetUnitAbilityLevel(h, 'T503') > 0 then
+            set h = null
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set h = null
+    return false
+endfunction
+
+function TT_SyncEngineeringAuthorization takes unit u returns nothing
+    local player p
+    local integer allowed = 0
+    if not TT_IsLiveHero(u) then
+        return
+    endif
+    set p = GetOwningPlayer(u)
+    call SetPlayerTechMaxAllowed(p, 'R0EV', 1)
+    if TT_PlayerHasEngineeringAuthorization(p) then
+        set allowed = 1
+        call SetPlayerTechResearched(p, 'R0EV', 1)
+    else
+        set allowed = 0
+        call SetPlayerTechResearched(p, 'R0EV', 0)
+    endif
+    call SetPlayerTechMaxAllowed(p, 'R0ES', allowed)
+    call SetPlayerTechMaxAllowed(p, 'R0ET', allowed)
+    call SetPlayerTechMaxAllowed(p, 'R0EU', allowed)
+    set p = null
+endfunction
+
 function TT_ClearTalentArtifact takes unit u returns nothing
     local integer i = 0
     local integer bagSize = 0
@@ -2141,7 +2196,7 @@ function TT_ClearTalentArtifact takes unit u returns nothing
     loop
         exitwhen i > 5
         set it = UnitItemInSlot(u, i)
-        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it))) then
+        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it)) or TT_IsIncitingTotemItem(GetItemTypeId(it))) then
             call UnitRemoveItem(u, it)
             call RemoveItem(it)
             set it = null
@@ -2153,7 +2208,7 @@ function TT_ClearTalentArtifact takes unit u returns nothing
     loop
         exitwhen i >= bagSize or i >= 30
         set it = UnitItemInBagSlot(u, i)
-        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it))) then
+        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it)) or TT_IsIncitingTotemItem(GetItemTypeId(it))) then
             call UnitRemoveItem(u, it)
             call RemoveItem(it)
             set it = null
@@ -2164,7 +2219,7 @@ function TT_ClearTalentArtifact takes unit u returns nothing
     loop
         exitwhen i >= 9
         set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
-        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it))) then
+        if it != null and (TT_IsArtifactItem(GetItemTypeId(it)) or TT_IsUnsealItem(GetItemTypeId(it)) or TT_IsIncitingTotemItem(GetItemTypeId(it))) then
             call UnitRemoveItem(u, it)
             call RemoveItem(it)
             set it = null
@@ -2983,8 +3038,10 @@ function TT_ResetTalents takes unit u returns nothing
     endloop
     call UnitRemoveAbility(u, TT_TalentAbilityId(259))
     call TT_ClearTalentArtifact(u)
+    call TT_SyncEngineeringAuthorization(u)
     call UnitRemoveAbility(u, 'T480')
     call UnitRemoveAbility(u, 'T481')
+    call UnitRemoveAbility(u, 'T482')
     call UnitAddAbility(u, talentId)
     call UnitMakeAbilityPermanent(u, true, talentId)
     set TT_AWARDED_MASK[heroIndex] = 0
@@ -3096,6 +3153,321 @@ function TT_ValidateTalentPoints takes unit u returns nothing
     endif
 endfunction
 
+// SYN_RECIPE_DATA_BEGIN
+function SYN_LoadRecipeData takes nothing returns nothing
+    set SYN_RECIPE_COUNT = 0
+endfunction
+// SYN_RECIPE_DATA_END
+
+function SYN_StoredStoneValid takes unit u returns boolean
+    local item it
+    if SYN_STATE_TABLE == null then
+        return false
+    endif
+    set it = LoadItemHandle(SYN_STATE_TABLE, GetHandleId(u), 0)
+    if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
+        set it = null
+        return true
+    endif
+    set it = null
+    return false
+endfunction
+
+function SYN_HasStone takes unit u returns boolean
+    local integer i = 0
+    local integer bagSize = 0
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    loop
+        exitwhen i > 5
+        set it = UnitItemInSlot(u, i)
+        if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
+            set it = null
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        set it = UnitItemInBagSlot(u, i)
+        if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
+            set it = null
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
+        if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
+            set it = null
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set it = null
+    return false
+endfunction
+
+function SYN_GrantStone takes unit u returns boolean
+    local real x
+    local real y
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    if SYN_HasStone(u) or SYN_StoredStoneValid(u) then
+        return false
+    endif
+    set x = GetUnitX(u)
+    set y = GetUnitY(u)
+    set it = CreateItem(SYN_STONE_ITEM_ID, x, y)
+    if it == null then
+        return false
+    endif
+    if not UnitAddItem(u, it) then
+        call SetItemPosition(it, x, y)
+    endif
+    call SaveItemHandle(SYN_STATE_TABLE, GetHandleId(u), 0, it)
+    set it = null
+    return true
+endfunction
+
+function SYN_EnsureHero takes unit u returns nothing
+    local boolean firstUnlock = false
+    if not TT_ITEM_SYNTHESIS then
+        return
+    endif
+    if not TT_IsTalentHero(u) then
+        return
+    endif
+    if GetUnitAbilityLevel(u, SYN_UNLOCK_MARKER_ID) == 0 then
+        if TT_ReadTierChoice(u, 0) <= 0 then
+            return
+        endif
+        call UnitAddAbility(u, SYN_UNLOCK_MARKER_ID)
+        call UnitMakeAbilityPermanent(u, true, SYN_UNLOCK_MARKER_ID)
+        call BlzUnitHideAbility(u, SYN_UNLOCK_MARKER_ID, true)
+        set firstUnlock = true
+    endif
+    call SYN_GrantStone(u)
+    if firstUnlock then
+        call TT_LogAppend("event=SYNTHESIS_UNLOCK hero=" + GetUnitName(u) + " owner=" + GetPlayerName(GetOwningPlayer(u)))
+        call TT_LogFlush()
+    endif
+endfunction
+
+function SYN_RecipeCanCraft takes unit u, integer recipeIndex returns boolean
+    local integer ingredientIndex = 0
+    local integer slot = 0
+    local integer need = 0
+    local integer have = 0
+    local integer itemId = 0
+    local item it = null
+    if recipeIndex < 0 or recipeIndex >= SYN_RECIPE_COUNT then
+        return false
+    endif
+    if SYN_RECIPE_UNIQUE[recipeIndex] == 1 and TT_InventoryCountAll(u, SYN_RECIPE_RESULT_ID[recipeIndex]) > 0 then
+        return false
+    endif
+    loop
+        exitwhen ingredientIndex >= SYN_RECIPE_ING_COUNT[recipeIndex]
+        set itemId = SYN_RECIPE_ING_ID[recipeIndex * 5 + ingredientIndex]
+        set need = SYN_RECIPE_ING_NEED[recipeIndex * 5 + ingredientIndex]
+        set have = 0
+        set slot = 0
+        loop
+            exitwhen slot > 5
+            set it = UnitItemInSlot(u, slot)
+            if it != null and GetItemTypeId(it) == itemId then
+                set have = have + 1
+            endif
+            set slot = slot + 1
+        endloop
+        if have < need then
+            set it = null
+            return false
+        endif
+        set ingredientIndex = ingredientIndex + 1
+    endloop
+    set it = null
+    return true
+endfunction
+
+function SYN_CollectConsumeItems takes unit u, integer recipeIndex returns boolean
+    local integer ingredientIndex = 0
+    local integer slot = 0
+    local integer need = 0
+    local integer itemId = 0
+    local item it = null
+    set SYN_CONSUME_COUNT = 0
+    loop
+        exitwhen ingredientIndex >= SYN_RECIPE_ING_COUNT[recipeIndex]
+        set itemId = SYN_RECIPE_ING_ID[recipeIndex * 5 + ingredientIndex]
+        set need = SYN_RECIPE_ING_NEED[recipeIndex * 5 + ingredientIndex]
+        set slot = 0
+        loop
+            exitwhen slot > 5 or need <= 0
+            set it = UnitItemInSlot(u, slot)
+            if it != null and GetItemTypeId(it) == itemId then
+                set SYN_CONSUME_ITEMS[SYN_CONSUME_COUNT] = it
+                set SYN_CONSUME_IDS[SYN_CONSUME_COUNT] = itemId
+                set SYN_CONSUME_COUNT = SYN_CONSUME_COUNT + 1
+                set need = need - 1
+            endif
+            set slot = slot + 1
+        endloop
+        if need > 0 then
+            set it = null
+            return false
+        endif
+        set ingredientIndex = ingredientIndex + 1
+    endloop
+    set it = null
+    return true
+endfunction
+
+function SYN_RestoreConsumedItems takes unit u, real x, real y returns nothing
+    local integer i = 0
+    local item it
+    loop
+        exitwhen i >= SYN_CONSUME_COUNT
+        set it = CreateItem(SYN_CONSUME_IDS[i], x, y)
+        if it != null and not UnitAddItem(u, it) then
+            call SetItemPosition(it, x, y)
+        endif
+        set i = i + 1
+    endloop
+    set it = null
+endfunction
+
+function SYN_RemoveCreatedItems takes unit u returns nothing
+    local integer i = 0
+    local item it
+    loop
+        exitwhen i >= SYN_CREATED_COUNT
+        set it = SYN_CREATED_ITEMS[i]
+        if it != null then
+            call UnitRemoveItem(u, it)
+            call RemoveItem(it)
+        endif
+        set SYN_CREATED_ITEMS[i] = null
+        set i = i + 1
+    endloop
+    set SYN_CREATED_COUNT = 0
+    set it = null
+endfunction
+
+function SYN_TryCraft takes unit u returns nothing
+    local integer recipeIndex = 0
+    local integer i = 0
+    local integer resultCount = 0
+    local real x = 0.0
+    local real y = 0.0
+    local item it = null
+    local boolean ok = true
+    if u == null or GetUnitTypeId(u) == 0 or not TT_IsTalentHero(u) then
+        return
+    endif
+    if SYN_RECIPE_COUNT <= 0 then
+        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_NO_RECIPES)
+        return
+    endif
+    loop
+        exitwhen recipeIndex >= SYN_RECIPE_COUNT
+        if SYN_RecipeCanCraft(u, recipeIndex) then
+            if not SYN_CollectConsumeItems(u, recipeIndex) then
+                call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_CHANGED)
+                return
+            endif
+            set x = GetUnitX(u)
+            set y = GetUnitY(u)
+            set i = 0
+            loop
+                exitwhen i >= SYN_CONSUME_COUNT
+                set it = SYN_CONSUME_ITEMS[i]
+                if it != null then
+                    call UnitRemoveItem(u, it)
+                    call RemoveItem(it)
+                endif
+                set SYN_CONSUME_ITEMS[i] = null
+                set i = i + 1
+            endloop
+            set SYN_CREATED_COUNT = 0
+            set resultCount = SYN_RECIPE_RESULT_COUNT[recipeIndex]
+            set i = 0
+            loop
+                exitwhen i >= resultCount
+                set it = CreateItem(SYN_RECIPE_RESULT_ID[recipeIndex], x, y)
+                if it == null then
+                    set ok = false
+                elseif UnitAddItem(u, it) then
+                    set SYN_CREATED_ITEMS[SYN_CREATED_COUNT] = it
+                    set SYN_CREATED_COUNT = SYN_CREATED_COUNT + 1
+                else
+                    call RemoveItem(it)
+                    set ok = false
+                endif
+                exitwhen not ok
+                set i = i + 1
+            endloop
+            if ok then
+                if SYN_RECIPE_UNIQUE[recipeIndex] == 1 then
+                    call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_WING_SUCCESS + SYN_RECIPE_LABEL[recipeIndex])
+                else
+                    call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_SUCCESS + SYN_RECIPE_LABEL[recipeIndex])
+                endif
+                call TT_LogAppend("event=SYNTHESIS_OK hero=" + GetUnitName(u) + " recipe=" + SYN_RECIPE_ID[recipeIndex] + " priority=" + I2S(SYN_RECIPE_PRIORITY[recipeIndex]))
+                call TT_LogFlush()
+            else
+                call SYN_RemoveCreatedItems(u)
+                call SYN_RestoreConsumedItems(u, x, y)
+                call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_FAILED)
+                call TT_LogAppend("event=SYNTHESIS_FAIL hero=" + GetUnitName(u) + " recipe=" + SYN_RECIPE_ID[recipeIndex])
+                call TT_LogFlush()
+            endif
+            set it = null
+            return
+        endif
+        set recipeIndex = recipeIndex + 1
+    endloop
+    call TT_LogAppend("event=SYNTHESIS_NO_MATCH hero=" + GetUnitName(u) + " recipes=" + I2S(SYN_RECIPE_COUNT))
+    call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_NO_MATCH)
+    call TT_LogFlush()
+    set it = null
+endfunction
+
+function SYN_OnItemUse takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local item used = GetManipulatedItem()
+    if u != null and used != null and GetItemTypeId(used) == SYN_STONE_ITEM_ID then
+        call TT_LogAppend("event=SYNTHESIS_USE hero=" + GetUnitName(u) + " item=" + I2S(GetItemTypeId(used)))
+        call TT_LogFlush()
+        call SYN_TryCraft(u)
+    endif
+    set u = null
+    set used = null
+endfunction
+
+function SYN_Init takes nothing returns nothing
+    if not TT_ITEM_SYNTHESIS or SYN_INITED then
+        return
+    endif
+    set SYN_INITED = true
+    set SYN_STATE_TABLE = InitHashtable()
+    call SYN_LoadRecipeData()
+    set SYN_USE_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(SYN_USE_TRIGGER, EVENT_PLAYER_UNIT_USE_ITEM)
+    call TriggerAddAction(SYN_USE_TRIGGER, function SYN_OnItemUse)
+    call TT_LogAppend("event=SYNTHESIS_INIT recipes=" + I2S(SYN_RECIPE_COUNT))
+    call TT_LogFlush()
+endfunction
+
 function TT_EnsureHeroNow takes unit u returns nothing
     local integer heroIndex
     if not TT_IsTalentHero(u) then
@@ -3125,6 +3497,7 @@ function TT_EnsureHeroNow takes unit u returns nothing
     call TT_SyncTalentChildren(u)
     call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
+    call SYN_EnsureHero(u)
     if GetUnitAbilityLevel(u, 'T405') > 0 then
         if TT_CAMPAIGN_NATIVE_POINTS_PENDING[heroIndex] then
             call TT_CampaignPreserveNativePoints(u, heroIndex)
@@ -3207,6 +3580,7 @@ function TT_ApplyTalentSelectionImmediate takes unit u, string reason returns no
     call TT_SyncTalentChildren(u)
     call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
+    call SYN_EnsureHero(u)
     call ExecuteFunc("TT_SyncArtifacts")
     call TT_LogAppend("event=TALENT_APPLY_IMMEDIATE hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " reason=" + reason + " actual=" + TT_ActualSelectionText(u))
     call TT_LogFlush()
@@ -3374,6 +3748,94 @@ function TT_GrantArtifact takes unit u, integer itemId returns nothing
     set it = null
 endfunction
 
+function TT_GrantIncitingTotem takes unit u returns nothing
+    local real x
+    local real y
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 or GetUnitAbilityLevel(u, 'T482') > 0 then
+        return
+    endif
+    set x = GetUnitX(u)
+    set y = GetUnitY(u)
+    set it = CreateItem(TT_IncitingTotemItemId(u), x, y)
+    if it != null and not UnitAddItem(u, it) then
+        call SetItemPosition(it, x, y)
+    endif
+    call UnitAddAbility(u, 'T482')
+    call UnitMakeAbilityPermanent(u, true, 'T482')
+    call BlzUnitHideAbility(u, 'T482', true)
+    set it = null
+endfunction
+
+function TT_ReplaceIncitingTotemItem takes unit u, item oldItem, integer newId, integer container, integer slot returns nothing
+    local real x = GetUnitX(u)
+    local real y = GetUnitY(u)
+    local item newItem
+    call UnitRemoveItem(u, oldItem)
+    call RemoveItem(oldItem)
+    if container == 1 then
+        if UnitAddItemToSlotById(u, newId, slot) then
+            return
+        endif
+    endif
+    set newItem = CreateItem(newId, x, y)
+    if newItem == null then
+        return
+    endif
+    if container == 3 and UnitEquipItem(u, newItem) then
+        set newItem = null
+        return
+    endif
+    if not UnitAddItem(u, newItem) then
+        call SetItemPosition(newItem, x, y)
+    endif
+    set newItem = null
+endfunction
+
+function TT_SyncIncitingTotemTier takes unit u returns nothing
+    local integer desired = TT_IncitingTotemItemId(u)
+    local integer i = 0
+    local integer bagSize = 0
+    local item it
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    loop
+        exitwhen i > 5
+        set it = UnitItemInSlot(u, i)
+        if it != null and TT_IsIncitingTotemItem(GetItemTypeId(it)) and GetItemTypeId(it) != desired then
+            call TT_ReplaceIncitingTotemItem(u, it, desired, 1, i)
+            set it = null
+            return
+        endif
+        set i = i + 1
+    endloop
+    set bagSize = UnitExtendedInventorySize(u)
+    set i = 0
+    loop
+        exitwhen i >= bagSize or i >= 30
+        set it = UnitItemInBagSlot(u, i)
+        if it != null and TT_IsIncitingTotemItem(GetItemTypeId(it)) and GetItemTypeId(it) != desired then
+            call TT_ReplaceIncitingTotemItem(u, it, desired, 2, i)
+            set it = null
+            return
+        endif
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 9
+        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
+        if it != null and TT_IsIncitingTotemItem(GetItemTypeId(it)) and GetItemTypeId(it) != desired then
+            call TT_ReplaceIncitingTotemItem(u, it, desired, 3, i)
+            set it = null
+            return
+        endif
+        set i = i + 1
+    endloop
+    set it = null
+endfunction
+
 function TT_GrantUnsealItem takes unit u returns nothing
     local real x
     local real y
@@ -3397,11 +3859,17 @@ function TT_SyncArtifactForUnit takes unit u returns nothing
     if not TT_IsLiveHero(u) then
         return
     endif
+    call SYN_EnsureHero(u)
     if TT_ARTIFACT_CONTRACT then
+        call TT_SyncEngineeringAuthorization(u)
         if GetUnitAbilityLevel(u, 'T480') == 0 and not TT_HasExclusiveArtifact(u) then
             if GetUnitAbilityLevel(u, 'T500') > 0 then
                 call TT_GrantArtifact(u, TT_SealedArtifactForPrimary(u))
             endif
+        endif
+        if GetUnitAbilityLevel(u, 'T502') > 0 then
+            call TT_GrantIncitingTotem(u)
+            call TT_SyncIncitingTotemTier(u)
         endif
         if GetUnitAbilityLevel(u, 'T500') > 0 and GetUnitAbilityLevel(u, 'T503') > 0 then
             call TT_GrantUnsealItem(u)
@@ -4229,5 +4697,6 @@ function TT_Init takes nothing returns nothing
     endif
     call TimerStart(CreateTimer(), 1.50, false, function TT_MarkStartReady)
     call TimerStart(CreateTimer(), 1.00, true, function TT_SyncPlayers)
+    call SYN_Init()
     set chatTrigger = null
 endfunction

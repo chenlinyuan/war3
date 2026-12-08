@@ -88,6 +88,7 @@ datas = [
         "tools/recover",
     ),
     (str(root / "scripts"), "scripts"),
+    (str(root / "synthesis"), "synthesis"),
     (str(root / "heroes"), "heroes"),
     (
         str(
@@ -144,6 +145,7 @@ for name in (
     "_patch_hm3w_name.py",
     "_patch_backpack_switch.py",
     "_campaign_patch_registry.py",
+    "_unitids.txt",
     "sfmpq_add_file.ps1",
 ):
     datas.append(

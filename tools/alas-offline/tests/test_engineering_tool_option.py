@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import sys
-import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -17,98 +15,54 @@ sys.path.insert(
 )
 
 import alas_offline  # noqa: E402
-import build_engineering_terminal  # noqa: E402
-from offline_core import OfflineBuilder  # noqa: E402
+import offline_core  # noqa: E402
 
 
 class EngineeringToolOptionTests(unittest.TestCase):
-    def test_builder_defaults_to_disabled(self) -> None:
-        builder = OfflineBuilder(lambda _text: None)
-
-        self.assertFalse(builder.engineering_terminal)
-
-    def test_builder_accepts_enabled_option(self) -> None:
-        builder = OfflineBuilder(
-            lambda _text: None,
-            engineering_terminal=True,
-        )
-
-        self.assertTrue(builder.engineering_terminal)
-
-    def test_cli_passes_engineering_switch(self) -> None:
-        captured = {}
-
-        class FakeBuilder:
-            def __init__(self, _log, **kwargs) -> None:
-                captured.update(kwargs)
-
-            def build(self, _source, _output, **_kwargs) -> None:
-                return None
-
-        with tempfile.TemporaryDirectory() as temp_name:
-            source = Path(temp_name) / "source.w3x"
-            output = Path(temp_name) / "output.w3x"
-            source.write_bytes(b"")
-            with patch.object(
-                alas_offline,
-                "OfflineBuilder",
-                FakeBuilder,
-            ):
-                result = alas_offline.run_cli(
-                    [
-                        "--cli",
-                        "--source",
-                        str(source),
-                        "--output",
-                        str(output),
-                        "--engineering-terminal",
-                    ]
-                )
-
-        self.assertEqual(result, 0)
-        self.assertTrue(captured["engineering_terminal"])
-
-    def test_gui_checkbox_defaults_off(self) -> None:
-        source = (APP_DIR / "alas_offline.py").read_text(
+    def test_public_engineering_upgrade_option_is_removed(self) -> None:
+        cli_source = (APP_DIR / "alas_offline.py").read_text(
             encoding="utf-8"
         )
 
-        self.assertIn(
-            "self.engineering_terminal_var = tk.BooleanVar(value=False)",
-            source,
-        )
-        self.assertIn(
-            "text=\"工程科技升级（JASS 地图/战役，默认关闭）\"",
-            source,
-        )
-        self.assertGreater(
-            source.index(
-                "engineering_row = ttk.Frame(options)"
-            ),
-            source.index(
-                "self.campaign_equipment_drops_hint_label.pack"
-            ),
+        self.assertNotIn("--engineering-terminal", cli_source)
+        self.assertNotIn("engineering_terminal_var", cli_source)
+        self.assertNotIn("工程科技升级", cli_source)
+
+    def test_artifact_contract_enables_engineering_automatically(self) -> None:
+        builder = offline_core.OfflineBuilder(
+            universal_talents=True,
+            new_backpack=True,
+            new_backpack_panels=("inventory", "stats", "talents"),
+            talent_tree="sealed-artifact-contract",
         )
 
-    def test_builder_routes_campaign_chapters_through_engineering(self) -> None:
-        core_source = (APP_DIR / "offline_core.py").read_text(
+        self.assertTrue(builder.talent_engineering)
+
+    def test_classic_talent_tree_does_not_enable_engineering(self) -> None:
+        builder = offline_core.OfflineBuilder(
+            universal_talents=True,
+            new_backpack=True,
+            new_backpack_panels=("inventory", "stats", "talents"),
+            talent_tree="classic",
+        )
+
+        self.assertFalse(builder.talent_engineering)
+
+    def test_builder_has_no_public_engineering_flag(self) -> None:
+        source = (APP_DIR / "offline_core.py").read_text(
             encoding="utf-8"
         )
 
-        self.assertTrue(
-            hasattr(
-                build_engineering_terminal,
-                "build_campaign",
-            )
+        self.assertNotIn("engineering_terminal: bool", source)
+        self.assertIn("self.talent_engineering", source)
+        self.assertIn("ENGINEERING_TERMINAL.build_map(", source)
+        self.assertNotIn(
+            "卓越工程终端天赋当前只支持 JASS 地图或战役",
+            source,
         )
         self.assertIn(
-            "ENGINEERING_TERMINAL.build_campaign(",
-            core_source,
-        )
-        self.assertIn("injected_chapters,", core_source)
-        self.assertIn(
-            'info.source_kind == "campaign"',
-            core_source,
+            "ENGINEERING_TERMINAL.validate_lua_script(script)",
+            source,
         )
 
 

@@ -1851,6 +1851,7 @@ def build_lua_module(
     campaign_loot: WILD_DROPS.CampaignDropProfile | None = None,
     output_suffix: str = "",
     extra_script: Path | None = None,
+    unit_info_script: Path | None = None,
 ) -> bytes:
     wing_globals = (WING_DIR / "g.j").read_text(encoding="utf-8")
     wing_functions = (WING_DIR / "f.j").read_text(encoding="utf-8")
@@ -1880,6 +1881,14 @@ def build_lua_module(
         extra_functions = (extra_script / "f.j").read_text(
             encoding="utf-8"
         )
+    if unit_info_script is not None:
+        unit_info_script = unit_info_script.resolve()
+        extra_globals += "\n\n" + (
+            unit_info_script / "g.j"
+        ).read_text(encoding="utf-8")
+        extra_functions += "\n\n" + (
+            unit_info_script / "f.j"
+        ).read_text(encoding="utf-8")
     wing_globals = wing_globals.replace(
         "boolean WG_ITEM_ACTIVE = false",
         "boolean WG_ITEM_ACTIVE = " + ("true" if item_active else "false"),
@@ -1980,6 +1989,8 @@ end
         and "function TT_Init takes" in extra_functions
     ):
         init_calls += '  __alasRunInit("TALENT", TT_Init)\n'
+    if "function ALUI_Init takes" in extra_functions:
+        init_calls += '  __alasRunInit("UNITINFO", ALUI_Init)\n'
     tail = tail.replace(
         '  __alasRunInit("TALENT", TT_Init)\n',
         init_calls,
@@ -2676,6 +2687,7 @@ def main() -> int:
     parser.add_argument("--campaign-loot-manifest", type=Path)
     parser.add_argument("--extra-object", action="append", default=[])
     parser.add_argument("--extra-lua-script-manifest", type=Path)
+    parser.add_argument("--unit-info-script", type=Path)
     parser.add_argument("--preserve-source", type=Path)
     parser.add_argument("--reforged-data", action="store_true")
     parser.add_argument("--new-backpack", action="store_true")
@@ -2799,6 +2811,17 @@ def main() -> int:
                     + str(script_dir)
                 )
             extra_scripts[CAMP.normalize_chapter_name(str(key))] = script_dir
+    unit_info_script: Path | None = None
+    if args.unit_info_script:
+        unit_info_script = args.unit_info_script.resolve()
+        if not all(
+            (unit_info_script / name).is_file()
+            for name in ("g.j", "f.j")
+        ):
+            raise SystemExit(
+                "unit-info Lua script directory is incomplete: "
+                + str(unit_info_script)
+            )
     module_command = (
         None
         if campaign_loot is not None
@@ -2921,8 +2944,13 @@ def main() -> int:
                 campaign_loot=loot_profile,
                 output_suffix=chapter.stem,
                 extra_script=extra_script,
+                unit_info_script=unit_info_script,
             )
-            if campaign_loot is not None or extra_script is not None
+            if (
+                campaign_loot is not None
+                or extra_script is not None
+                or unit_info_script is not None
+            )
             else (module_item if item_active else module_command)
         )
         if extra_script is not None:
@@ -2934,6 +2962,16 @@ def main() -> int:
             if b'__alasRunInit("TALENT", TT_Init)' not in module:
                 raise SystemExit(
                     "%s: universal talent Lua init is not guarded"
+                    % chapter.name
+                )
+        if unit_info_script is not None:
+            if b"function ALUI_Init()" not in module:
+                raise SystemExit(
+                    "%s: unit-info Lua init is missing" % chapter.name
+                )
+            if b'__alasRunInit("UNITINFO", ALUI_Init)' not in module:
+                raise SystemExit(
+                    "%s: unit-info Lua init is not guarded"
                     % chapter.name
                 )
         if backpack_runtime:

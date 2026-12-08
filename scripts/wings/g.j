@@ -36,7 +36,7 @@ timer wg_equipTimer = null
 //      （summon_count / summon_cd / summon_life）。**战役里把 summon_count 设 0 就关掉召唤。**
 // >>> GENERATED:BEGIN g_summon (wings_config.py) >>>
 // 每次英雄攻击最多召唤几只小龙（0 = 关掉召唤）
-integer WG_SUMMON_COUNT = 2
+integer WG_SUMMON_COUNT = 0
 // 召唤冷却（秒）
 real WG_SUMMON_CD = 15.0
 // 召唤物存活时间（秒）；0 = 不自动消失，只在下次召唤/卸下时替换
@@ -68,7 +68,7 @@ real WG_HERO_H = 144.0
 // 阿克蒙德之手的物品 ID（掠夺挂在它身上）
 // 1 = equipment skills are owned by the item; 0 = hero command card.
 boolean WG_ITEM_ACTIVE = false
-integer WG_HAND_ITEM = 'I000'
+integer WG_HAND_ITEM = 'I103'
 // 掠夺总开关（0 = 关掉这个被动）
 integer WG_PLUNDER_ENABLE = 1
 // 只掠夺最大生命 >= 这个值的单位（0 = 不限）
@@ -90,7 +90,7 @@ integer WG_HAND_SOUL_ELITE_CHANCE = 25
 integer WG_HAND_SOUL_MIN_LEVEL = 8
 real WG_HAND_SOUL_MIN_HP = 2000.0
 // --- 死亡之指（阿克蒙德之手的主动）---
-integer WG_FINGER_ABILITY = 'A000'
+integer WG_FINGER_ABILITY = 'A100'
 integer WG_SEALED_FINGER_ABILITY = 'A18C'
 // 对英雄/非英雄的伤害倍率（非英雄=翻倍）
 real WG_FINGER_HERO_MULT = 25.0
@@ -160,8 +160,8 @@ integer WG_AVATAR_DIVINE_DEFENSE = 6
 integer WG_AVATAR_CHAOS_ATTACK = 5
 integer WG_AVATAR_AIR_TARGET_FLAG = 2
 integer WG_AVATAR_MAGIC_IMMUNITY = 'Amim'
-real WG_AVATAR_DURATION = 45.0
-real WG_AVATAR_LIFE_COST_PCT = 0.5
+real WG_AVATAR_DURATION = 30.0
+real WG_AVATAR_LIFE_COST_PCT = 0.2
 real WG_AVATAR_ATTACK_SPEED_PCT = 1.0
 real WG_AVATAR_MOVE_SPEED_PCT = 1.0
 real WG_AVATAR_MODEL_SCALE_MULT = 3.0

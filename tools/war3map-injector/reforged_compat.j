@@ -199,6 +199,15 @@ endfunction
 function BlzSetSpecialEffectScale takes effect whichEffect, real scale returns nothing
 endfunction
 
+function BlzSetSpecialEffectPosition takes effect whichEffect, real x, real y, real z returns nothing
+endfunction
+
+function BlzSetSpecialEffectColor takes effect whichEffect, integer r, integer g, integer b returns nothing
+endfunction
+
+function BlzSetSpecialEffectAlpha takes effect whichEffect, integer alpha returns nothing
+endfunction
+
 function BlzSetSpecialEffectYaw takes effect whichEffect, real yaw returns nothing
 endfunction
 

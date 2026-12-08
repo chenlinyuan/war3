@@ -45,6 +45,17 @@ function IB_Unlock_Init takes nothing returns nothing
     call TriggerAddAction(t, function IB_Unlock_Act)
 endfunction
 """
+HELPER_NAMES = ("IB_Unlock_Cond", "IB_Unlock_Act", "IB_Unlock_Init")
+
+
+def has_complete_unlock_helper(text):
+    return all(
+        re.search(
+            r"(?m)^function[ \t]+%s[ \t]+takes[ \t]" % re.escape(name),
+            text,
+        )
+        for name in HELPER_NAMES
+    )
 
 
 def patch(text):
@@ -76,9 +87,16 @@ def patch(text):
     calls += "".join("    call SetUnitInvulnerable(%s, false)\n" % u for u in units)
     block = BLOCK_TMPL % {"q": goals[0], "calls": calls}
     out = text
-    m = re.search(r"(?m)^([ \t]*)call InitCustomTriggers\(\)[ \t]*\r?\n", out)
-    if m:
-        out = out[:m.end(0)] + "%scall IB_Unlock_Init()\n" % m.group(1) + out[m.end(0):]
+    helper_exists = has_complete_unlock_helper(out)
+    init_call = re.search(r"(?m)^[ \t]*call[ \t]+IB_Unlock_Init\(\)[ \t]*\r?$", out)
+    inserted_init = 0
+    if not init_call:
+        m = re.search(r"(?m)^([ \t]*)call InitCustomTriggers\(\)[ \t]*\r?\n", out)
+        if m:
+            out = out[:m.end(0)] + "%scall IB_Unlock_Init()\n" % m.group(1) + out[m.end(0):]
+            inserted_init = 1
+    if helper_exists:
+        return out, inserted_init
     anchor = re.search(r"(?m)^function[ \t]+main[ \t]+takes[ \t]", out)
     if anchor:
         out = out[:anchor.start()] + block + "\n" + out[anchor.start():]
@@ -86,7 +104,7 @@ def patch(text):
         first = re.search(r"(?m)^function[ \t]", out)
         pos = first.start() if first else 0
         out = out[:pos] + block + "\n" + out[pos:]
-    return out, 1 + len(units) + len(dests)
+    return out, inserted_init + 1 + len(units) + len(dests)
 
 
 def main():

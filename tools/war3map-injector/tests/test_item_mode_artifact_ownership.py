@@ -79,6 +79,22 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             has_sealed,
         )
 
+    def test_finger_kills_leave_no_corpse_and_preserve_soul_gain(self) -> None:
+        script = _script("scripts/wings/f.j")
+        finger = _function(script, "WG_OnFinger")
+
+        eligible = finger.index("WG_IsFingerSoulEligible(caster, target)")
+        explode = finger.index("call SetUnitExploded(target, true)")
+        damage = finger.index("call UnitDamageTarget(")
+        restore = finger.index("call SetUnitExploded(target, false)")
+
+        self.assertLess(eligible, explode)
+        self.assertLess(explode, damage)
+        self.assertLess(damage, restore)
+        self.assertIn("local boolean awardSoul = false", finger)
+        self.assertIn("local boolean targetKilled = false", finger)
+        self.assertIn("if awardSoul and targetKilled then", finger)
+
 
 if __name__ == "__main__":
     unittest.main()

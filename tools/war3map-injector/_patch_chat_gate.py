@@ -31,6 +31,36 @@ RX_COND = re.compile(r"TriggerAddCondition\(\s*(gg_trg_\w+)\s*,\s*Condition\(fun
 RX_QUEST = re.compile(r"IsQuest(?:Item)?Completed\(\s*(udg_\w+)\s*\)")
 
 
+def split_inline_comment(value):
+    """Split a JASS expression from a trailing // comment."""
+    in_string = False
+    escaped = False
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if escaped:
+            escaped = False
+        elif char == "\\" and in_string:
+            escaped = True
+        elif char == '"':
+            in_string = not in_string
+        elif not in_string and value.startswith("//", index):
+            return value[:index].rstrip(), value[index:].strip()
+        index += 1
+    return value.rstrip(), ""
+
+
+def has_null_guard(expression, variable):
+    escaped = re.escape(variable)
+    return bool(
+        re.search(
+            r"(?<!\w)(?:%s\s*!=\s*null|null\s*!=\s*%s)(?!\w)"
+            % (escaped, escaped),
+            expression,
+        )
+    )
+
+
 def patch(text):
     marks = [(m.start(), m.group(1)) for m in RX_FUNC.finditer(text)]
     spans = {}
@@ -59,13 +89,36 @@ def patch(text):
         if base < 0:
             continue
         seg = new[base:base + 4000]
-        m = re.search(r"(?m)^([ \t]*)return[ \t]+(.+?)[ \t]*\r?$", seg)
+        m = re.search(
+            r"(?m)^([ \t]*)return[ \t]+(.+?)[ \t]*(\r?\n|\Z)",
+            seg,
+        )
         if not m:
             continue
-        extra = "".join(" and %s != null" % v for v in sorted(vs))
+        expression, comment = split_inline_comment(m.group(2))
+        missing = [
+            value for value in sorted(vs)
+            if not has_null_guard(expression, value)
+        ]
+        if not missing:
+            continue
+        extra = "".join(" and %s != null" % value for value in missing)
+        note = "IB: quest handle must exist"
+        if comment.startswith("//") and comment[2:].strip():
+            note += "; " + comment[2:].strip()
         ls, le = base + m.start(), base + m.end()
-        new = (new[:ls] + m.group(1) + "return ( " + m.group(2) + " )" + extra
-               + " // IB: quest handle must exist" + new[le:])
+        new = (
+            new[:ls]
+            + m.group(1)
+            + "return ( "
+            + expression
+            + " )"
+            + extra
+            + " // "
+            + note
+            + m.group(3)
+            + new[le:]
+        )
         fixed += 1
     return new, n[0], fixed
 

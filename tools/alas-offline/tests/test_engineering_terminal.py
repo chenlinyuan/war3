@@ -18,6 +18,20 @@ import build_engineering_terminal as EET  # noqa: E402
 
 
 class EngineeringTerminalScriptTests(unittest.TestCase):
+    def test_map_title_resolver_uses_authored_title_with_alas_prefix(self) -> None:
+        wts = b"STRING 10\n{\nLost Temple LV\n}\n"
+        self.assertEqual(
+            EET.alas_prefixed_title(
+                EET.resolve_map_title({"name": b"TRIGSTR_010"}, wts),
+                "",
+            ),
+            "alas Lost Temple LV",
+        )
+        self.assertEqual(
+            EET.alas_prefixed_title("alas Existing", "fallback"),
+            "alas Existing",
+        )
+
     def test_map_script_detection_supports_lua_and_jass(self) -> None:
         class FakeArchive:
             def __init__(self, files: dict[str, bytes]) -> None:
@@ -334,7 +348,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             APP_DIR / "build_engineering_terminal.py"
         ).read_text(encoding="utf-8")
         start = source.index("        tower_mods = [")
-        end = source.index("    building_tech =", start)
+        end = source.index("    range_gold_base", start)
         tower_block = source[start:end]
 
         self.assertIn('mod("upar", "")', tower_block)
@@ -395,8 +409,6 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
     def test_sky_and_earth_use_hidden_native_weapon_splash(self) -> None:
         self.assertNotIn("hB0A", EET.TOWER_EXTRA_ABILITIES)
         self.assertNotIn("hB0B", EET.TOWER_EXTRA_ABILITIES)
-        self.assertEqual(EET.TOWER_DAMAGE_PLUS["hB0A"], 24)
-        self.assertEqual(EET.TOWER_DAMAGE_PLUS["hB0B"], 28)
         self.assertEqual(
             EET.SKY_TOWER_SPLASH_WEAPON_TYPE,
             "msplash",
@@ -442,7 +454,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             source,
         )
         self.assertIn(
-            'raise RuntimeError(tower_id + " should not target trees")',
+            'raise RuntimeError(level_id + " should not target trees")',
             source,
         )
 
@@ -459,7 +471,8 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn('mod("uimz", 160.0, kind=O.T_UNREAL)', source)
         self.assertIn('mod("ushb", "ShadowArcaneSanctum")', source)
         self.assertIn('mod("ubpy", 0, kind=O.T_INT)', source)
-        self.assertIn('"S",\n        (1, 0),', source)
+        self.assertIn('"R",\n        (1, 1),', source)
+        self.assertIn('"F",\n        (2, 1),', source)
 
     def test_robot_owns_native_build_and_frenzy_abilities(self) -> None:
         source = (
@@ -597,7 +610,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             "    for tower_id, base_id, tower_name, tower_tip, "
             "hotkey, position in ("
         )
-        end = source.index("    building_tech =", start)
+        end = source.index("    range_gold_base", start)
         tower_block = source[start:end]
         self.assertIn(
             "gold_cost, lumber_cost = _tower_level_object_cost(",
@@ -641,50 +654,6 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             EET.resource_cost(145, 55, EET.RESOURCE_MODE_AUTO)
 
-    def _legacy_terminal_item_is_a_consumable_blueprint(self) -> None:
-        source = (
-            APP_DIR / "build_engineering_terminal.py"
-        ).read_text(encoding="utf-8")
-        start = source.index("    item = entry(")
-        end = source.index("    hub = entry(", start)
-        item_block = source[start:end]
-
-        self.assertIn('mod("icla", "Purchasable")', item_block)
-        self.assertIn('mod("iequ", "None")', item_block)
-        self.assertIn('mod("iusa", 1, kind=O.T_INT)', item_block)
-        self.assertIn('mod("iper", 1, kind=O.T_INT)', item_block)
-        self.assertIn("成功使用后消耗", item_block)
-
-    def _legacy_terminal_use_removes_item_and_legacy_ability(self) -> None:
-        script = EET.SCRIPT_MODULE
-        start = script.index(
-            "function EET_OnTerminalUse takes nothing returns nothing"
-        )
-        end = script.index("endfunction", start)
-        body = script[start:end]
-
-        self.assertIn("GetSpellAbilityId() == 'A0EJ'", body)
-        self.assertIn("TriggerSleepAction(0.05)", body)
-        self.assertIn("call EET_RemoveTerminalItem(u)", body)
-        self.assertIn("call UnitRemoveAbility(u, 'A0EJ')", body)
-
-    def _legacy_init_removes_orphaned_terminal_ability(self) -> None:
-        script = EET.SCRIPT_MODULE
-        start = script.index(
-            "function EET_ClearOrphanedTerminalAbilities takes nothing returns nothing"
-        )
-        end = script.index("endfunction", start)
-        body = script[start:end]
-
-        self.assertIn("GroupEnumUnitsInRect", body)
-        self.assertIn("GetUnitAbilityLevel(u, 'A0EJ') > 0", body)
-        self.assertIn("not EET_HasTerminalItem(u)", body)
-        self.assertIn("call UnitRemoveAbility(u, 'A0EJ')", body)
-        self.assertIn(
-            "call EET_ClearOrphanedTerminalAbilities()",
-            script,
-        )
-
     def test_obsolete_one_shot_terminal_is_not_emitted(self) -> None:
         source = (
             APP_DIR / "build_engineering_terminal.py"
@@ -702,32 +671,14 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         ).decode("utf-8")
         self.assertNotIn("function EET_OnTerminalUse", patched)
 
-    def test_attack_speed_technologies_support_twenty_levels(self) -> None:
-        self.assertEqual(EET.ATTACK_SPEED_TECH_MAX_LEVEL, 20)
-        entry = EET._research_upgrade_entry(
-            "R0ZZ",
-            "测试攻速",
-            "测试攻速",
-            "测试攻速",
-            0.20,
-            EET.UNIT_TECH_ICON,
-            "T",
-            (0, 0),
-            effect_code="rats",
-            max_level=EET.ATTACK_SPEED_TECH_MAX_LEVEL,
-            modifier=0.20,
-        )
-        fields = EET._fields(entry)
-
-        self.assertEqual(fields["glvl"], 20)
-        self.assertEqual(fields[("gnam", 20)], "测试攻速（20/20级）")
-        self.assertEqual(fields[("gtp1", 20)], "测试攻速（20/20级）")
-
     def test_script_upgrade_replaces_legacy_module_with_singleton(self) -> None:
         source = (
             "globals\nendglobals\n"
-            + EET.SCRIPT_MODULE
-            + "\nfunction main takes nothing returns nothing\n"
+            "// ==== ENGINEERING TERMINAL START ====\n"
+            "function EET_Init takes nothing returns nothing\n"
+            "endfunction\n"
+            "// ==== ENGINEERING TERMINAL END ====\n"
+            "function main takes nothing returns nothing\n"
             "    call RunInitializationTriggers(  )\n"
             "    call EET_Init()\nendfunction\n"
         ).encode("utf-8")
@@ -744,11 +695,9 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertNotIn(b"UnitSetConstructionProgress", patched)
         self.assertNotIn(b"EET_ApplyUnitAcquireRange", patched)
         self.assertNotIn(b"EET_ApplyBuildingAcquireRange", patched)
-        self.assertEqual(
-            patched.count(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH"),
-            1,
-        )
-        self.assertIn(b"EEB_SyncRangeOverdrive", patched)
+        self.assertNotIn(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH", patched)
+        self.assertNotIn(b"EEB_SyncRangeOverdrive", patched)
+        self.assertNotIn(b"R0EY", patched)
         self.assertIn(b"TriggerRegisterPlayerStateEvent", patched)
         self.assertNotIn(b"EVENT_PLAYER_UNIT_TRAIN_FINISH", patched)
         self.assertIn(b"EEB_OnRobotSummon", patched)
@@ -1040,71 +989,11 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertNotIn("BlzSetAbilityIntegerLevelField", module)
         self.assertNotIn("EEB_OvertimeRefreshHarvestAbility", module)
         self.assertNotIn("EEB_OvertimeRecalculate", module)
-        self.assertEqual(
-            module.count("EVENT_PLAYER_UNIT_RESEARCH_FINISH"),
-            1,
-        )
-        self.assertIn("call SetPlayerTechResearched(p, 'R0EY', 1)", module)
+        self.assertNotIn("EVENT_PLAYER_UNIT_RESEARCH_FINISH", module)
+        self.assertNotIn("R0EY", module)
         self.assertNotIn("call UnitRemoveAbility(u, abilityId)", module)
         self.assertNotIn("call UnitAddAbility(u, abilityId)", module)
         self.assertNotIn("EEB_OvertimeIsSafeToSwap", module)
-
-    def test_ranged_detection_ignores_unused_hero_secondary_weapon(self) -> None:
-        class FakeGame:
-            @staticmethod
-            def table(_kind: str) -> dict[str, dict[str, object]]:
-                return {
-                    "Otch": {
-                        "valid": "1",
-                        "hiddenineditor": "0",
-                        "race": "orc",
-                        "isbldg": "0",
-                        "weapson": "1",
-                        "rangen1": "128",
-                        "weaptp1": "normal",
-                        "rangen2": "500",
-                        "weaptp2": "missile",
-                        "heroabillist": "AOsh,AOae,AOre,AOws",
-                    },
-                    "Ofar": {
-                        "valid": "1",
-                        "hiddenineditor": "0",
-                        "race": "orc",
-                        "isbldg": "0",
-                        "weapson": "1",
-                        "rangen1": "600",
-                        "weaptp1": "missile",
-                        "rangen2": "500",
-                        "weaptp2": "missile",
-                        "heroabillist": "AOfs,AOsf,AOcl,AOeq",
-                    },
-                    "nnsw": {
-                        "valid": "1",
-                        "hiddenineditor": "0",
-                        "race": "naga",
-                        "isbldg": "0",
-                        "weapson": "1",
-                        "rangen1": "600",
-                        "weaptp1": "missile",
-                    },
-                    "nxyz": {
-                        "valid": "1",
-                        "hiddenineditor": "0",
-                        "race": "custom_race",
-                        "isbldg": "0",
-                        "weapson": "1",
-                        "rangen1": "700",
-                        "weaptp1": "normal",
-                    },
-                }
-
-        _heroes, ranged, _buildings = EET.select_target_units(
-            FakeGame.table("unit")
-        )
-        self.assertNotIn("Otch", ranged)
-        self.assertIn("Ofar", ranged)
-        self.assertIn("nnsw", ranged)
-        self.assertIn("nxyz", ranged)
 
     def test_map_unit_table_merges_custom_unit_overrides(self) -> None:
         class FakeGame:
@@ -1266,7 +1155,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                     "acquire": "2000",
                 }
             ),
-            900.0,
+            950.0,
         )
         self.assertEqual(
             EET.preset_building_acquire_range(
@@ -1277,7 +1166,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                     "acquire": "900",
                 }
             ),
-            900.0,
+            950.0,
         )
         self.assertEqual(
             EET.preset_building_acquire_range(
@@ -1289,29 +1178,8 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                 },
                 5,
             ),
-            1200.0,
+            1250.0,
         )
-        self.assertEqual(
-            EET.preset_unit_acquire_range(
-                {
-                    "weapson": "1",
-                    "rangen1": "500",
-                    "acquire": "800",
-                }
-            ),
-            1050.0,
-        )
-        self.assertEqual(
-            EET.preset_unit_acquire_range(
-                {
-                    "weapson": "1",
-                    "rangen1": "400",
-                    "acquire": "600",
-                }
-            ),
-            850.0,
-        )
-
     def test_object_data_no_longer_writes_global_acquire_ranges(self) -> None:
         source = (
             APP_DIR / "build_engineering_terminal.py"
@@ -1342,163 +1210,14 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                 "R0EU",
                 "R0EW",
                 "R0EX",
-                "R0EY",
             },
         )
-        self.assertEqual(
-            set(EET.LEGACY_GLOBAL_TECH_IDS),
-            {"R0EK", "R0EM", "R0EN", "R0EP"},
-        )
-
-    def test_worker_detection_requires_active_harvest(self) -> None:
-        workers = EET.select_worker_units(
-            {
-                "hpea": {
-                    "race": "human",
-                    "isbldg": "0",
-                    "abillist": "Ahar,Amil",
-                },
-                "uaco": {
-                    "race": "undead",
-                    "isbldg": "0",
-                    "abillist": "Aaha,Arst",
-                },
-                "opeo": {
-                    "race": "orc",
-                    "isbldg": "0",
-                    "abillist": "Ahar,Arep",
-                },
-            }
-        )
-        self.assertEqual(workers, ["hpea", "opeo"])
-
-    def test_research_cost_fields_support_native_scaling(self) -> None:
-        entry = EET._research_upgrade_entry(
-            "R0ZZ",
-            "测试科技",
-            "测试科技",
-            "测试科技",
-            10.0,
-            EET.BUILDING_TECH_ICON,
-            "T",
-            (0, 0),
-            max_level=9,
-            modifier=10.0,
-            gold_base=50,
-            gold_mod=25,
-            lumber_base=30,
-            lumber_mod=15,
-            time_base=25,
-            time_mod=5,
-        )
-        fields = EET._fields(entry)
-        self.assertEqual(fields["gglb"], 50)
-        self.assertEqual(fields["gglm"], 25)
-        self.assertEqual(fields["glmb"], 30)
-        self.assertEqual(fields["glmm"], 15)
-        self.assertEqual(fields["gtib"], 25)
-        self.assertEqual(fields["gtim"], 5)
-        for level in range(1, 10):
-            self.assertEqual(
-                fields[("gnam", level)],
-                f"测试科技（{level}/9级）",
+        self.assertTrue(
+            {"R0EK", "R0EM", "R0EN", "R0EP", "R0EY"}.issubset(
+                set(EET.OBSOLETE_TECH_IDS)
             )
-            self.assertEqual(
-                fields[("gtp1", level)],
-                f"测试科技（{level}/9级）",
-            )
-            self.assertIn(
-                f"当前研发：第 {level}/9 级。",
-                fields[("gub1", level)],
-            )
-            self.assertIn(
-                f"研发费用：{50 + 25 * (level - 1)} 金 / "
-                f"{30 + 15 * (level - 1)} 木。",
-                fields[("gub1", level)],
-            )
-            self.assertEqual(fields[("greq", level)], "")
-            self.assertEqual(fields[("grqc", level)], 0)
-
-    def test_engineering_tech_tooltips_show_level_effect_and_cost(self) -> None:
-        range_entry = EET._research_upgrade_entry(
-            "R0ZR",
-            "射程科技",
-            "射程科技",
-            "射程说明",
-            100.0,
-            EET.BUILDING_TECH_ICON,
-            "R",
-            (0, 0),
-            max_level=5,
-            modifier=100.0,
-            gold_base=100,
-            gold_mod=100,
-            lumber_base=75,
-            lumber_mod=25,
-            time_base=30,
-            time_mod=10,
         )
-        range_fields = EET._fields(range_entry)
-        range_level_3 = range_fields[("gub1", 3)]
-        self.assertEqual(
-            range_fields[("gnam", 3)],
-            "射程科技（3/5级）",
-        )
-        self.assertIn("当前研发：第 3/5 级。", range_level_3)
-        self.assertIn("每级效果：攻击距离 +100。", range_level_3)
-        self.assertIn("研发费用：300 金 / 125 木。", range_level_3)
-        self.assertIn("研发时间：50 秒。", range_level_3)
-        for level, gold in enumerate((100, 200, 300, 400, 500), 1):
-            self.assertIn(
-                f"研发费用：{gold} 金 / {50 + 25 * level} 木。",
-                range_fields[("gub1", level)],
-            )
-
-        speed_entry = EET._research_upgrade_entry(
-            "R0ZS",
-            "攻速科技",
-            "攻速科技",
-            "攻速说明",
-            0.20,
-            EET.BUILDING_TECH_ICON,
-            "S",
-            (1, 0),
-            effect_code="rats",
-            max_level=20,
-            modifier=0.20,
-            gold_base=125,
-            gold_mod=40,
-            lumber_base=100,
-            lumber_mod=25,
-            time_base=45,
-            time_mod=10,
-        )
-        speed_fields = EET._fields(speed_entry)
-        speed_level_20 = speed_fields[("gub1", 20)]
-        self.assertEqual(
-            speed_fields[("gnam", 20)],
-            "攻速科技（20/20级）",
-        )
-        self.assertIn("当前研发：第 20/20 级。", speed_level_20)
-        self.assertIn("每级效果：攻击速度 +20%。", speed_level_20)
-        self.assertIn("研发费用：885 金 / 575 木。", speed_level_20)
-        self.assertIn("研发时间：235 秒。", speed_level_20)
-        for level, gold, lumber, seconds in (
-            (1, 125, 100, 45),
-            (5, 285, 200, 85),
-            (10, 485, 325, 135),
-            (15, 685, 450, 185),
-            (20, 885, 575, 235),
-        ):
-            description = speed_fields[("gub1", level)]
-            self.assertIn(
-                f"研发费用：{gold} 金 / {lumber} 木。",
-                description,
-            )
-            self.assertIn(
-                f"研发时间：{seconds} 秒。",
-                description,
-            )
+        self.assertNotIn("LEGACY_GLOBAL_TECH_IDS", source)
 
     def test_engineering_tower_build_and_upgrade_times(self) -> None:
         source = (
@@ -1508,7 +1227,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             "    for tower_id, base_id, tower_name, tower_tip, "
             "hotkey, position in ("
         )
-        end = source.index("    building_tech =", start)
+        end = source.index("    range_gold_base", start)
         tower_block = source[start:end]
         self.assertIn(
             "TOWER_LEVEL_BUILD_TIMES[level_index]",
@@ -1653,19 +1372,61 @@ class EngineeringObjectDataTests(unittest.TestCase):
         range_fields = by_id[EET.TOWER_RANGE_TECH_ID]
         self.assertEqual(range_fields["glvl"], 5)
         self.assertEqual(range_fields["gef1"], "ratr")
-        self.assertAlmostEqual(range_fields["gba1"], 25.0)
-        self.assertAlmostEqual(range_fields["gmo1"], 25.0)
+        expected_range_names = [
+            "Delta 工程射程校准",
+            "Alpha 工程射程校准",
+            "Sigma 工程射程校准",
+            "卓越工程射程校准",
+            "Omega 工程射程校准",
+        ]
+        self.assertEqual(
+            [
+                range_fields[("gnam", level)]
+                for level in range(1, 6)
+            ],
+            expected_range_names,
+        )
+        self.assertEqual(
+            [
+                range_fields[("gtp1", level)]
+                for level in range(1, 6)
+            ],
+            expected_range_names,
+        )
+        self.assertAlmostEqual(range_fields["gba1"], 50.0)
+        self.assertAlmostEqual(range_fields["gmo1"], 50.0)
         self.assertEqual(
             [
                 range_fields[("greq", level)]
                 for level in range(1, 6)
             ],
-            [tech_id for tech_id in EET.TOWER_TECH_IDS],
+            [""] * 5,
         )
-        self.assertIn("攻击距离 +200", range_fields[("gub1", 5)])
+        self.assertIn("攻击距离 +250", range_fields[("gub1", 5)])
         rate_fields = by_id[EET.TOWER_RATE_TECH_ID]
         self.assertEqual(rate_fields["glvl"], 5)
         self.assertEqual(rate_fields["gef1"], "rats")
+        expected_rate_names = [
+            "Delta 工程射速校准",
+            "Alpha 工程射速校准",
+            "Sigma 工程射速校准",
+            "卓越工程射速校准",
+            "Omega 工程射速校准",
+        ]
+        self.assertEqual(
+            [
+                rate_fields[("gnam", level)]
+                for level in range(1, 6)
+            ],
+            expected_rate_names,
+        )
+        self.assertEqual(
+            [
+                rate_fields[("gtp1", level)]
+                for level in range(1, 6)
+            ],
+            expected_rate_names,
+        )
         self.assertAlmostEqual(rate_fields["gba1"], 0.10)
         self.assertAlmostEqual(rate_fields["gmo1"], 0.10)
         self.assertEqual(
@@ -1676,11 +1437,27 @@ class EngineeringObjectDataTests(unittest.TestCase):
             [""] * 5,
         )
         self.assertIn("攻击速度 +50%", rate_fields[("gub1", 5)])
-        overdrive = by_id[EET.TOWER_RANGE_OVERDRIVE_TECH_ID]
-        self.assertEqual(overdrive["ginh"], 1)
-        self.assertEqual(overdrive["gef1"], "ratr")
-        self.assertAlmostEqual(overdrive["gba1"], 75.0)
+        self.assertNotIn("R0EY", by_id)
         self.assertEqual(by_id["R0EV"]["ginh"], 1)
+
+    def test_engineering_research_tooltips_only_describe_actions(self) -> None:
+        _, _, upgrades = EET.parse_object_data(
+            self.files["war3map.w3q"],
+            "w3q",
+        )
+        forbidden = (
+            "不再直接提供",
+            "不再提供",
+            "不会提供",
+            "不增加",
+            "不提升",
+        )
+        for row in upgrades:
+            fields = EET._fields(row)
+            for level in range(1, int(fields.get("glvl", 0)) + 1):
+                tooltip = str(fields.get(("gub1", level), ""))
+                for phrase in forbidden:
+                    self.assertNotIn(phrase, tooltip)
 
     def test_verification_preserves_unrelated_research_objects(self) -> None:
         files = dict(self.files)
@@ -1718,9 +1495,11 @@ class EngineeringObjectDataTests(unittest.TestCase):
             level_ids = EET.TOWER_LEVEL_IDS[tower_id]
             for index, level_id in enumerate(level_ids):
                 fields = by_id[level_id]
-                expected = EET._tower_level_upgrade_cost(
-                    tower_id,
-                    index,
+                base_gold, base_lumber = EET.TOWER_BUILD_COSTS[tower_id]
+                rate = EET.TOWER_LEVEL_COST_RATES[index]
+                expected = EET.resource_cost(
+                    int(base_gold * rate + 0.5),
+                    int(base_lumber * rate + 0.5),
                     EET.RESOURCE_MODE_GOLD_LUMBER,
                 )
                 self.assertEqual(
@@ -1843,7 +1622,6 @@ class EngineeringObjectDataTests(unittest.TestCase):
             (
                 EET.TOWER_RATE_TECH_ID,
                 EET.TOWER_RANGE_TECH_ID,
-                EET.TOWER_RANGE_OVERDRIVE_TECH_ID,
             )
         )
         for tower_id, *_rest in EET.TOWER_DEFINITIONS:

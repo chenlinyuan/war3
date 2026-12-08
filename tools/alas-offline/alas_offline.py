@@ -14,6 +14,8 @@ from pathlib import Path
 from offline_core import (
     EQUIPMENT_MODE_CHOICES,
     EQUIPMENT_MODE_DEFAULT,
+    RESOURCE_MODE_CHOICES,
+    RESOURCE_MODE_DEFAULT,
     TALENT_TREE_CHOICES,
     TALENT_TREE_DEFAULT,
     OfflineBuilder,
@@ -36,6 +38,14 @@ EQUIPMENT_MODE_LABELS = {
 TALENT_TREE_LABELS = {
     "classic": "经典天赋树",
     "sealed-artifact-contract": "神器契约树",
+}
+RESOURCE_MODE_LABELS = {
+    "auto": "自动检测（推荐）",
+    "gold_lumber": "金币 + 木材",
+    "gold_only": "仅金币（木材 1:2 折算）",
+}
+RESOURCE_MODE_LABEL_TO_VALUE = {
+    label: value for value, label in RESOURCE_MODE_LABELS.items()
 }
 TALENT_TREE_LABEL_TO_VALUE = {
     label: value for value, label in TALENT_TREE_LABELS.items()
@@ -388,6 +398,15 @@ def run_cli(argv: list[str]) -> int:
         ),
     )
     parser.add_argument(
+        "--resource-mode",
+        choices=RESOURCE_MODE_CHOICES,
+        default=RESOURCE_MODE_DEFAULT,
+        help=(
+            "工程塔与科技资源模式：auto 自动检测，gold_lumber 金币+木材，"
+            "gold_only 木材按 1:2 折算为金币"
+        ),
+    )
+    parser.add_argument(
         "--remove-source-backpack-switch",
         action="store_true",
         help=(
@@ -426,14 +445,6 @@ def run_cli(argv: list[str]) -> int:
         "--melee-hero-talents",
         action="store_true",
         help="为对战英雄启用专属天赋树（当前支持恶魔猎手前四层）",
-    )
-    parser.add_argument(
-        "--engineering-terminal",
-        action="store_true",
-        help=(
-            "为 JASS 地图或战役应用工程枢纽科技升级；"
-            "默认关闭，未勾选时不注入任何工程科技代码"
-        ),
     )
     parser.add_argument(
         "--wild-equipment-drops",
@@ -501,6 +512,7 @@ def run_cli(argv: list[str]) -> int:
             ),
             reforged_migrate=args.reforged_migrate,
             equipment_mode=args.equipment_mode,
+            resource_mode=args.resource_mode,
             remove_source_backpack_switch=(
                 args.remove_source_backpack_switch
             ),
@@ -513,7 +525,6 @@ def run_cli(argv: list[str]) -> int:
             universal_talents=args.universal_talents,
             melee_hero_talents=args.melee_hero_talents,
             talent_tree=args.talent_tree,
-            engineering_terminal=args.engineering_terminal,
             wild_equipment_drops=args.wild_equipment_drops,
             campaign_equipment_drops=args.campaign_equipment_drops,
             follow_game_graphics=args.follow_graphics,
@@ -654,6 +665,9 @@ class OfflineApp:
         self.equipment_mode_var = tk.StringVar(
             value=EQUIPMENT_MODE_LABELS[EQUIPMENT_MODE_DEFAULT]
         )
+        self.resource_mode_var = tk.StringVar(
+            value=RESOURCE_MODE_LABELS[RESOURCE_MODE_DEFAULT]
+        )
         self.new_backpack_var = tk.BooleanVar(value=False)
         self.remove_source_backpack_switch_var = tk.BooleanVar(
             value=False
@@ -670,12 +684,8 @@ class OfflineApp:
             value=TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
         )
         self.melee_hero_talents_var = tk.BooleanVar(value=False)
-        self.engineering_terminal_var = tk.BooleanVar(value=False)
         self.universal_talents_hint_var = tk.StringVar(
             value="通用天赋树：请先预检 JASS/Lua 地图或战役。"
-        )
-        self.engineering_terminal_hint_var = tk.StringVar(
-            value="工程科技升级：默认关闭；支持 JASS 地图和战役章节。"
         )
         self.wild_equipment_drops_var = tk.BooleanVar(value=False)
         self.wild_equipment_drops_hint_var = tk.StringVar(
@@ -773,6 +783,16 @@ class OfflineApp:
             state="readonly",
             width=30,
         ).pack(side="left")
+        ttk.Label(row2, text="工程资源：").pack(
+            side="left", padx=(18, 0)
+        )
+        ttk.Combobox(
+            row2,
+            textvariable=self.resource_mode_var,
+            values=tuple(RESOURCE_MODE_LABELS.values()),
+            state="readonly",
+            width=24,
+        ).pack(side="left", padx=(4, 0))
         ttk.Checkbutton(
             row2,
             text="画面模式跟随游戏设置",
@@ -905,19 +925,6 @@ class OfflineApp:
         self.campaign_equipment_drops_hint_label.pack(
             side="left", padx=(14, 0)
         )
-        engineering_row = ttk.Frame(options)
-        engineering_row.pack(fill="x", pady=(4, 0))
-        self.engineering_terminal_check = ttk.Checkbutton(
-            engineering_row,
-            text="工程科技升级（JASS 地图/战役，默认关闭）",
-            variable=self.engineering_terminal_var,
-        )
-        self.engineering_terminal_check.pack(side="left")
-        ttk.Label(
-            engineering_row,
-            textvariable=self.engineering_terminal_hint_var,
-            foreground="#666666",
-        ).pack(side="left", padx=(14, 0))
         self.source_var.trace_add("write", self.on_source_path_changed)
         self.update_new_backpack_capability(None)
 
@@ -1151,6 +1158,9 @@ class OfflineApp:
             self.new_backpack_equipment_var,
             self.new_backpack_talents_var,
         )
+        if enabled:
+            self.new_backpack_equipment_var.set(True)
+            self.new_backpack_talents_var.set(True)
         for variable, check in zip(
             panel_variables,
             self.new_backpack_panel_checks,
@@ -1395,13 +1405,13 @@ class OfflineApp:
             self.new_backpack_hint_var.set(
                 "新背包可用："
                 + str(info.new_backpack_reason)
-                + "。默认组合：30 格背包 + 属性面板。"
+                + "。默认组合：30 格背包 + 属性面板 + 装备栏 + 天赋栏。"
             )
             self.new_backpack_hint_label.configure(foreground="#355b32")
         elif migrated:
             self.new_backpack_hint_var.set(
                 "新背包可用：构建时先执行 Reforged 数据迁移。"
-                "默认组合：30 格背包 + 属性面板。"
+                "默认组合：30 格背包 + 属性面板 + 装备栏 + 天赋栏。"
             )
             self.new_backpack_hint_label.configure(foreground="#355b32")
         else:
@@ -1809,6 +1819,14 @@ class OfflineApp:
             equipment_mode=OfflineApp.option_choice_value(
                 self.equipment_mode_var.get()
             ),
+            resource_mode=RESOURCE_MODE_LABEL_TO_VALUE.get(
+                (
+                    self.resource_mode_var.get()
+                    if hasattr(self, "resource_mode_var")
+                    else RESOURCE_MODE_LABELS[RESOURCE_MODE_DEFAULT]
+                ),
+                RESOURCE_MODE_DEFAULT,
+            ),
             remove_source_backpack_switch=(
                 self.remove_source_backpack_switch_var.get()
             ),
@@ -1820,7 +1838,6 @@ class OfflineApp:
                 TALENT_TREE_DEFAULT,
             ),
             melee_hero_talents=self.melee_hero_talents_var.get(),
-            engineering_terminal=self.engineering_terminal_var.get(),
             wild_equipment_drops=self.wild_equipment_drops_var.get(),
             campaign_equipment_drops=(
                 self.campaign_equipment_drops_var.get()
@@ -1959,6 +1976,14 @@ class OfflineApp:
                 equipment_mode=OfflineApp.option_choice_value(
                     self.equipment_mode_var.get()
                 ),
+                resource_mode=RESOURCE_MODE_LABEL_TO_VALUE.get(
+                    (
+                        self.resource_mode_var.get()
+                        if hasattr(self, "resource_mode_var")
+                        else RESOURCE_MODE_LABELS[RESOURCE_MODE_DEFAULT]
+                    ),
+                    RESOURCE_MODE_DEFAULT,
+                ),
                 remove_source_backpack_switch=(
                     self.remove_source_backpack_switch_var.get()
                 ),
@@ -1971,9 +1996,6 @@ class OfflineApp:
                 ),
                 melee_hero_talents=(
                     self.melee_hero_talents_var.get()
-                ),
-                engineering_terminal=(
-                    self.engineering_terminal_var.get()
                 ),
                 wild_equipment_drops=self.wild_equipment_drops_var.get(),
                 campaign_equipment_drops=(

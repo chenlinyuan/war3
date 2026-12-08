@@ -66,6 +66,10 @@ local function __idiv(a, b)
   local q = a / b
   return q >= 0 and math.floor(q) or math.ceil(q)
 end
+local function __div(a, b)
+  if b == 0 or b == nil or a == nil then return 0.0 end
+  return a / b
+end
 local function __cat(...)
   local parts = {...}
   for i = 1, #parts do parts[i] = tostring(parts[i]) end

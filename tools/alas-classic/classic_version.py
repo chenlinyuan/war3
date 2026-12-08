@@ -1,0 +1,2 @@
+APP_VERSION = "classic-v2"
+BUILD_DATE = "2026-12-04"

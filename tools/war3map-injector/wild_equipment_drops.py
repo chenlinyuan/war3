@@ -52,9 +52,11 @@ NEUTRAL_QUALITY_THRESHOLDS = (
 )
 
 # The candle is an orange-coloured joke item with no gameplay ability.
-# ALAS artifacts and wings are talent rewards and must never enter this pool.
+# ALAS artifacts, wings and the talent-granted engineering terminal are
+# rewards rather than random equipment-pool entries.
 EXCLUDED_IDS = {
     "I100", "I101", "I102", "I103", "I104", "I105", "I106",
+    "I107", "I108", "I109", "I10A", "I10B",
 }
 
 
@@ -408,6 +410,22 @@ def _read_catalog() -> dict[str, dict[str, object]]:
     return rows
 
 
+def _is_pool_candidate(
+    ident: str,
+    row: dict[str, object],
+) -> bool:
+    if not re.fullmatch(r"[0-9A-Za-z]{4}", ident):
+        return False
+    if ident in EXCLUDED_IDS:
+        return False
+    if _text(row.get("class", "")) != "Equipment":
+        return False
+    if _text(row.get("droppable", "1")) == "0":
+        return False
+    abilities = _text(row.get("abilities", "")).strip()
+    return bool(abilities and abilities != "_")
+
+
 def _overlay_item_data(
     rows: dict[str, dict[str, object]],
     item_data: bytes,
@@ -649,16 +667,7 @@ def collect_pools(
     _overlay_map_items(rows, source)
     pools = {name: [] for name in POOL_NAMES}
     for ident, row in rows.items():
-        if not re.fullmatch(r"[0-9A-Za-z]{4}", ident):
-            continue
-        if ident in EXCLUDED_IDS:
-            continue
-        if _text(row.get("class", "")) != "Equipment":
-            continue
-        if _text(row.get("droppable", "1")) == "0":
-            continue
-        abilities = _text(row.get("abilities", "")).strip()
-        if not abilities or abilities == "_":
+        if not _is_pool_candidate(ident, row):
             continue
         try:
             level = int(_text(row.get("level", "0")))

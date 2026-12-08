@@ -13,7 +13,9 @@ sys.path.insert(0, str(INJECTOR))
 import _patch_hero_death as HERO  # noqa: E402
 import _patch_anticheat_markers as ANTI  # noqa: E402
 import _patch_chat_registration as CHAT  # noqa: E402
+import _patch_chat_gate as CHAT_GATE  # noqa: E402
 import _patch_command_mall_guards as COMMAND  # noqa: E402
+import _patch_unlock as UNLOCK  # noqa: E402
 import _patch_cache_handoff as HANDOFF  # noqa: E402
 import _patch_final_cinematic_cleanup as FINAL_CINEMATIC  # noqa: E402
 import campaign_plugins.warsong_phantom as WARSONG  # noqa: E402
@@ -478,6 +480,143 @@ endfunction
         self.assertIn('GetEventPlayerChatString() == "GO"', output)
         self.assertIn("IsQuestItemCompleted(udg_main) == true", output)
         self.assertEqual(COMMAND.verify(output), [])
+
+
+class ChatGateQuestGuardTest(unittest.TestCase):
+    @staticmethod
+    def _condition_function(return_line: str) -> str:
+        return (
+            'function InitTrig_GO takes nothing returns nothing\r\n'
+            '    set gg_trg_GO = CreateTrigger()\r\n'
+            '    call TriggerRegisterPlayerChatEvent(gg_trg_GO, Player(0), "GO", true)\r\n'
+            '    call TriggerAddCondition(gg_trg_GO, Condition(function GOConditions))\r\n'
+            'endfunction\r\n'
+            'function GOConditions takes nothing returns boolean\r\n'
+            '    ' + return_line + '\r\n'
+            'endfunction\r\n'
+        )
+
+    def test_preserves_existing_guard_and_inline_comment(self) -> None:
+        text = self._condition_function(
+            'return GetEventPlayerChatString() == "GO" '
+            'and IsQuestItemCompleted(udg_main) == true '
+            'and udg_main != null // authored note'
+        )
+
+        output, auto_fire, guarded = CHAT_GATE.patch(text)
+
+        self.assertEqual(output, text)
+        self.assertEqual(auto_fire, 0)
+        self.assertEqual(guarded, 0)
+
+    def test_adds_guard_before_inline_comment(self) -> None:
+        text = self._condition_function(
+            'return GetEventPlayerChatString() == "GO" '
+            'and IsQuestItemCompleted(udg_main) == true // authored note'
+        )
+
+        output, auto_fire, guarded = CHAT_GATE.patch(text)
+
+        self.assertEqual(auto_fire, 0)
+        self.assertEqual(guarded, 1)
+        self.assertIn(
+            'return ( GetEventPlayerChatString() == "GO" '
+            'and IsQuestItemCompleted(udg_main) == true ) '
+            'and udg_main != null // IB: quest handle must exist; authored note',
+            output,
+        )
+        self.assertEqual(output.count("("), output.count(")"))
+        self.assertIn("\r\n", output)
+        self.assertNotIn("\n", output.replace("\r\n", ""))
+
+    def test_only_adds_missing_guard_and_is_idempotent(self) -> None:
+        text = self._condition_function(
+            'return GetEventPlayerChatString() == "GO" '
+            'and IsQuestItemCompleted(udg_first) == true '
+            'and IsQuestItemCompleted(udg_second) == true '
+            'and udg_second != null // authored note'
+        )
+
+        output, _, guarded = CHAT_GATE.patch(text)
+        repeated, _, repeated_guards = CHAT_GATE.patch(output)
+
+        self.assertEqual(guarded, 1)
+        self.assertEqual(output.count("udg_first != null"), 1)
+        self.assertEqual(output.count("udg_second != null"), 1)
+        self.assertEqual(repeated, output)
+        self.assertEqual(repeated_guards, 0)
+
+
+class QuestUnlockHelperTest(unittest.TestCase):
+    @staticmethod
+    def _gated_map(prefix: str = "", include_init_call: bool = True) -> str:
+        main_call = "    call IB_Unlock_Init()\r\n" if include_init_call else ""
+        return (
+            "function InitTrig_Gate takes nothing returns nothing\r\n"
+            "    set gg_trg_Gate = CreateTrigger()\r\n"
+            "    call TriggerRegisterUnitInRangeSimple(gg_trg_Gate, 500.0, gg_unit_hfoo_0001)\r\n"
+            "    call TriggerAddCondition(gg_trg_Gate, Condition(function GateCond))\r\n"
+            "    call TriggerAddAction(gg_trg_Gate, function GateAct)\r\n"
+            "endfunction\r\n"
+            "function GateCond takes nothing returns boolean\r\n"
+            "    return IsQuestItemCompleted(udg_gate) == true\r\n"
+            "endfunction\r\n"
+            "function GateAct takes nothing returns nothing\r\n"
+            "    call SetDestructableInvulnerable(gg_dest_LTg3_0001, false)\r\n"
+            "endfunction\r\n"
+            + prefix
+            + "function main takes nothing returns nothing\r\n"
+            "    call InitCustomTriggers()\r\n"
+            + main_call
+            + "endfunction\r\n"
+        )
+
+    @staticmethod
+    def _helper_block() -> str:
+        return (
+            "function IB_Unlock_Cond takes nothing returns boolean\r\n"
+            "    return IsQuestItemCompleted(udg_gate) == true\r\n"
+            "endfunction\r\n"
+            "function IB_Unlock_Act takes nothing returns nothing\r\n"
+            "    call SetDestructableInvulnerable(gg_dest_LTg3_0001, false)\r\n"
+            "endfunction\r\n"
+            "function IB_Unlock_Init takes nothing returns nothing\r\n"
+            "    local trigger t = CreateTrigger()\r\n"
+            "    call TriggerRegisterTimerEventPeriodic(t, 1.0)\r\n"
+            "    call TriggerAddCondition(t, Condition(function IB_Unlock_Cond))\r\n"
+            "    call TriggerAddAction(t, function IB_Unlock_Act)\r\n"
+            "endfunction\r\n"
+        )
+
+    def test_does_not_duplicate_existing_helper_or_init_call(self) -> None:
+        text = self._gated_map(self._helper_block())
+
+        output, count = UNLOCK.patch(text)
+
+        self.assertEqual(output, text)
+        self.assertEqual(count, 0)
+        self.assertEqual(output.count("function IB_Unlock_Cond takes"), 1)
+
+    def test_adds_missing_init_call_without_duplicating_helper(self) -> None:
+        text = self._gated_map(self._helper_block(), include_init_call=False)
+
+        output, count = UNLOCK.patch(text)
+
+        self.assertEqual(count, 1)
+        self.assertEqual(output.count("function IB_Unlock_Cond takes"), 1)
+        self.assertEqual(output.count("call IB_Unlock_Init()"), 1)
+
+    def test_inserted_helper_is_idempotent(self) -> None:
+        text = self._gated_map()
+
+        output, count = UNLOCK.patch(text)
+        repeated, repeated_count = UNLOCK.patch(output)
+
+        self.assertEqual(count, 2)
+        self.assertEqual(output.count("function IB_Unlock_Cond takes"), 1)
+        self.assertEqual(output.count("call IB_Unlock_Init()"), 1)
+        self.assertEqual(repeated, output)
+        self.assertEqual(repeated_count, 0)
 
 
 class MallCleanupPolicyTest(unittest.TestCase):

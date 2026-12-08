@@ -1,0 +1,61 @@
+// ALAS_CLASSIC_ARTIFACTS_V1
+integer AC_HAND_ITEM = 'I103'
+integer AC_FROST_ITEM = 'I105'
+integer AC_FINGER_ABILITY = 'A100'
+integer AC_FROST_ABILITY = 'A105'
+integer AC_FROST_NOVA_ABILITY = 'A170'
+integer AC_STAR_ITEM = 'I104'
+integer AC_ASH_ABILITY = 'W089'
+integer AC_ASH_THUNDER = 'W092'
+integer AC_ASH_ROCKETS = 'W093'
+integer AC_ASH_THUNDER_DUMMY = 'n100'
+integer AC_ASH_ROCKET_DUMMY = 'n101'
+integer AC_ROBOT_UNIT = 'hB0D'
+integer AC_TERMINAL_SUMMON = 'A1B3'
+integer AC_OVERLOAD_SUMMON = 'A1BA'
+
+integer array AC_WING_ITEMS
+integer array AC_WING_BOOKS
+string array AC_WING_NAMES
+integer AC_WING_COUNT = 0
+
+group AC_TRACKED = null
+timer AC_TRACK_TIMER = null
+hashtable AC_FREEZE_TABLE = null
+hashtable AC_FREEZE_TIMER_TABLE = null
+hashtable AC_ASH_TABLE = null
+hashtable AC_NOVA_SOURCE_TABLE = null
+hashtable AC_ROBOT_TABLE = null
+hashtable AC_FX_TABLE = null
+boolean AC_INITED = false
+
+real AC_FINGER_HERO_MULT = 25.0
+real AC_FINGER_OTHER_MULT = 50.0
+integer AC_FINGER_STAT_STEP = 25
+integer AC_FINGER_MAX_LEVEL = 7
+real AC_FROST_STAT_MULT = 4.0
+real AC_FROST_RADIUS = 250.0
+integer AC_FROST_DAMAGE = 100
+integer AC_FROST_MANA = 100
+real AC_FROST_COOLDOWN = 10.0
+real AC_FROST_NOVA_CHANCE = 0.15
+real AC_FROST_SOUL_NORMAL = 0.05
+real AC_FROST_SOUL_HERO = 0.50
+
+real AC_IMMO_RADIUS = 500.0
+real AC_IMMO_STAT_MULT = 0.50
+integer AC_ASH_DAMAGE = 400
+real AC_ASH_STAT_MULT = 4.0
+real AC_ASH_RADIUS = 500.0
+integer AC_ASH_HEAL = 200
+real AC_ASH_HEAL_MULT = 4.0
+integer AC_ASH_WAVE_DAMAGE = 200
+real AC_ASH_WAVE_MULT = 1.0
+integer AC_ASH_WAVE_COUNT = 3
+real AC_ASH_WAVE_INTERVAL = 0.50
+
+real AC_PLUNDER_MIN_HP = 300.0
+integer AC_PLUNDER_BASE = 15
+integer AC_PLUNDER_PER_LEVEL = 2
+integer AC_PLUNDER_RANDOM = 2
+integer AC_PLUNDER_DIV = 3

@@ -122,3 +122,31 @@ string TT_LOG_FILE = "ALAS-TalentLog.txt"
 timer TT_LOG_CLOCK = null
 integer TT_BACKPACK_LOG_SEQ = 0
 string TT_BACKPACK_LOG_FILE = "ALAS-BackpackDecision.txt"
+boolean TT_ITEM_SYNTHESIS = false
+boolean SYN_INITED = false
+trigger SYN_USE_TRIGGER = null
+hashtable SYN_STATE_TABLE = null
+integer SYN_STONE_ITEM_ID = 'I10F'
+integer SYN_UNLOCK_MARKER_ID = 'T4C1'
+integer SYN_RECIPE_COUNT = 0
+integer array SYN_RECIPE_PRIORITY
+integer array SYN_RECIPE_INPUT_TOTAL
+integer array SYN_RECIPE_ING_COUNT
+integer array SYN_RECIPE_ING_ID
+integer array SYN_RECIPE_ING_NEED
+integer array SYN_RECIPE_RESULT_ID
+integer array SYN_RECIPE_RESULT_COUNT
+integer array SYN_RECIPE_UNIQUE
+string array SYN_RECIPE_ID
+string array SYN_RECIPE_LABEL
+integer SYN_CONSUME_COUNT = 0
+item array SYN_CONSUME_ITEMS
+integer array SYN_CONSUME_IDS
+integer SYN_CREATED_COUNT = 0
+item array SYN_CREATED_ITEMS
+string SYN_MSG_NO_RECIPES = "SYN_MSG_NO_RECIPES"
+string SYN_MSG_CHANGED = "SYN_MSG_CHANGED"
+string SYN_MSG_SUCCESS = "SYN_MSG_SUCCESS"
+string SYN_MSG_WING_SUCCESS = "SYN_MSG_WING_SUCCESS"
+string SYN_MSG_FAILED = "SYN_MSG_FAILED"
+string SYN_MSG_NO_MATCH = "SYN_MSG_NO_MATCH"

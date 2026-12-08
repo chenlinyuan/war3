@@ -214,18 +214,34 @@ def prepare_item_browser(
     # 1b) **单位表**（`addunit` / `listunit` 用）：游戏标准单位清单，与目标图无关。
     #     ⚠ 这里以前没做 —— 战役移植那条"默认没有单位表"的记录就是这个原因。
     #     已经有现成的就用现成的（没有才现场从游戏数据里生成）。
-    tbl = os.path.join(work_dir, "_unitids.txt")
-    if include_game_units and not os.path.exists(tbl):
-        unitids_dir = os.environ.get("ALAS_UNITIDS_DIR") or HERE
-        std = os.path.join(unitids_dir, "_unitids.txt")
-        if not os.path.exists(std):
-            run([PY, os.path.join(HERE, "collect_game_units.py")], env=env)
-        if os.path.exists(std):
-            shutil.copy2(std, tbl)
-            print("   单位表 -> %s（%d 行）" % (tbl, sum(1 for _ in open(tbl, encoding="utf-8"))))
+    if include_game_units:
+        ensure_standard_unit_table(work_dir, env)
     # 2) 把补充表并进 f.j，并把死亡之指/致命一击的技能 ID 写进 g.j
     run([PY, os.path.join(HERE, "build_fj.py")], env=env)
     return dst
+
+
+def unit_table_has_rows(path: str) -> bool:
+    if not os.path.isfile(path):
+        return False
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return any(line.strip() for line in handle)
+
+
+def ensure_standard_unit_table(work_dir: str, env: dict[str, str]) -> None:
+    tbl = os.path.join(work_dir, "_unitids.txt")
+    if unit_table_has_rows(tbl):
+        return
+    unitids_dir = os.environ.get("ALAS_UNITIDS_DIR") or HERE
+    standard = os.path.join(unitids_dir, "_unitids.txt")
+    if not os.path.isfile(standard):
+        run([PY, os.path.join(HERE, "collect_game_units.py")], env=env)
+    if not os.path.isfile(standard):
+        raise SystemExit("missing generated unit table: " + standard)
+    shutil.copy2(standard, tbl)
+    with open(tbl, encoding="utf-8") as handle:
+        row_count = sum(1 for _ in handle)
+    print("   单位表 -> %s（%d 行）" % (tbl, row_count))
 
 
 FUNC_RE = re.compile(r"^function\s+([A-Za-z_][A-Za-z0-9_]*)\s+takes", re.M)

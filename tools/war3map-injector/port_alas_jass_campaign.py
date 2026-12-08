@@ -750,6 +750,22 @@ def validate_extra_script(path: Path, script_dir: Path | None) -> None:
         )
 
 
+def validate_unit_info_script(path: Path) -> None:
+    _internal, script = chapter_script(path)
+    for token in (
+        b"// ALAS_UNIT_INFO_V1",
+        b"function ALUI_Init takes nothing returns nothing",
+        b'call TriggerRegisterPlayerChatEvent(t, p, "movespeed", false)',
+        b'call TriggerRegisterPlayerChatEvent(t, p, "attackrange", false)',
+        b"call TimerStart(ALUI_Timer, 0.05, true, function ALUI_Tick)",
+    ):
+        if token not in script:
+            raise SystemExit(
+                "%s is missing unit-info runtime token %r"
+                % (path.name, token.decode("ascii"))
+            )
+
+
 def merge_chapter_objects(
     chapter: Path,
     work: Path,
@@ -1083,6 +1099,17 @@ def build(args: argparse.Namespace) -> int:
                     + str(script_dir)
                 )
             extra_scripts[CAMP.normalize_chapter_name(str(key))] = script_dir
+    unit_info_script: Path | None = None
+    if args.unit_info_script:
+        unit_info_script = args.unit_info_script.resolve()
+        if not all(
+            (unit_info_script / name).is_file()
+            for name in ("g.j", "f.j", "m.j")
+        ):
+            raise SystemExit(
+                "unit-info JASS script directory is incomplete: "
+                + str(unit_info_script)
+            )
 
     if not source.is_file():
         raise SystemExit("campaign not found: " + str(source))
@@ -1376,6 +1403,8 @@ def build(args: argparse.Namespace) -> int:
         )
         if extra_script is not None:
             chapter_scripts.append(extra_script)
+        if unit_info_script is not None:
+            chapter_scripts.append(unit_info_script)
         for script_dir in chapter_scripts:
             inject += ["--script", script_dir]
         script_internal, source_script = chapter_script(chapter)
@@ -1519,6 +1548,8 @@ def build(args: argparse.Namespace) -> int:
             talent_cache_counts=talent_cache_counts,
         )
         validate_extra_script(chapter, extra_script)
+        if unit_info_script is not None:
+            validate_unit_info_script(chapter)
         if args.new_backpack:
             BACKPACK.verify_map(
                 chapter,
@@ -1624,6 +1655,7 @@ def main() -> int:
     )
     parser.add_argument("--extra-object", action="append", default=[])
     parser.add_argument("--extra-script-manifest", type=Path)
+    parser.add_argument("--unit-info-script", type=Path)
     parser.add_argument("--preserve-source", type=Path)
     parser.add_argument("--reforged-data", action="store_true")
     parser.add_argument("--new-backpack", action="store_true")

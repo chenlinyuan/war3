@@ -35,4 +35,24 @@
 - Run the artifact-contract talent tests after changing any node icon; duplicate
   icon paths must fail the test instead of reaching a release build.
 
+## Tool packaging desktop shortcut
+
+- Every time the map-editing tool is packaged into a portable build, replace
+  the existing desktop shortcut in the same turn.
+- Point the shortcut target and working directory to the newest packaged
+  `ALAS-Offline.exe`.
+- Point the shortcut icon to that same executable and update the description to
+  the packaged version.
+- Verify the saved shortcut target after replacement. Do not launch the tool
+  or game to perform this verification.
+
+## No unrequested scope
+
+- Do not add features, mandatory validation gates, metadata rewrites, or
+  packaging behavior that the user did not explicitly request.
+- Keep changes limited to the requested behavior and its required regression
+  coverage.
+- If an additional safeguard or workflow change seems useful, report it as a
+  proposal and wait for approval before implementing it.
+
 The user explicitly requires: "不要打开游戏。需要测试告诉我即可。"

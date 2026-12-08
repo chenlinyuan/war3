@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,9 +15,76 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import port_item_skill_campaign as ITEM  # noqa: E402
+import port_wings as P  # noqa: E402
 
 
 class ItemBrowserRuntimeTests(unittest.TestCase):
+    def test_build_fj_falls_back_to_bundled_unit_table(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            work = root / "work"
+            out = root / "out"
+            work.mkdir()
+            out.mkdir()
+            (work / "_itemids.txt").write_text(
+                "C\tI100\tTest Item\n",
+                encoding="utf-8",
+            )
+            (work / "_skillids.txt").write_text(
+                "A000\tTest Skill\n",
+                encoding="utf-8",
+            )
+            (work / "_unitids.txt").write_text("", encoding="utf-8")
+            template = INJECTOR.parents[1] / "scripts" / "item-browser"
+            for name in ("f.j", "g.j"):
+                shutil.copy2(template / name, out / name)
+            env = dict(os.environ)
+            env.update({
+                "IB_BASE_DIR": str(work),
+                "IB_OUT_DIR": str(out),
+            })
+            env.pop("IB_ITEMS_ONLY", None)
+            result = subprocess.run(
+                [sys.executable, str(INJECTOR / "build_fj.py")],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            script = (out / "f.j").read_text(
+                encoding="utf-8",
+                errors="surrogateescape",
+            )
+            self.assertIn("embedded 1 items", result.stdout)
+            self.assertIn("set ib_unitCount = 836", script)
+
+    def test_empty_unit_table_is_replaced_by_bundled_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            work = root / "work"
+            bundled = root / "bundled"
+            work.mkdir()
+            bundled.mkdir()
+            empty = work / "_unitids.txt"
+            empty.write_text("", encoding="utf-8")
+            (bundled / "_unitids.txt").write_text(
+                "hfoo\tfootman\theavy\n",
+                encoding="utf-8",
+            )
+            old = os.environ.get("ALAS_UNITIDS_DIR")
+            os.environ["ALAS_UNITIDS_DIR"] = str(bundled)
+            try:
+                P.ensure_standard_unit_table(str(work), {})
+            finally:
+                if old is None:
+                    os.environ.pop("ALAS_UNITIDS_DIR", None)
+                else:
+                    os.environ["ALAS_UNITIDS_DIR"] = old
+            self.assertEqual(
+                empty.read_text(encoding="utf-8"),
+                "hfoo\tfootman\theavy\n",
+            )
+
     def test_paged_search_browser_can_be_prepared(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             work = Path(temp_name)

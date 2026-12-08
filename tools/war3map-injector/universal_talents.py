@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(DOCTOR))
 
 import build_losttemple_talent_tree as TALENT  # noqa: E402
+import synthesis as SYNTHESIS  # noqa: E402
 import war3mpq as W  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
 from doctor.data import objects as DOBJ  # noqa: E402
@@ -48,6 +49,7 @@ class TalentBundle:
     breakthrough_buff_id: str
     melee_hero_talents: bool
     talent_tree: str
+    item_synthesis: bool
     source_script_dir: Path
     chapter_levels: dict[str, int]
     scripts: dict[int, Path]
@@ -219,10 +221,37 @@ def _choose_breakthrough_buff_id(existing: set[str]) -> str:
     )
 
 
+def _choose_free_buff_id(
+    existing: set[str],
+    preferred: str,
+    reserved: set[str] | None = None,
+) -> str:
+    reserved = reserved or set()
+    if preferred not in existing and preferred not in reserved:
+        return preferred
+    first_value = int(preferred[1:], 16)
+    for start, stop in (
+        (first_value + 1, 0x1000),
+        (0x400, first_value),
+    ):
+        for value in range(start, stop):
+            candidate = "B%03X" % value
+            if candidate not in existing and candidate not in reserved:
+                return candidate
+    raise ValueError(
+        "universal talents could not find a free generated buff ID"
+    )
+
+
 def _generated_ids(
     breakthrough_buff_id: str = TALENT.BREAKTHROUGH_BUFF_ID_BASE,
     melee_hero_talents: bool = False,
     artifact_contract: bool = False,
+    inciting_aura_buff_id: str = TALENT.INCITING_AURA_BUFF_ID,
+    excellent_inciting_aura_buff_id: str = (
+        TALENT.EXCELLENT_INCITING_AURA_BUFF_ID
+    ),
+    item_synthesis: bool = False,
 ) -> tuple[set[str], set[str], set[str]]:
     abilities = {
         str(entry["new"])
@@ -230,11 +259,17 @@ def _generated_ids(
             breakthrough_buff_id,
             melee_hero_talents,
             artifact_contract,
+            inciting_aura_buff_id,
+            excellent_inciting_aura_buff_id,
+            item_synthesis,
         )
     }
     items = {
         str(entry["new"])
-        for entry in TALENT.build_item_entries(artifact_contract)
+        for entry in TALENT.build_item_entries(
+            artifact_contract,
+            item_synthesis,
+        )
     }
     buffs = {
         str(entry["new"])
@@ -242,6 +277,14 @@ def _generated_ids(
             breakthrough_buff_id
         )
     }
+    if artifact_contract:
+        buffs.update(
+            str(entry["new"])
+            for entry in TALENT.inciting_aura_buff_entries(
+                inciting_aura_buff_id,
+                excellent_inciting_aura_buff_id,
+            )
+        )
     return abilities, items, buffs
 
 
@@ -691,9 +734,11 @@ def _render_script(
     breakthrough_buff_id: str,
     melee_hero_talents: bool,
     talent_tree: str,
+    item_synthesis: bool = False,
 ) -> Path:
     target = work / "scripts" / (
-        "level-%d-%s" % (level_cap, talent_tree)
+        "level-%d-%s-syn%d"
+        % (level_cap, talent_tree, 1 if item_synthesis else 0)
     )
     if target.is_dir():
         return target
@@ -732,6 +777,11 @@ def _render_script(
             "talent global TT_ARTIFACT_CONTRACT anchor is not unique"
         )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
+    SYNTHESIS.patch_talent_script(
+        target,
+        enabled=item_synthesis,
+        recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
+    )
     return target
 
 
@@ -742,9 +792,15 @@ def _render_chapter_script(
     breakthrough_buff_id: str,
     melee_hero_talents: bool,
     talent_tree: str,
+    item_synthesis: bool = False,
 ) -> Path:
     target = work / "scripts" / (
-        "chapter-%02d-%s" % (chapter_index, talent_tree)
+        "chapter-%02d-%s-syn%d"
+        % (
+            chapter_index,
+            talent_tree,
+            1 if item_synthesis else 0,
+        )
     )
     if target.is_dir():
         return target
@@ -755,6 +811,7 @@ def _render_chapter_script(
             breakthrough_buff_id,
             melee_hero_talents,
             talent_tree,
+            item_synthesis,
         ),
         target,
     )
@@ -779,6 +836,7 @@ def prepare_bundle(
     chapters: list[str] | None = None,
     melee_hero_talents: bool = False,
     talent_tree: str = TALENT_TREE_CLASSIC,
+    item_synthesis: bool | None = None,
 ) -> TalentBundle:
     if talent_tree not in TALENT_TREE_CHOICES:
         raise ValueError(
@@ -787,6 +845,11 @@ def prepare_bundle(
     artifact_contract = (
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
     )
+    if item_synthesis is None:
+        item_synthesis = (
+            source.suffix.lower() != ".w3n"
+            and SYNTHESIS.is_lost_temple_source(source)
+        )
     work.mkdir(parents=True, exist_ok=True)
     if source.suffix.lower() == ".w3n":
         expected_chapters = (
@@ -816,11 +879,36 @@ def prepare_bundle(
         levels = {chapter_name: level_cap}
 
     breakthrough_buff_id = _choose_breakthrough_buff_id(existing)
+    inciting_aura_buff_id = TALENT.INCITING_AURA_BUFF_ID
+    excellent_inciting_aura_buff_id = (
+        TALENT.EXCELLENT_INCITING_AURA_BUFF_ID
+    )
+    if artifact_contract:
+        inciting_aura_buff_id = _choose_free_buff_id(
+            existing,
+            TALENT.INCITING_AURA_BUFF_ID,
+            {
+                breakthrough_buff_id,
+                TALENT.INCITING_SUMMON_BUFF_ID,
+            },
+        )
+        excellent_inciting_aura_buff_id = _choose_free_buff_id(
+            existing,
+            TALENT.EXCELLENT_INCITING_AURA_BUFF_ID,
+            {
+                breakthrough_buff_id,
+                inciting_aura_buff_id,
+                TALENT.INCITING_SUMMON_BUFF_ID,
+            },
+        )
     generated_abilities, generated_items, generated_buffs = (
         _generated_ids(
             breakthrough_buff_id,
             melee_hero_talents,
             artifact_contract,
+            inciting_aura_buff_id,
+            excellent_inciting_aura_buff_id,
+            item_synthesis,
         )
     )
     collisions = sorted(
@@ -845,6 +933,9 @@ def prepare_bundle(
         breakthrough_buff_id,
         melee_hero_talents,
         artifact_contract,
+        inciting_aura_buff_id,
+        excellent_inciting_aura_buff_id,
+        item_synthesis,
     )
     unique_levels = sorted(set(levels.values()))
     scripts = {
@@ -854,6 +945,7 @@ def prepare_bundle(
             breakthrough_buff_id,
             melee_hero_talents,
             talent_tree,
+            item_synthesis,
         )
         for level_cap in unique_levels
     }
@@ -867,6 +959,7 @@ def prepare_bundle(
                 breakthrough_buff_id,
                 melee_hero_talents,
                 talent_tree,
+                item_synthesis,
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
@@ -877,6 +970,7 @@ def prepare_bundle(
         breakthrough_buff_id=breakthrough_buff_id,
         melee_hero_talents=melee_hero_talents,
         talent_tree=talent_tree,
+        item_synthesis=item_synthesis,
         source_script_dir=TALENT.TALENT_SCRIPT,
         chapter_levels=levels,
         scripts=scripts,
@@ -941,6 +1035,7 @@ def _verify_script(
     script_type: str,
     melee_hero_talents: bool,
     talent_tree: str = TALENT_TREE_CLASSIC,
+    item_synthesis: bool = False,
 ) -> None:
     text = script.decode("utf-8", "replace")
     if not re.search(
@@ -987,6 +1082,9 @@ def _verify_script(
         "TT_PrimaryAttributeCode",
         "TT_SyncContractAttributeTalents",
         "TT_SealedArtifactForPrimary",
+        "TT_GrantIncitingTotem",
+        "I10B",
+        "T482",
         "T210",
         "T211",
         "T212",
@@ -1248,6 +1346,24 @@ def _verify_script(
                 "%s is missing %s talent marker %s"
                 % (label, script_type.upper(), marker)
             )
+    if item_synthesis:
+        for marker in (
+            "boolean TT_ITEM_SYNTHESIS = true",
+            "function SYN_LoadRecipeData",
+            "function SYN_TryCraft",
+            "EVENT_PLAYER_UNIT_USE_ITEM",
+            "set SYN_RECIPE_COUNT =",
+            "SYN_MSG_NO_MATCH",
+        ):
+            if marker not in text:
+                raise ValueError(
+                    "%s is missing synthesis marker %s"
+                    % (label, marker)
+                )
+    elif "boolean TT_ITEM_SYNTHESIS = false" not in text:
+        raise ValueError(
+            "%s unexpectedly enables item synthesis" % label
+        )
 
 
 def _verify_archive(
@@ -1257,6 +1373,7 @@ def _verify_archive(
     breakthrough_buff_id: str,
     melee_hero_talents: bool,
     talent_tree: str,
+    item_synthesis: bool = False,
 ) -> None:
     artifact_contract = (
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
@@ -1302,6 +1419,28 @@ def _verify_archive(
             raise ValueError(
                 display_name + ": " + ident
                 + " is missing or is not based on " + base
+            )
+    if item_synthesis:
+        if (
+            SYNTHESIS.STONE_ABILITY_ID not in abilities
+            or SYNTHESIS.UNLOCK_MARKER_ID not in abilities
+            or SYNTHESIS.STONE_ITEM_ID not in items
+        ):
+            raise ValueError(
+                display_name + " is missing item synthesis objects"
+            )
+        synthesis_fields = _field_map(
+            items[SYNTHESIS.STONE_ITEM_ID][1]
+        )
+        if (
+            synthesis_fields.get("iabi")
+            != SYNTHESIS.STONE_ABILITY_ID
+            or synthesis_fields.get("icid")
+            != SYNTHESIS.STONE_ABILITY_ID
+            or synthesis_fields.get("iusa") != 1
+        ):
+            raise ValueError(
+                display_name + " has an invalid synthesis stone"
             )
     if melee_hero_talents:
         for index in range(TALENT.HERO_POOL_SIZE):
@@ -1609,6 +1748,7 @@ def _verify_archive(
         script_type,
         melee_hero_talents,
         talent_tree,
+        item_synthesis,
     )
 
 
@@ -1645,6 +1785,7 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
                         bundle.breakthrough_buff_id,
                         bundle.melee_hero_talents,
                         bundle.talent_tree,
+                        bundle.item_synthesis,
                     )
                 finally:
                     temp.unlink(missing_ok=True)
@@ -1659,4 +1800,5 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
         bundle.breakthrough_buff_id,
         bundle.melee_hero_talents,
         bundle.talent_tree,
+        bundle.item_synthesis,
     )

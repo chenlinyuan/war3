@@ -54,6 +54,7 @@ import campaign_paths as CAMP  # noqa: E402
 import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
 import mpq_listfile as LISTFILE  # noqa: E402
 import port_alas_jass_campaign as JASS_CAMPAIGN  # noqa: E402
+import unit_info as UNIT_INFO  # noqa: E402
 import universal_talents as TALENT_BUNDLE  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
 import war3mpq as W  # noqa: E402
@@ -67,6 +68,8 @@ Log = Callable[[str], None]
 
 EQUIPMENT_MODE_DEFAULT = "item"
 EQUIPMENT_MODE_CHOICES = ("item", "command")
+RESOURCE_MODE_DEFAULT = ENGINEERING_TERMINAL.RESOURCE_MODE_AUTO
+RESOURCE_MODE_CHOICES = ENGINEERING_TERMINAL.RESOURCE_MODE_CHOICES
 TALENT_TREE_DEFAULT = (
     TALENT_BUNDLE.TALENT_TREE_SEALED_ARTIFACT_CONTRACT
 )
@@ -522,13 +525,13 @@ class BuildResult:
     ft_data: bool
     reforged_migrate: bool
     equipment_mode: str
+    resource_mode: str
     remove_source_backpack_switch: bool
     new_backpack: bool
     new_backpack_panels: tuple[str, ...]
     universal_talents: bool
     melee_hero_talents: bool
     talent_tree: str
-    engineering_terminal: bool
     wild_equipment_drops: bool
     campaign_equipment_drops: bool
     follow_game_graphics: bool
@@ -1341,13 +1344,13 @@ class OfflineBuilder:
         ft_data: bool = False,
         reforged_migrate: bool = False,
         equipment_mode: str = EQUIPMENT_MODE_DEFAULT,
+        resource_mode: str = RESOURCE_MODE_DEFAULT,
         remove_source_backpack_switch: bool = False,
         new_backpack: bool = False,
         new_backpack_panels: tuple[str, ...] | None = None,
         universal_talents: bool = False,
         melee_hero_talents: bool = False,
         talent_tree: str = TALENT_TREE_DEFAULT,
-        engineering_terminal: bool = False,
         wild_equipment_drops: bool = False,
         campaign_equipment_drops: bool = False,
         follow_game_graphics: bool = False,
@@ -1371,8 +1374,6 @@ class OfflineBuilder:
                 incompatible.append("universal talents")
             if melee_hero_talents:
                 incompatible.append("hero talents")
-            if engineering_terminal:
-                incompatible.append("engineering terminal")
             if wild_equipment_drops:
                 incompatible.append("wild equipment drops")
             if campaign_equipment_drops:
@@ -1397,6 +1398,11 @@ class OfflineBuilder:
                 "equipment_mode must be item or command"
             )
         self.equipment_mode = equipment_mode
+        if resource_mode not in RESOURCE_MODE_CHOICES:
+            raise OfflineToolError(
+                "resource_mode must be auto, gold_lumber or gold_only"
+            )
+        self.resource_mode = resource_mode
         self.remove_source_backpack_switch = bool(
             remove_source_backpack_switch
         )
@@ -1409,7 +1415,11 @@ class OfflineBuilder:
                 "unknown universal talent tree: " + str(talent_tree)
             )
         self.talent_tree = talent_tree
-        self.engineering_terminal = bool(engineering_terminal)
+        self.talent_engineering = bool(
+            self.universal_talents
+            and self.talent_tree
+            == TALENT_BUNDLE.TALENT_TREE_SEALED_ARTIFACT_CONTRACT
+        )
         self.wild_equipment_drops = bool(wild_equipment_drops)
         self.campaign_equipment_drops = bool(
             campaign_equipment_drops
@@ -3008,24 +3018,45 @@ class OfflineBuilder:
         source_kind: str,
         chapters: list[str],
     ) -> None:
-        if not self.engineering_terminal:
+        if not self.talent_engineering:
             return
-        def verify_map(path: Path, label: str) -> None:
+        def verify_map(path: Path, label: str) -> str:
             archive = W.MPQArchive(str(path))
             try:
                 files = {
                     "war3map." + extension: (
                         archive.read_file("war3map." + extension) or b""
                     )
-                    for extension in ("w3a", "w3t", "w3u", "w3q")
+                    for extension in (
+                        "w3a",
+                        "w3t",
+                        "w3h",
+                        "w3u",
+                        "w3q",
+                    )
                 }
-                script = (
+                jass_script = (
                     archive.read_file("war3map.j")
                     or archive.read_file(r"scripts\war3map.j")
                     or archive.read_file(r"Scripts\war3map.j")
                 ) or b""
+                lua_script = (
+                    archive.read_file("war3map.lua")
+                    or archive.read_file(r"scripts\war3map.lua")
+                    or archive.read_file(r"Scripts\war3map.lua")
+                ) or b""
             finally:
                 archive.close()
+            if jass_script and lua_script:
+                raise OfflineToolError(
+                    label + " 同时包含 JASS 和 Lua 脚本"
+                )
+            if lua_script:
+                script = lua_script
+                script_type = "lua"
+            else:
+                script = jass_script
+                script_type = "jass"
             missing = [
                 name for name, data in files.items() if not data
             ]
@@ -3035,15 +3066,33 @@ class OfflineBuilder:
                     + ", ".join(missing)
                 )
             try:
-                ENGINEERING_TERMINAL.verify_object_files(files)
+                resolved_resource_mode = (
+                    ENGINEERING_TERMINAL.resolve_resource_mode(
+                        self.resource_mode,
+                        script,
+                    )
+                )
+                ENGINEERING_TERMINAL.verify_object_files(
+                    files,
+                    resolved_resource_mode,
+                )
             except Exception as exc:
                 raise OfflineToolError(
                     label + " 工程科技对象审计失败: " + str(exc)
                 ) from exc
-            if script.count(b"function EET_Init") != 1:
+            if script_type == "lua":
+                try:
+                    ENGINEERING_TERMINAL.validate_lua_script(script)
+                except Exception as exc:
+                    raise OfflineToolError(
+                        label + " 卓越工程终端 Lua 脚本审计失败: "
+                        + str(exc)
+                    ) from exc
+            elif script.count(b"function EEB_RobotInit") != 1:
                 raise OfflineToolError(
-                    label + " 工程科技脚本入口数量异常"
+                    label + " 卓越工程终端脚本入口数量异常"
                 )
+            return script_type
 
         if source_kind == "campaign":
             outer = W.MPQArchive(str(output))
@@ -3056,7 +3105,7 @@ class OfflineBuilder:
                         data = outer.read_file(chapter)
                         if not data:
                             raise OfflineToolError(
-                                "工程科技审计无法读取章节: " + chapter
+                "卓越工程终端审计无法读取章节: " + chapter
                             )
                         path = temp / (
                             "%03d%s" % (index, Path(chapter).suffix)
@@ -3066,12 +3115,15 @@ class OfflineBuilder:
             finally:
                 outer.close()
             self.log(
-                "工程科技审计通过：%d 个 JASS 章节，"
+                "卓越工程终端审计通过：%d 个 JASS/Lua 章节，"
                 "目标对象与玩家作用域正确。" % len(chapters)
             )
             return
-        verify_map(output, "<map>")
-        self.log("工程科技审计通过：目标对象与玩家作用域正确。")
+        script_type = verify_map(output, "<map>")
+        self.log(
+            "卓越工程终端审计通过：%s，目标对象与玩家作用域正确。"
+            % script_type.upper()
+        )
 
     def _audit_new_backpack(
         self,
@@ -3829,13 +3881,13 @@ class OfflineBuilder:
             ft_data=False,
             reforged_migrate=False,
             equipment_mode="item-browser",
+            resource_mode="not_applicable",
             remove_source_backpack_switch=False,
             new_backpack=False,
             new_backpack_panels=(),
             universal_talents=False,
             melee_hero_talents=False,
             talent_tree=TALENT_TREE_DEFAULT,
-            engineering_terminal=False,
             wild_equipment_drops=False,
             campaign_equipment_drops=False,
             follow_game_graphics=False,
@@ -3905,17 +3957,6 @@ class OfflineBuilder:
         analysis_started = time.perf_counter()
         info = analyze_source(source)
         self._record_timing("source_analysis", analysis_started)
-        if self.engineering_terminal and info.source_kind not in {
-            "map",
-            "campaign",
-        }:
-            raise OfflineToolError(
-                "工程科技升级只支持地图或战役源文件"
-            )
-        if self.engineering_terminal and info.script_type != "jass":
-            raise OfflineToolError(
-                "工程科技升级当前只支持 JASS 地图或战役"
-            )
         if self.target_client == "classic":
             return self._build_classic_item_browser(
                 source,
@@ -4037,8 +4078,12 @@ class OfflineBuilder:
             )
         )
         self.log(
-            "工程科技升级: "
-            + ("开启" if self.engineering_terminal else "关闭")
+            "卓越工程终端: "
+            + (
+                "由神器契约天赋自动启用"
+                if self.talent_engineering
+                else "关闭"
+            )
         )
         self.log(
             "画面模式跟随游戏设置: "
@@ -4144,9 +4189,9 @@ class OfflineBuilder:
         build_source = Path(compatibility["output"])
         if compatibility.get("changed"):
             self.log("已应用源文件兼容修复: " + str(build_source))
-        if self.engineering_terminal:
-            engineering_source = work / "compat" / (
-                "engineering-" + build_source.name
+        if self.talent_engineering:
+            engineering_source = (
+                work / "compat" / "staged" / build_source.name
             )
             try:
                 if info.source_kind == "campaign":
@@ -4156,6 +4201,7 @@ class OfflineBuilder:
                             engineering_source,
                             find_wc3_game_root(),
                             injected_chapters,
+                            resource_mode=self.resource_mode,
                         )
                     )
                 else:
@@ -4164,45 +4210,35 @@ class OfflineBuilder:
                             build_source,
                             engineering_source,
                             find_wc3_game_root(),
+                            resource_mode=self.resource_mode,
                         )
                     )
             except Exception as exc:
                 raise OfflineToolError(
-                    "工程科技升级注入失败：" + str(exc)
+                    "卓越工程终端对象注入失败：" + str(exc)
                 ) from exc
             build_source = engineering_source
             if info.source_kind == "campaign":
-                total_ranged = sum(
-                    int(item["objects"]["ranged_units"])
-                    for item in engineering_report["chapters"]
-                )
-                total_buildings = sum(
-                    int(item["objects"]["attack_buildings"])
-                    for item in engineering_report["chapters"]
-                )
-                total_workers = sum(
-                    int(item["objects"]["workers"])
+                total_custom = sum(
+                    int(item["objects"]["custom_units"])
                     for item in engineering_report["chapters"]
                 )
                 self.log(
-                    "工程科技升级已注入战役: %s, chapters=%d, "
-                    "ranged=%d, buildings=%d, workers=%d"
+                    "卓越工程终端对象已注入战役: %s, chapters=%d, "
+                    "custom_units=%d"
                     % (
                         engineering_report["output_sha256"],
                         len(engineering_report["chapters"]),
-                        total_ranged,
-                        total_buildings,
-                        total_workers,
+                        total_custom,
                     )
                 )
             else:
                 self.log(
-                    "工程科技升级已注入: %s, ranged=%s, buildings=%s, workers=%s"
+                    "卓越工程终端对象已注入: %s, robot=%s, custom_units=%s"
                     % (
                         engineering_report["output_sha256"],
-                        engineering_report["objects"]["ranged_units"],
-                        engineering_report["objects"]["attack_buildings"],
-                        engineering_report["objects"]["workers"],
+                        engineering_report["objects"]["robot"],
+                        engineering_report["objects"]["custom_units"],
                     )
                 )
         remove_source_backpack = bool(
@@ -4550,6 +4586,13 @@ class OfflineBuilder:
         if self.cancelled:
             raise OfflineToolError("用户取消。")
 
+        unit_info_script = (
+            UNIT_INFO.SCRIPT_DIR
+            if self.target_client == "reforged"
+            else None
+        )
+        if unit_info_script is not None:
+            self.log("单位信息辅助: movespeed / attackrange")
         if info.source_kind == "map":
             port_args: list[object] = [
                 self.python_executable, INJECTOR / "port_alas_jass_map.py",
@@ -4588,6 +4631,11 @@ class OfflineBuilder:
                         "--extra-asset",
                         "%s=%s" % (local, internal),
                     ])
+            if unit_info_script is not None:
+                port_args.extend([
+                    "--extra-script",
+                    unit_info_script,
+                ])
             code = self.run(port_args)
         elif info.script_type == "jass":
             campaign_args: list[object] = [
@@ -4632,6 +4680,11 @@ class OfflineBuilder:
                         "--extra-object",
                         extension + "=" + str(path),
                     ])
+            if unit_info_script is not None:
+                campaign_args.extend([
+                    "--unit-info-script",
+                    unit_info_script,
+                ])
             code = self.run(campaign_args)
         else:
             code = self.run([
@@ -4689,6 +4742,11 @@ class OfflineBuilder:
                             "--extra-object",
                             extension + "=" + str(path),
                         ])
+                if unit_info_script is not None:
+                    lua_args.extend([
+                        "--unit-info-script",
+                        unit_info_script,
+                    ])
                 code = self.run(lua_args)
         if code:
             raise OfflineToolError("构建失败，退出码 %d。工作目录已保留。" % code)
@@ -4839,6 +4897,7 @@ class OfflineBuilder:
             ft_data=self.ft_data,
             reforged_migrate=self.reforged_migrate,
             equipment_mode=self.equipment_mode,
+            resource_mode=self.resource_mode,
             remove_source_backpack_switch=(
                 remove_source_backpack
             ),
@@ -4847,7 +4906,6 @@ class OfflineBuilder:
             universal_talents=self.universal_talents,
             melee_hero_talents=self.melee_hero_talents,
             talent_tree=self.talent_tree,
-            engineering_terminal=self.engineering_terminal,
             wild_equipment_drops=self.wild_equipment_drops,
             campaign_equipment_drops=self.campaign_equipment_drops,
             follow_game_graphics=self.follow_game_graphics,

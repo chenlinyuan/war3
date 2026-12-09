@@ -4,7 +4,7 @@ from pathlib import Path
 
 app_dir = Path(SPECPATH)
 root = app_dir.parents[1]
-wing_source = next((root / "maps").glob("*.w3x.orig"))
+wing_source = root / "maps" / "_wing_src"
 
 datas = [
     (
@@ -199,13 +199,13 @@ wing_names = (
     "StormfallRed.mdx",
     "ssw1.mdx",
 )
-wing_fallback = root / "maps" / "_wing_src"
 for name in wing_names:
     source = wing_source / name
-    if source.is_file():
-        datas.append((str(source), "maps/" + wing_source.name))
-    else:
-        datas.append((str(wing_fallback / name), "maps/_wing_src"))
+    if not source.is_file():
+        raise FileNotFoundError(
+            "Required portable-build asset is missing: " + str(source)
+        )
+    datas.append((str(source), "maps/_wing_src"))
 
 doctor_root = root / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
 doctor_destination = "tools/_devos-map-doctor/devos-map-doctor-main"

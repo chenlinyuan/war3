@@ -79,6 +79,28 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             has_sealed,
         )
 
+    def test_hand_passives_follow_equipment_slot_immediately(self) -> None:
+        script = _script("scripts/wings/f.j")
+        sync = _function(script, "WG_SyncHandItemAbilities")
+        event = _function(script, "WG_OnEquipmentItemEvent")
+
+        self.assertIn("set enabled = WG_HasHandItem(u)", sync)
+        for ability in (
+            "WG_FINGER_ABILITY",
+            "WG_HAND_AURA",
+            "WG_HAND_SPEED",
+            "WG_HAND_BASH",
+        ):
+            self.assertIn(
+                "call BlzUnitDisableAbility(u, %s, not enabled, not enabled)"
+                % ability,
+                sync,
+            )
+        self.assertGreaterEqual(
+            event.count("call WG_SyncHandItemAbilities(u)"),
+            2,
+        )
+
     def test_finger_kills_leave_no_corpse_and_preserve_soul_gain(self) -> None:
         script = _script("scripts/wings/f.j")
         finger = _function(script, "WG_OnFinger")

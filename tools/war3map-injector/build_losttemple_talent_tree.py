@@ -966,6 +966,13 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
     finger_levels = wing_config.finger_level_table(
         wing_config.COMMON
     )
+    fixed_finger_mana = int(
+        wing_config.COMMON.get("finger_mana_base", 100)
+    )
+    finger_levels = [
+        (15.0, fixed_finger_mana)
+        for _cooldown, _mana in finger_levels
+    ]
     judgment_description = (
         "普通攻击有 15% 概率触发；攻击英雄时 30%，暴击时 30%。"
         "释放一道邪焰裂波，对路径上的所有敌人造成 50 点基础伤害，"

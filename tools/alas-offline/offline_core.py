@@ -2094,12 +2094,12 @@ class OfflineBuilder:
                             raise OfflineToolError(
                                 "%s: qt 开全图命令缺失" % name
                             )
-                        mode_value = b"true" if item_active else b"false"
-                        for mode_name in (
-                            b"WG_ITEM_ACTIVE",
-                            b"FR_ITEM_ACTIVE",
-                            b"WGL_ITEM_ACTIVE",
+                        for mode_name, mode_active in (
+                            (b"WG_ITEM_ACTIVE", item_active),
+                            (b"FR_ITEM_ACTIVE", item_active),
+                            (b"WGL_ITEM_ACTIVE", item_active),
                         ):
+                            mode_value = b"true" if mode_active else b"false"
                             mode_marker = mode_name + b" = " + mode_value
                             if script.count(mode_marker) != 1:
                                 raise OfflineToolError(
@@ -2354,7 +2354,7 @@ class OfflineBuilder:
                             expected_items = {
                                 "I103": ("A101,A102,W091", ""),
                                 "I105": ("A106,A108,A109", ""),
-                                "I106": ("A110,A111", ""),
+                                "I106": ("A110,A111,A112", ""),
                             }
                         for ident, (abilities, cooldown) in expected_items.items():
                             fields = item_fields.get(ident, {})
@@ -2629,12 +2629,12 @@ class OfflineBuilder:
                         % marker.decode("ascii")
                     )
             item_active = self.equipment_mode == "item"
-            mode_value = b"true" if item_active else b"false"
-            for mode_name in (
-                b"WG_ITEM_ACTIVE",
-                b"FR_ITEM_ACTIVE",
-                b"WGL_ITEM_ACTIVE",
+            for mode_name, mode_active in (
+                (b"WG_ITEM_ACTIVE", item_active),
+                (b"FR_ITEM_ACTIVE", item_active),
+                (b"WGL_ITEM_ACTIVE", item_active),
             ):
+                mode_value = b"true" if mode_active else b"false"
                 mode_marker = mode_name + b" = " + mode_value
                 if script.count(mode_marker) != 1:
                     raise OfflineToolError(
@@ -2707,6 +2707,13 @@ class OfflineBuilder:
                     "I105": ("A105,A106,A108,A109", "A105"),
                     "I106": ("A113,A110,A111,A112", "A113"),
                 }
+            else:
+                expected_items = {
+                    "I103": ("A101,A102,W091", ""),
+                    "I105": ("A106,A108,A109", ""),
+                    "I106": ("A110,A111,A112", ""),
+                }
+            if item_active:
                 if b"BlzUnitItemInEquipmentSlot" not in script:
                     raise OfflineToolError(
                         "单图新背包模式缺少装备栏归属检查。"
@@ -2738,6 +2745,20 @@ class OfflineBuilder:
                         raise OfflineToolError(
                             "单图新背包模式 %s 缺少 Equipment/Trinket。"
                             % ident
+                        )
+            if not item_active:
+                for ident, expected in expected_items.items():
+                    fields = item_fields.get(ident, {})
+                    abilities = fields.get("iabi", b"")
+                    cooldown = fields.get("icid", b"")
+                    if isinstance(abilities, bytes):
+                        abilities = abilities.decode("utf-8", "replace")
+                    if isinstance(cooldown, bytes):
+                        cooldown = cooldown.decode("utf-8", "replace")
+                    if (abilities, cooldown) != expected:
+                        raise OfflineToolError(
+                            "%s: %s system-bound item abilities mismatch"
+                            % (output.name, ident)
                         )
             required_items = {
                 wing["item"] for wing in config.WINGS

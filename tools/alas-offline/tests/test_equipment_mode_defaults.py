@@ -49,6 +49,10 @@ class EquipmentModeDefaultTests(unittest.TestCase):
             "command",
             alas_offline.EQUIPMENT_MODE_LABELS,
         )
+        self.assertEqual(
+            alas_offline.EQUIPMENT_MODE_LABELS["command"],
+            "command（普通背包 + 英雄技能）",
+        )
 
     def test_cli_passes_equipment_panel_skill_by_default(self) -> None:
         with mock.patch.object(alas_offline, "OfflineBuilder") as builder:
@@ -134,6 +138,20 @@ class EquipmentModeDefaultTests(unittest.TestCase):
         self.assertIn(
             "BlzGetUnitAbilityCooldownRemaining(u, abilityId)",
             audit_source,
+        )
+
+    def test_command_mode_keeps_verified_manual_skill_binding(self) -> None:
+        port_source = (
+            ROOT / "tools" / "war3map-injector"
+            / "port_item_skill_campaign.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            '"I103": ("A101,A102,W091", "")',
+            port_source,
+        )
+        self.assertIn(
+            "call UnitAddAbility(u, 'A100')",
+            port_source,
         )
 
 

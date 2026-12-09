@@ -6,8 +6,14 @@ $ErrorActionPreference = "Stop"
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = (Resolve-Path (Join-Path $AppDir "..\..")).Path
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
+$Requirements = Join-Path $AppDir "requirements.txt"
 if (-not (Test-Path -LiteralPath $Python)) {
-    throw "Build environment not found: $Python"
+    throw (
+        "Build environment not found: $Python`n" +
+        "Create it with:`n" +
+        "  py -3.13 -m venv .venv`n" +
+        "  .\.venv\Scripts\python.exe -m pip install -r $Requirements"
+    )
 }
 
 $Dist = if ($DistPath) {
@@ -25,11 +31,9 @@ New-Item -ItemType Directory -Path $PyInstallerCache -Force | Out-Null
 $env:PYINSTALLER_CONFIG_DIR = $PyInstallerCache
 $env:TEMP = $BuildTemp
 $env:TMP = $BuildTemp
-$WingSource = Get-ChildItem -LiteralPath (Join-Path $Root "maps") -Directory |
-    Where-Object { $_.Name -like "*.w3x.orig" } |
-    Select-Object -First 1
-if (-not $WingSource) {
-    throw "Wing model source map not found."
+$WingSource = Join-Path $Root "maps\_wing_src"
+if (-not (Test-Path -LiteralPath $WingSource -PathType Container)) {
+    throw "Required wing asset directory not found: $WingSource"
 }
 
 $PyArgs = @(

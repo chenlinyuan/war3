@@ -1,0 +1,4 @@
+# Python 3.13 build/runtime dependencies for the portable ALAS tool.
+numpy==2.4.6
+pillow==12.3.0
+pyinstaller==6.22.3

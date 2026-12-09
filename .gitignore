@@ -156,3 +156,18 @@ maps/port/
 *.pld binary
 *.exe binary
 *.zip binary
+
+# ---- 本地构建缓存 / 回滚目录 ----
+/.alas-cache/
+/backups/
+/work-v*/
+
+# ---- ALAS 离线工具打包必需资源（带地图/模型扩展名也必须提交）----
+!/maps/_wing_src/
+!/maps/_wing_src/*.mdx
+!/maps/_wing_src/*.blp
+!/maps/port/
+/maps/port/*
+!/maps/port/lost_temple_30/
+/maps/port/lost_temple_30/*
+!/maps/port/lost_temple_30/LostTempleLV_BladeMaster30.w3x

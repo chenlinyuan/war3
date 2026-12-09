@@ -639,6 +639,10 @@ def build(out_path):
     #     否则第 2 档往后会回退到基对象 ANfd 的默认值（Nfd3=500 → 白送一次官方伤害）；
     #     `alig`/`ahky`/`atat`/`aefs` 是 Profile 全局字段 → 写 lv=0 就够。
     finger_lv = CFG.finger_level_table(C)
+    fixed_finger_mana = int(C.get("finger_mana_base", 100))
+    finger_lv = [
+        (15.0, fixed_finger_mana) for _cooldown, _mana in finger_lv
+    ]
     finger_atar = "air,ground,hero,nonhero,ancient,nonancient,structure,enemy,neutral"
     finger_mods = [
         mod("ahky", 3, 0, 0, "F"),      # 热键字母（官方也是 F）

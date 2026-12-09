@@ -459,7 +459,8 @@ def chapter_uses_item_actives(chapter: Path) -> bool:
 
 
 def configure_equipment_ownership(
-    object_dir: Path, item_active: bool
+    object_dir: Path,
+    item_active: bool,
 ) -> None:
     """Select one skill owner per item, never both."""
     item_path = object_dir / "merged.w3t"
@@ -512,9 +513,9 @@ def configure_equipment_ownership(
             set_object_mod_value(
                 item_path, "w3t", ident, "iequ", 0, 0, "Trinket"
             )
-            set_object_mod_value(
-                item_path, "w3t", ident, "iusa", 0, 0, 0
-            )
+        set_object_mod_value(
+            item_path, "w3t", ident, "iusa", 0, 0, 0
+        )
     _ability_version, ability_entries = read_objects_from_path(
         ability_path, "w3a"
     )
@@ -532,7 +533,7 @@ def configure_equipment_ownership(
             "aite",
             0,
             0,
-            1 if item_active and ident in ("A100", "A105", "A113", "A18C") else 0,
+            1 if item_active else 0,
         )
         set_object_mod_value(
             ability_path, "w3a", ident, "abpx", 0, 0, 2
@@ -686,30 +687,6 @@ def prepare_jass_command_scripts(
     wing_path.write_text(wing_script, encoding="utf-8")
 
     wing_script = (wing_target / "f.j").read_text(encoding="utf-8")
-    finger_start = wing_script.find(
-        "function WG_FingerSync takes unit u returns nothing"
-    )
-    finger_item_start = wing_script.find(
-        "    if WG_ITEM_ACTIVE then\n",
-        finger_start,
-    )
-    finger_item_end = wing_script.find(
-        "        return\n    endif\n",
-        finger_item_start,
-    )
-    if (
-        finger_start < 0
-        or finger_item_start < 0
-        or finger_item_end < 0
-    ):
-        raise SystemExit(
-            "wings/f.j: item-owned Death Finger branch is not unique"
-        )
-    finger_item_end += len("        return\n    endif\n")
-    wing_script = (
-        wing_script[:finger_item_start]
-        + wing_script[finger_item_end:]
-    )
     if "BlzGetItemAbility" in wing_script:
         raise SystemExit(
             "wings/f.j: item ability API remains in command mode"
@@ -1790,7 +1767,6 @@ function ALAS_GrantArtifact takes unit u, integer itemId returns nothing
                 call UnitAddAbility(u, 'A100')
                 call UnitMakeAbilityPermanent(u, true, 'A100')
             endif
-            call WG_FingerSync(u)
         else
             call WG_HandSyncUnit(u)
         endif
@@ -2083,7 +2059,8 @@ def merge_chapter_objects(
 
 
 def validate_managed_chapter_objects(
-    object_dir: Path, item_active: bool
+    object_dir: Path,
+    item_active: bool,
 ) -> None:
     _, item_entries = read_objects_from_path(object_dir / "merged.w3t", "w3t")
     _, ability_entries = read_objects_from_path(object_dir / "merged.w3a", "w3a")
@@ -2121,6 +2098,12 @@ def validate_managed_chapter_objects(
             "I105": ("A106,A108,A109", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
+        if "I107" in items:
+            expected_items.update({
+                "I107": ("A180,A182,A18F", ""),
+                "I108": ("A183,A184,A185,A18F", ""),
+                "I109": ("A187,A188,A189,A18F", ""),
+            })
     for ident, (ability_list, cooldown_id) in expected_items.items():
         if ident not in items:
             raise SystemExit("missing managed item " + ident)
@@ -2919,7 +2902,11 @@ def main() -> int:
         )
         object_dir = work / "_obj_item_skill_301" / chapter.stem
         merged = merge_chapter_objects(
-            chapter, object_dir, sources, asset_names, item_active
+            chapter,
+            object_dir,
+            sources,
+            asset_names,
+            item_active,
         )
         target = staged_dir.joinpath(*chapter_key.split("/"))
         target.parent.mkdir(parents=True, exist_ok=True)

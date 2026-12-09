@@ -108,24 +108,16 @@ def body_g_hand():
             "// --- 死亡之指（阿克蒙德之手的主动）---",
             "integer WG_FINGER_ABILITY = " + q(CFG.HAND["finger"]),
             "integer WG_SEALED_FINGER_ABILITY = 'A18C'",
+            "integer WG_HAND_AURA = " + q(CFG.HAND["aura"]),
+            "integer WG_HAND_SPEED = " + q(CFG.HAND["speed"]),
+            "integer WG_HAND_BASH = " + q(CFG.HAND["bash"]),
             "// 对英雄/非英雄的伤害倍率（非英雄=翻倍）",
             "real WG_FINGER_HERO_MULT = " + num(C.get("finger_dmg_hero_mult", 25.0)),
             "real WG_FINGER_OTHER_MULT = " + num(C.get("finger_dmg_other_mult", 50.0)),
-            "// 冷却/耗魔分档：最高属性每 WG_FINGER_STEP 点升一档，最多 WG_FINGER_MAXLVL 档",
-            "integer WG_FINGER_STEP = %d" % int(C.get("finger_stat_step", 25)),
-            "integer WG_FINGER_MAXLVL = %d" % int(C.get("finger_levels", 7)),
-            "// Cooldown formula for the item-owned Death Finger instance.",
-            "real WG_FINGER_CD_BASE = " + num(C.get("finger_cd_base", 12.0)),
-            "real WG_FINGER_CD_DIV = " + num(C.get("finger_cd_div", 25.0)),
-            "real WG_FINGER_CD_MIN = " + num(C.get("finger_cd_min", 6.0)),
             "// 施法时画的闪电（原图技能 alig = AFOD）",
             "string WG_FINGER_LIGHTNING = " + '"' + str(C.get("finger_lightning", "AFOD")) + '"',
-            # 脚本在"点错目标"时要把魔退回给玩家，所以耗魔公式也生成一份
-            #   （按**当前档位**算，与技能本体的 amcs 一致）
-            "// 耗魔公式（点错目标时按当前档退魔）",
-            "integer WG_FINGER_MANA_BASE = %d" % int(C.get("finger_mana_base", 100)),
-            "real WG_FINGER_MANA_DIV = " + num(C.get("finger_mana_div", 2.0)),
-            "integer WG_FINGER_MANA_MIN = %d" % int(C.get("finger_mana_min", 40)),
+            "// 固定耗魔（点错目标时退魔）",
+            "integer WG_FINGER_MANA = %d" % int(C.get("finger_mana_base", 100)),
             # 1 = 脚本再画一条闪电（兜底）；默认 0 = 只让引擎按技能的 LightningEffect 画
             "integer WG_FINGER_SCRIPT_BOLT = %d" % int(C.get("finger_script_bolt", 0))]
 

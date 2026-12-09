@@ -93,22 +93,16 @@ real WG_HAND_SOUL_MIN_HP = 2000.0
 // --- 死亡之指（阿克蒙德之手的主动）---
 integer WG_FINGER_ABILITY = 'A100'
 integer WG_SEALED_FINGER_ABILITY = 'A18C'
+integer WG_HAND_AURA = 'A101'
+integer WG_HAND_SPEED = 'A102'
+integer WG_HAND_BASH = 'W091'
 // 对英雄/非英雄的伤害倍率（非英雄=翻倍）
 real WG_FINGER_HERO_MULT = 25.0
 real WG_FINGER_OTHER_MULT = 50.0
-// 冷却/耗魔分档：最高属性每 WG_FINGER_STEP 点升一档，最多 WG_FINGER_MAXLVL 档
-integer WG_FINGER_STEP = 25
-integer WG_FINGER_MAXLVL = 7
-// Cooldown formula for the item-owned Death Finger instance.
-real WG_FINGER_CD_BASE = 12.0
-real WG_FINGER_CD_DIV = 25.0
-real WG_FINGER_CD_MIN = 6.0
 // 施法时画的闪电（原图技能 alig = AFOD）
 string WG_FINGER_LIGHTNING = "AFOD"
-// 耗魔公式（点错目标时按当前档退魔）
-integer WG_FINGER_MANA_BASE = 100
-real WG_FINGER_MANA_DIV = 2.0
-integer WG_FINGER_MANA_MIN = 40
+// 固定耗魔（点错目标时退魔）
+integer WG_FINGER_MANA = 100
 integer WG_FINGER_SCRIPT_BOLT = 0
 // >>> GENERATED:END g_hand <<<
 // （掠夺不再需要冷却表：它是击杀制，天然按"战果"限流）
@@ -159,10 +153,10 @@ integer WG_AVATAR_WING_ENDURANCE = 'W077'
 integer WG_AVATAR_WING_CRIT = 'W078'
 integer WG_AVATAR_DIVINE_DEFENSE = 6
 integer WG_AVATAR_CHAOS_ATTACK = 5
-integer WG_AVATAR_AIR_TARGET_FLAG = 4
+integer WG_AVATAR_AIR_TARGET_FLAG = 2
 integer WG_AVATAR_MAGIC_IMMUNITY = 'Amim'
-real WG_AVATAR_DURATION = 45.0
-real WG_AVATAR_LIFE_COST_PCT = 0.5
+real WG_AVATAR_DURATION = 30.0
+real WG_AVATAR_LIFE_COST_PCT = 0.2
 real WG_AVATAR_ATTACK_SPEED_PCT = 1.0
 real WG_AVATAR_MOVE_SPEED_PCT = 1.0
 real WG_AVATAR_MODEL_SCALE_MULT = 3.0
@@ -472,6 +466,18 @@ function WG_HasHandItem takes unit u returns boolean
     local boolean found = it != null
     set it = null
     return found
+endfunction
+
+function WG_SyncHandItemAbilities takes unit u returns nothing
+    local boolean enabled
+    if not WG_ITEM_ACTIVE or u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    set enabled = WG_HasHandItem(u)
+    call BlzUnitDisableAbility(u, WG_FINGER_ABILITY, not enabled, not enabled)
+    call BlzUnitDisableAbility(u, WG_HAND_AURA, not enabled, not enabled)
+    call BlzUnitDisableAbility(u, WG_HAND_SPEED, not enabled, not enabled)
+    call BlzUnitDisableAbility(u, WG_HAND_BASH, not enabled, not enabled)
 endfunction
 
 function WG_IdStr takes integer id returns string
@@ -1352,12 +1358,6 @@ function WG_ReportWings takes player p returns nothing
             set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'BHab'))
             set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'BOac'))
             set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'BOae'))
-            set s = s + " 邪恶=" + I2S(GetUnitAbilityLevel(u, 'B646'))
-            set s = s + " 吸血=" + I2S(GetUnitAbilityLevel(u, 'B647'))
-            set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'B648'))
-            set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'B649'))
-            set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'B64A'))
-            set s = s + " 蛮撞=" + I2S(GetUnitAbilityLevel(u, 'B64B'))
             // >>> GENERATED:END buff_debug <<<
             call WG_MountMessage(p, s)
             // 死亡之指自检：最近一次施法的落点信息（排查"闪电位置不对"用）
@@ -2105,8 +2105,7 @@ endfunction
 //     "物理法术 + 万能法术"两位（见 gen_wing.py 的 Ncl3=15）。原来那个
 //     Chain Lightning 底子是魔法系指向性技能，点魔免单位时引擎直接拒绝施法，
 //     触发器根本不会跑 —— 脚本这边写得再对也没用。
-//   冷却/耗魔按智力分档（技能本体 7 档，见 wings_config.finger_level_table），
-//   WG_FingerSync 每秒把技能等级调成对应档位。
+//   冷却固定 15 秒、耗魔固定 100。
 //---------------------------------------------------------------------------
 // 闪电 0.35 秒后删掉（一次性计时器，天然支持多人同时放）
 function WG_FingerBoltFade takes nothing returns nothing
@@ -2121,82 +2120,6 @@ function WG_FingerBoltFade takes nothing returns nothing
     set t = null
 endfunction
 
-// 按佩戴者的智力把死亡之指调到对应档位（1 档 = 12 秒/100 魔 … 7 档 = 6 秒/40 魔）
-function WG_FingerLevel takes unit u returns integer
-    local integer lvl
-    set lvl = 1 + GetHeroInt(u, true) / WG_FINGER_STEP
-    if lvl > WG_FINGER_MAXLVL then
-        set lvl = WG_FINGER_MAXLVL
-    endif
-    return lvl
-endfunction
-
-function WG_FingerCooldown takes unit u returns real
-    local integer lvl = WG_FingerLevel(u)
-    local real cooldown = WG_FINGER_CD_BASE - I2R((lvl - 1) * WG_FINGER_STEP) / WG_FINGER_CD_DIV
-    if cooldown < WG_FINGER_CD_MIN then
-        set cooldown = WG_FINGER_CD_MIN
-    endif
-    return cooldown
-endfunction
-
-function WG_FingerMana takes unit u returns integer
-    local integer lvl = WG_FingerLevel(u)
-    local integer mana = WG_FINGER_MANA_BASE - R2I(I2R((lvl - 1) * WG_FINGER_STEP) / WG_FINGER_MANA_DIV + 0.5)
-    if mana < WG_FINGER_MANA_MIN then
-        set mana = WG_FINGER_MANA_MIN
-    endif
-    return mana
-endfunction
-
-function WG_FingerSync takes unit u returns nothing
-    local integer lvl
-    local integer abilityId
-    local integer currentMana
-    local item it
-    local ability itemAbility
-    local real cooldownValue
-    local real currentCooldown
-    if u == null then
-        return
-    endif
-    if WG_ITEM_ACTIVE then
-        set it = WG_GetHandItem(u)
-        set abilityId = WG_FingerAbilityFor(u)
-        if it != null then
-            set itemAbility = BlzGetItemAbility(it, abilityId)
-            if itemAbility != null then
-                set cooldownValue = WG_FingerCooldown(u)
-                if GetUnitAbilityLevel(u, 'T504') > 0 then
-                    set cooldownValue = cooldownValue - 5.0
-                    if cooldownValue < 0.5 then
-                        set cooldownValue = 0.5
-                    endif
-                endif
-                set currentCooldown = BlzGetAbilityRealLevelField(itemAbility, ConvertAbilityRealLevelField('acdn'), 1)
-                if R2I(currentCooldown * 100.0) != R2I(cooldownValue * 100.0) then
-                    call BlzSetAbilityRealLevelField(itemAbility, ConvertAbilityRealLevelField('acdn'), 1, cooldownValue)
-                endif
-                set currentMana = BlzGetAbilityIntegerLevelField(itemAbility, ConvertAbilityIntegerLevelField('amcs'), 1)
-                if currentMana != WG_FingerMana(u) then
-                    call BlzSetAbilityIntegerLevelField(itemAbility, ConvertAbilityIntegerLevelField('amcs'), 1, WG_FingerMana(u))
-                endif
-            endif
-            set itemAbility = null
-        endif
-        set it = null
-        return
-    endif
-    set abilityId = WG_FingerAbilityFor(u)
-    if GetUnitAbilityLevel(u, abilityId) <= 0 then
-        return
-    endif
-    set lvl = WG_FingerLevel(u)
-    if GetUnitAbilityLevel(u, abilityId) != lvl then
-        call SetUnitAbilityLevel(u, abilityId, lvl)
-    endif
-endfunction
-
 function WG_HandSyncUnit takes unit u returns nothing
     local integer key
     local integer abilityId
@@ -2209,7 +2132,7 @@ function WG_HandSyncUnit takes unit u returns nothing
         return
     endif
     if WG_ITEM_ACTIVE then
-        call WG_FingerSync(u)
+        call WG_SyncHandItemAbilities(u)
         return
     endif
     set key = GetHandleId(u)
@@ -2225,15 +2148,12 @@ function WG_HandSyncUnit takes unit u returns nothing
         if GetUnitAbilityLevel(u, abilityId) == 0 then
             call UnitAddAbility(u, abilityId)
             call UnitMakeAbilityPermanent(u, true, abilityId)
-            call WG_FingerSync(u)
             set expires = LoadReal(wg_handCooldownTable, key, 0)
             set cooldown = expires - TimerGetElapsed(wg_gameTimer)
             if cooldown > 0.0 then
                 call BlzStartUnitAbilityCooldown(u, abilityId, cooldown)
             endif
             call FlushChildHashtable(wg_handCooldownTable, key)
-        else
-            call WG_FingerSync(u)
         endif
     else
         set abilityId = WG_FINGER_ABILITY
@@ -2266,6 +2186,7 @@ function WG_OnHandItemEvent takes nothing returns nothing
         set u = null
         return
     endif
+    call WG_SyncHandItemAbilities(u)
     if not WG_ITEM_ACTIVE and GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and (GetItemTypeId(it) == WG_HAND_ITEM or GetItemTypeId(it) == 'I107') then
         set abilityId = WG_FINGER_ABILITY
         if GetItemTypeId(it) == 'I107' then
@@ -2296,6 +2217,7 @@ function WG_OnHandItemEvent takes nothing returns nothing
 endfunction
 
 function WG_HandInitialUnit takes nothing returns nothing
+    call WG_SyncHandItemAbilities(GetEnumUnit())
     call WG_HandSyncUnit(GetEnumUnit())
 endfunction
 
@@ -2365,7 +2287,6 @@ function WG_OnFinger takes nothing returns nothing
     local player p
     local integer stat
     local integer abilityId = GetSpellAbilityId()
-    local integer lvl
     local real dmg
     local real refund
     local lightning bolt
@@ -2395,8 +2316,7 @@ function WG_OnFinger takes nothing returns nothing
     //   中立被动单位也能被点中。所以这里兜一层 —— 不是敌方就把魔按**当前档**退回去、
     //   提示一句，不放伤害（冷却没法单独清，这条算已知代价）。
     if not IsUnitEnemy(target, p) and GetPlayerId(GetOwningPlayer(target)) != PLAYER_NEUTRAL_PASSIVE and GetPlayerId(GetOwningPlayer(target)) != PLAYER_NEUTRAL_AGGRESSIVE then
-        set lvl = WG_FingerLevel(caster)
-        set refund = I2R(WG_FingerMana(caster))
+        set refund = I2R(WG_FINGER_MANA)
         call SetUnitState(caster, UNIT_STATE_MANA, GetUnitState(caster, UNIT_STATE_MANA) + I2R(R2I(refund + 0.5)))
         call DisplayTimedTextToPlayer(p, 0, 0, 5.0, "|cffcc00ff[死亡之指]|r 只能对敌方或中立单位使用（魔法已退回）。")
         set caster = null
@@ -2455,7 +2375,6 @@ function WG_OnFinger takes nothing returns nothing
     endif
     if awardSoul and targetKilled then
         call SetHeroInt(caster, GetHeroInt(caster, false) + 1, true)
-        call WG_FingerSync(caster)
         call WG_ShowFingerSoulGain(caster)
     endif
     set caster = null
@@ -2555,14 +2474,14 @@ endfunction
 function WG_OnEquipmentItemEvent takes nothing returns nothing
     local unit u = GetTriggerUnit()
     if u != null and GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_HERO) then
+        call WG_SyncHandItemAbilities(u)
         call WG_TrackEquipmentUnit(u)
         call WG_SyncUnit(u)
-        call WG_FingerSync(u)
         call TriggerSleepAction(0.05)
         if u != null and GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_HERO) then
+            call WG_SyncHandItemAbilities(u)
             call WG_TrackEquipmentUnit(u)
             call WG_SyncUnit(u)
-            call WG_FingerSync(u)
         endif
     endif
     set u = null
@@ -2577,10 +2496,8 @@ function WG_WingSync takes nothing returns nothing
         exitwhen u == null
         call GroupRemoveUnit(wg_equipGroup, u)
         if GetUnitTypeId(u) != 0 then
+            call WG_SyncHandItemAbilities(u)
             call WG_SyncUnit(u)
-            if WG_HasHandItem(u) then
-                call WG_FingerSync(u)
-            endif
         endif
         if WG_HasManagedEquipment(u) then
             call GroupAddUnit(nextGroup, u)

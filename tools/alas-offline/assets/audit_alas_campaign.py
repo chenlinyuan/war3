@@ -613,12 +613,12 @@ def audit(
                         ):
                             if token not in script:
                                 failures.append(f"{name}: missing {token}")
-                    mode_value = "true" if item_active else "false"
-                    for mode_name in (
-                        "WG_ITEM_ACTIVE",
-                        "FR_ITEM_ACTIVE",
-                        "WGL_ITEM_ACTIVE",
+                    for mode_name, mode_active in (
+                        ("WG_ITEM_ACTIVE", item_active),
+                        ("FR_ITEM_ACTIVE", item_active),
+                        ("WGL_ITEM_ACTIVE", item_active),
                     ):
+                        mode_value = "true" if mode_active else "false"
                         if lua_data:
                             expected_mode = f"{mode_name} = {mode_value}"
                         else:

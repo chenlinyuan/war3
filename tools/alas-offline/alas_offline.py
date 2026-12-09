@@ -33,7 +33,7 @@ EQUIPMENT_MODE_ITEM_LABEL = "item（装备栏技能，默认）"
 EQUIPMENT_MODE_COMMAND_LABEL = "command（普通背包 + 英雄技能）"
 EQUIPMENT_MODE_LABELS = {
     "item": EQUIPMENT_MODE_ITEM_LABEL,
-    "command": EQUIPMENT_MODE_COMMAND_LABEL,
+    "command": "command（普通背包 + 英雄技能）",
 }
 TALENT_TREE_LABELS = {
     "classic": "经典天赋树",

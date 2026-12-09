@@ -92,22 +92,16 @@ real WG_HAND_SOUL_MIN_HP = 2000.0
 // --- 死亡之指（阿克蒙德之手的主动）---
 integer WG_FINGER_ABILITY = 'A100'
 integer WG_SEALED_FINGER_ABILITY = 'A18C'
+integer WG_HAND_AURA = 'A101'
+integer WG_HAND_SPEED = 'A102'
+integer WG_HAND_BASH = 'W091'
 // 对英雄/非英雄的伤害倍率（非英雄=翻倍）
 real WG_FINGER_HERO_MULT = 25.0
 real WG_FINGER_OTHER_MULT = 50.0
-// 冷却/耗魔分档：最高属性每 WG_FINGER_STEP 点升一档，最多 WG_FINGER_MAXLVL 档
-integer WG_FINGER_STEP = 25
-integer WG_FINGER_MAXLVL = 7
-// Cooldown formula for the item-owned Death Finger instance.
-real WG_FINGER_CD_BASE = 12.0
-real WG_FINGER_CD_DIV = 25.0
-real WG_FINGER_CD_MIN = 6.0
 // 施法时画的闪电（原图技能 alig = AFOD）
 string WG_FINGER_LIGHTNING = "AFOD"
-// 耗魔公式（点错目标时按当前档退魔）
-integer WG_FINGER_MANA_BASE = 100
-real WG_FINGER_MANA_DIV = 2.0
-integer WG_FINGER_MANA_MIN = 40
+// 固定耗魔（点错目标时退魔）
+integer WG_FINGER_MANA = 100
 integer WG_FINGER_SCRIPT_BOLT = 0
 // >>> GENERATED:END g_hand <<<
 // （掠夺不再需要冷却表：它是击杀制，天然按"战果"限流）

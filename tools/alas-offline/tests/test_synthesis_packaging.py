@@ -36,6 +36,36 @@ class SynthesisPackagingTests(unittest.TestCase):
         self.assertIn("function SYN_TryCraft", script)
         self.assertIn("// SYN_RECIPE_DATA_BEGIN", script)
 
+    def test_portable_build_inputs_are_repository_resources(self) -> None:
+        spec = (APP_DIR / "ALAS-Offline.spec").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'wing_source = root / "maps" / "_wing_src"',
+            spec,
+        )
+        self.assertNotIn(".w3x.orig", spec)
+
+        requirements = (APP_DIR / "requirements.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("pyinstaller==", requirements.lower())
+        self.assertIn("pillow==", requirements.lower())
+        self.assertIn("numpy==", requirements.lower())
+
+        self.assertTrue(
+            (ROOT / "maps" / "_wing_src" / "StormfallRed.mdx").is_file()
+        )
+        self.assertTrue(
+            (
+                ROOT
+                / "maps"
+                / "port"
+                / "lost_temple_30"
+                / "LostTempleLV_BladeMaster30.w3x"
+            ).is_file()
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -521,16 +523,13 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         expected_range = float(
             wing_config.COMMON.get("finger_range", 800.0)
         )
-        finger_levels = wing_config.finger_level_table(
-            wing_config.COMMON
+        fixed_mana = int(
+            wing_config.COMMON.get("finger_mana_base", 100)
         )
-        for level, (cooldown, mana) in enumerate(
-            finger_levels,
-            start=1,
-        ):
+        for level in range(1, 8):
             self.assertEqual(finger[("aran", level)], expected_range)
-            self.assertEqual(finger[("acdn", level)], cooldown)
-            self.assertEqual(finger[("amcs", level)], mana)
+            self.assertEqual(finger[("acdn", level)], 15.0)
+            self.assertEqual(finger[("amcs", level)], fixed_mana)
             self.assertEqual(finger[("Nfd3", level)], 0.0)
         self.assertEqual(
             fields(self.contract_entries["A183"])[("Iagi", 1)],
@@ -575,26 +574,35 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             self.hand_runtime,
         )
 
-    def test_sealed_finger_item_sync_only_writes_changed_fields(
+    def test_death_finger_runtime_has_no_dynamic_cooldown_or_mana(
         self,
     ) -> None:
-        self.assertIn(
-            "BlzGetAbilityRealLevelField(itemAbility",
+        self.assertNotIn("WG_FingerCooldown", self.hand_runtime)
+        self.assertNotIn("WG_FingerSync", self.hand_runtime)
+        self.assertNotIn("WG_FingerLevel", self.hand_runtime)
+        self.assertNotIn(
+            "ConvertAbilityRealLevelField('acdn')",
+            self.hand_runtime,
+        )
+        self.assertNotIn(
+            "ConvertAbilityIntegerLevelField('amcs')",
             self.hand_runtime,
         )
         self.assertIn(
-            "BlzGetAbilityIntegerLevelField(itemAbility",
+            "set refund = I2R(WG_FINGER_MANA)",
             self.hand_runtime,
         )
+        start = self.runtime.index(
+            "function TT_ApplyActiveCooldownTalent takes"
+        )
+        end = self.runtime.index("endfunction", start)
+        cooldown_talent = self.runtime[start:end]
         self.assertIn(
-            "if R2I(currentCooldown * 100.0) "
-            "!= R2I(cooldownValue * 100.0) then",
-            self.hand_runtime,
+            "set remaining = remaining - 5.0",
+            cooldown_talent,
         )
-        self.assertIn(
-            "if currentMana != WG_FingerMana(u) then",
-            self.hand_runtime,
-        )
+        self.assertNotIn("'A100'", cooldown_talent)
+        self.assertNotIn("'A18C'", cooldown_talent)
 
     def test_sealed_finger_serializes_full_level_data(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -620,18 +628,46 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             for modification in entry[3]
         }
         self.assertEqual(values[("alev", 0)], 7)
-        wing_config = importlib.import_module(TALENT.WING_CONFIG)
-        expected_range = float(
-            wing_config.COMMON.get("finger_range", 800.0)
-        )
-        for level, (cooldown, mana) in enumerate(
-            wing_config.finger_level_table(wing_config.COMMON),
-            start=1,
-        ):
+        expected_range = 800.0
+        fixed_mana = 100
+        for level in range(1, 8):
             self.assertEqual(values[("aran", level)], expected_range)
-            self.assertEqual(values[("acdn", level)], cooldown)
-            self.assertEqual(values[("amcs", level)], mana)
+            self.assertEqual(values[("acdn", level)], 15.0)
+            self.assertEqual(values[("amcs", level)], fixed_mana)
             self.assertEqual(values[("Nfd3", level)], 0.0)
+
+    def test_regular_death_finger_uses_fixed_cooldown_and_mana(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            ability_path = Path(temp) / "wing.w3a"
+            env = os.environ.copy()
+            env["WINGS_CONFIG"] = TALENT.WING_CONFIG
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(INJECTOR / "gen_wing.py"),
+                    str(ability_path),
+                ],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+            _version, objects, _end = DOBJ.read_objects(
+                str(ability_path)
+            )
+        entries = [
+            entry for entry in objects if entry[2] == "A100"
+        ]
+        self.assertEqual(len(entries), 1)
+        values = {
+            (modification[0], modification[2]): modification[4]
+            for modification in entries[0][3]
+        }
+        self.assertEqual(values[("alev", 0)], 7)
+        for level in range(1, 8):
+            self.assertEqual(values[("acdn", level)], 15.0)
+            self.assertEqual(values[("amcs", level)], 100)
 
     def test_unseal_searches_all_supported_containers(self) -> None:
         self.assertIn(

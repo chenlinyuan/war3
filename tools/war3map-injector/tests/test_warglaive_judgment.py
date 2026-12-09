@@ -211,6 +211,56 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(item_fields["iequ"], "Trinket")
         self.assertEqual(item_fields["iusa"], "0")
         self.assertEqual(charge_fields["aite"], "1")
+        self.assertEqual(abilities["A113"][1], "ANcl")
+        self.assertEqual(charge_fields["aord"], "channel")
+
+    def test_command_mode_keeps_active_on_hero_ability(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            ITEM.patch_warglaive_sources(sources)
+            shutil.copy2(sources["w3t"], work / "merged.w3t")
+            shutil.copy2(sources["w3a"], work / "merged.w3a")
+            real_set = ITEM.set_object_mod_value
+
+            def set_supported_object(
+                path, ext, ident, field, level, column, value
+            ):
+                if (ext, ident) in (("w3t", "I106"), ("w3a", "A113")):
+                    return real_set(
+                        path, ext, ident, field, level, column, value
+                    )
+                return None
+
+            with mock.patch.object(
+                ITEM, "set_object_mod_value", side_effect=set_supported_object
+            ):
+                ITEM.configure_equipment_ownership(
+                    work, item_active=False
+                )
+            _version, item_entries = ITEM.read_objects_from_path(
+                work / "merged.w3t", "w3t"
+            )
+            _version, ability_entries = ITEM.read_objects_from_path(
+                work / "merged.w3a", "w3a"
+            )
+
+        items = _objects_by_id(item_entries)
+        abilities = _objects_by_id(ability_entries)
+        item_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in items["I106"][3]
+        }
+        charge_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A113"][3]
+        }
+        self.assertEqual(item_fields["iabi"], "A110,A111,A112")
+        self.assertEqual(item_fields["icid"], "")
+        self.assertEqual(item_fields["iusa"], "0")
+        self.assertEqual(charge_fields["aite"], "0")
+        self.assertEqual(abilities["A113"][1], "ANcl")
+        self.assertEqual(charge_fields["aord"], "channel")
 
 
 if __name__ == "__main__":

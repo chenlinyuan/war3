@@ -968,12 +968,12 @@ def validate_chapter(
                     "%s still calls the legacy TT_CampaignRestore" % path.name
                 )
         item_active = ITEM.selected_equipment_mode() == "item"
-        mode_value = b"true" if item_active else b"false"
-        for mode_name in (
-            b"WG_ITEM_ACTIVE",
-            b"FR_ITEM_ACTIVE",
-            b"WGL_ITEM_ACTIVE",
+        for mode_name, mode_active in (
+            (b"WG_ITEM_ACTIVE", item_active),
+            (b"FR_ITEM_ACTIVE", item_active),
+            (b"WGL_ITEM_ACTIVE", item_active),
         ):
+            mode_value = b"true" if mode_active else b"false"
             expected = mode_name + b" = " + mode_value
             if script.count(expected) != 1:
                 raise SystemExit(

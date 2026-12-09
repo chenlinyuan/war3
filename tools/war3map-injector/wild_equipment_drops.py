@@ -1025,17 +1025,40 @@ endfunction
     )
 
 
-def prepare_bundle(source: Path, work: Path) -> WildDropBundle:
+def _prepare_art(
+    item_ids: set[str],
+    work: Path,
+    import_art: bool,
+    game_root: Path | None = None,
+) -> DROP_ART.DropArtBundle:
+    if not import_art:
+        return DROP_ART.empty_drop_art_bundle()
+    return DROP_ART.prepare_drop_art_bundle(
+        item_ids,
+        work,
+        game_root=game_root,
+    )
+
+
+def prepare_bundle(
+    source: Path,
+    work: Path,
+    *,
+    import_art: bool = True,
+    game_root: Path | None = None,
+) -> WildDropBundle:
     pools = collect_pools(source)
     level_cap = _neutral_level_cap(source)
     counts = {name: len(pool) for name, pool in pools.items()}
-    art = DROP_ART.prepare_drop_art_bundle(
+    art = _prepare_art(
         {
             ident
             for pool in pools.values()
             for ident in pool
         },
         work / "art-assets",
+        import_art,
+        game_root,
     )
     script_dir = work / "script"
     script_dir.mkdir(parents=True, exist_ok=True)
@@ -1059,6 +1082,7 @@ def prepare_bundle(source: Path, work: Path) -> WildDropBundle:
                 "level_cap": level_cap,
                 "counts": counts,
                 "script_dir": str(script_dir),
+                "art_import_enabled": bool(import_art),
                 "art": art.manifest(),
             },
             ensure_ascii=False,
@@ -1081,6 +1105,9 @@ def prepare_campaign_bundle(
     source: Path,
     work: Path,
     chapters: list[str],
+    *,
+    import_art: bool = True,
+    game_root: Path | None = None,
 ) -> CampaignDropBundle:
     if not chapters:
         raise ValueError("campaign drops: campaign has no chapters")
@@ -1139,9 +1166,11 @@ def prepare_campaign_bundle(
                 for pool in pools.values()
                 for ident in pool
             }
-            art_bundle = DROP_ART.prepare_drop_art_bundle(
+            art_bundle = _prepare_art(
                 pool_ids,
                 root / "art-assets",
+                import_art,
+                game_root,
             )
             object_bundle = CAMP_OBJECTS.prepare_drop_object_bundle(
                 source,
@@ -1255,6 +1284,7 @@ def prepare_campaign_bundle(
                     ),
                 },
                 "art_bundle": art_bundle.manifest(),
+                "art_import_enabled": bool(import_art),
                 "chapters": [
                     {
                         "chapter": profile.chapter,

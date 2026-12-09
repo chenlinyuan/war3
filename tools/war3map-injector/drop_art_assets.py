@@ -150,6 +150,7 @@ def prepare_drop_art_bundle(
     work: Path,
     *,
     game=None,
+    game_root: str | Path | None = None,
 ) -> DropArtBundle:
     """Copy the DE-only art required by a drop pool into ``work``.
 
@@ -161,7 +162,12 @@ def prepare_drop_art_bundle(
     ids = sorted({str(ident) for ident in item_ids})
     if not ids:
         raise ValueError("drop art: item pool is empty")
-    game = game or DOBJ.GameBase(locale="zhcn", balance=None)
+    if game is None:
+        game = DOBJ.GameBase(
+            game=str(game_root) if game_root is not None else None,
+            locale="zhcn",
+            balance=None,
+        )
     table = game.table("item")
     root_models: set[str] = set()
     for ident in ids:

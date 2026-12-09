@@ -407,6 +407,14 @@ def run_cli(argv: list[str]) -> int:
         ),
     )
     parser.add_argument(
+        "--game-dir",
+        type=Path,
+        help=(
+            "显式指定 Warcraft III CASC 根目录（包含 .build.info "
+            "和 Data\\data）；也可指定 _retail_ 或游戏 EXE"
+        ),
+    )
+    parser.add_argument(
         "--remove-source-backpack-switch",
         action="store_true",
         help=(
@@ -463,6 +471,16 @@ def run_cli(argv: list[str]) -> int:
         ),
     )
     parser.add_argument(
+        "--no-drop-art",
+        dest="import_drop_art",
+        action="store_false",
+        default=True,
+        help=(
+            "skip Definitive Edition drop models and textures when "
+            "equipment drops are enabled"
+        ),
+    )
+    parser.add_argument(
         "--follow-graphics",
         action="store_true",
         help="让地图同时允许 SD/HD，画面跟随游戏设置",
@@ -513,6 +531,7 @@ def run_cli(argv: list[str]) -> int:
             reforged_migrate=args.reforged_migrate,
             equipment_mode=args.equipment_mode,
             resource_mode=args.resource_mode,
+            game_dir=args.game_dir,
             remove_source_backpack_switch=(
                 args.remove_source_backpack_switch
             ),
@@ -527,6 +546,7 @@ def run_cli(argv: list[str]) -> int:
             talent_tree=args.talent_tree,
             wild_equipment_drops=args.wild_equipment_drops,
             campaign_equipment_drops=args.campaign_equipment_drops,
+            import_drop_art=args.import_drop_art,
             follow_game_graphics=args.follow_graphics,
             include_cinematic_chapters=(
                 args.include_cinematic_chapters
@@ -668,6 +688,9 @@ class OfflineApp:
         self.resource_mode_var = tk.StringVar(
             value=RESOURCE_MODE_LABELS[RESOURCE_MODE_DEFAULT]
         )
+        self.game_dir_var = tk.StringVar(
+            value=os.environ.get("WC3_GAME", "")
+        )
         self.new_backpack_var = tk.BooleanVar(value=False)
         self.remove_source_backpack_switch_var = tk.BooleanVar(
             value=False
@@ -695,12 +718,15 @@ class OfflineApp:
         self.campaign_equipment_drops_hint_var = tk.StringVar(
             value="战役掉落：请先预检战役。"
         )
+        self.import_drop_art_var = tk.BooleanVar(value=True)
         self.follow_graphics_var = tk.BooleanVar(value=False)
         self.include_cinematic_chapters_var = tk.BooleanVar(
             value=False
         )
         target_row = ttk.Frame(options)
         target_row.pack(fill="x")
+        game_row = ttk.Frame(options)
+        game_row.pack(fill="x", pady=(4, 0))
         row1 = ttk.Frame(options)
         row1.pack(fill="x")
         row2 = ttk.Frame(options)
@@ -717,6 +743,8 @@ class OfflineApp:
         loot_row.pack(fill="x", pady=(4, 0))
         campaign_loot_row = ttk.Frame(options)
         campaign_loot_row.pack(fill="x", pady=(4, 0))
+        drop_art_row = ttk.Frame(options)
+        drop_art_row.pack(fill="x", pady=(4, 0))
         ttk.Label(target_row, text="目标客户端：").pack(side="left")
         self.target_client_combo = ttk.Combobox(
             target_row,
@@ -738,6 +766,24 @@ class OfflineApp:
             textvariable=self.target_hint_var,
             foreground="#666666",
         ).pack(side="left", padx=(14, 0))
+        ttk.Label(game_row, text="魔兽 CASC 目录：").pack(side="left")
+        self.game_dir_entry = ttk.Entry(
+            game_row,
+            textvariable=self.game_dir_var,
+            width=58,
+        )
+        self.game_dir_entry.pack(side="left", padx=(4, 0))
+        self.game_dir_button = ttk.Button(
+            game_row,
+            text="选择…",
+            command=self.choose_game_dir,
+        )
+        self.game_dir_button.pack(side="left", padx=(6, 0))
+        ttk.Label(
+            game_row,
+            text="可选；留空自动查找。也可选择 _retail_ 或游戏 EXE。",
+            foreground="#666666",
+        ).pack(side="left", padx=(10, 0))
         ttk.Checkbutton(
             row1,
             text="允许归档替换同名成品",
@@ -925,6 +971,20 @@ class OfflineApp:
         self.campaign_equipment_drops_hint_label.pack(
             side="left", padx=(14, 0)
         )
+        self.import_drop_art_check = ttk.Checkbutton(
+            drop_art_row,
+            text="导入决定版掉落模型（默认，增大体积）",
+            variable=self.import_drop_art_var,
+        )
+        self.import_drop_art_check.pack(side="left")
+        ttk.Label(
+            drop_art_row,
+            text=(
+                "关闭后仍启用装备掉落，但不写入 DE 独占地面模型和贴图；"
+                "缺少 HD 对应资源的物品可能没有可见地面模型。"
+            ),
+            foreground="#666666",
+        ).pack(side="left", padx=(14, 0))
         self.source_var.trace_add("write", self.on_source_path_changed)
         self.update_new_backpack_capability(None)
 
@@ -1001,6 +1061,22 @@ class OfflineApp:
         )
         self.start_preflight()
 
+    def choose_game_dir(self) -> None:
+        current_text = self.game_dir_var.get().strip()
+        current = Path(current_text) if current_text else None
+        initial = (
+            current
+            if current is not None and current.is_dir()
+            else Path.home()
+        )
+        path = self.filedialog.askdirectory(
+            title="选择 Warcraft III 安装目录",
+            initialdir=str(initial),
+            mustexist=True,
+        )
+        if path:
+            self.game_dir_var.set(str(Path(path)))
+
     def choose_source_folder(self) -> None:
         current = Path(self.source_var.get().strip())
         if current.is_dir():
@@ -1074,8 +1150,10 @@ class OfflineApp:
             self.melee_hero_talents_var.set(False)
             self.wild_equipment_drops_var.set(False)
             self.campaign_equipment_drops_var.set(False)
+            self.import_drop_art_var.set(False)
             self.wild_equipment_drops_check.configure(state="disabled")
             self.campaign_equipment_drops_check.configure(state="disabled")
+            self.import_drop_art_check.configure(state="disabled")
             self.follow_graphics_var.set(False)
             self.compact_var.set(False)
             self.deep_compact_var.set(False)
@@ -1111,6 +1189,8 @@ class OfflineApp:
             )
             return
         self.deep_compact_check.configure(state="normal")
+        self.import_drop_art_var.set(True)
+        self.import_drop_art_check.configure(state="normal")
         self.compact_var.set(True)
         self.target_hint_var.set(
             "重制版模式：注入完整 ALAS 装备系统，并使用 3.0 物品目录。"
@@ -1664,6 +1744,8 @@ class OfflineApp:
         self.output_button.configure(state=state)
         self.source_entry.configure(state=state)
         self.output_entry.configure(state=state)
+        self.game_dir_entry.configure(state=state)
+        self.game_dir_button.configure(state=state)
         source_is_folder = Path(self.source_var.get().strip()).is_dir()
         self.recursive_check.configure(
             state=(
@@ -1827,6 +1909,11 @@ class OfflineApp:
                 ),
                 RESOURCE_MODE_DEFAULT,
             ),
+            game_dir=(
+                Path(self.game_dir_var.get().strip())
+                if self.game_dir_var.get().strip()
+                else None
+            ),
             remove_source_backpack_switch=(
                 self.remove_source_backpack_switch_var.get()
             ),
@@ -1842,6 +1929,7 @@ class OfflineApp:
             campaign_equipment_drops=(
                 self.campaign_equipment_drops_var.get()
             ),
+            import_drop_art=self.import_drop_art_var.get(),
             follow_game_graphics=self.follow_graphics_var.get(),
             include_cinematic_chapters=(
                 self.include_cinematic_chapters_var.get()
@@ -1984,6 +2072,11 @@ class OfflineApp:
                     ),
                     RESOURCE_MODE_DEFAULT,
                 ),
+                game_dir=(
+                    Path(self.game_dir_var.get().strip())
+                    if self.game_dir_var.get().strip()
+                    else None
+                ),
                 remove_source_backpack_switch=(
                     self.remove_source_backpack_switch_var.get()
                 ),
@@ -2001,6 +2094,7 @@ class OfflineApp:
                 campaign_equipment_drops=(
                     self.campaign_equipment_drops_var.get()
                 ),
+                import_drop_art=self.import_drop_art_var.get(),
                 follow_game_graphics=self.follow_graphics_var.get(),
                 include_cinematic_chapters=(
                     self.include_cinematic_chapters_var.get()

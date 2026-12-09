@@ -13,6 +13,7 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import drop_art_assets as ART  # noqa: E402
+import wild_equipment_drops as WED  # noqa: E402
 
 
 def mdx_with_textures(*textures: str) -> bytes:
@@ -189,6 +190,25 @@ class DropArtAssetTests(unittest.TestCase):
         self.assertEqual(
             manifest["casc_version"],
             "3.0.1.24371",
+        )
+
+    def test_import_art_can_be_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            bundle = WED._prepare_art(
+                {"A001"},
+                Path(temp_name) / "art-assets",
+                False,
+            )
+        self.assertEqual(bundle.assets, ())
+        self.assertEqual(bundle.model_paths, ())
+        self.assertEqual(bundle.raw_bytes, 0)
+
+    def test_drop_bundle_preparers_import_art_by_default(self) -> None:
+        self.assertTrue(
+            WED.prepare_bundle.__kwdefaults__["import_art"]
+        )
+        self.assertTrue(
+            WED.prepare_campaign_bundle.__kwdefaults__["import_art"]
         )
 
 

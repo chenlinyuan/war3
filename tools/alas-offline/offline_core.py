@@ -341,7 +341,29 @@ def preserve_or_sync_listfile(
     }
 
 
-def find_wc3_game_root() -> Path:
+def _casc_root_from_candidate(candidate: Path) -> Path | None:
+    candidate = candidate.expanduser().resolve()
+    if candidate.is_file():
+        candidate = candidate.parent
+    paths = (candidate, *tuple(candidate.parents)[:4])
+    for root in paths:
+        if (
+            (root / ".build.info").is_file()
+            and (root / "Data" / "data").is_dir()
+        ):
+            return root
+    return None
+
+
+def find_wc3_game_root(explicit: Path | None = None) -> Path:
+    if explicit is not None:
+        root = _casc_root_from_candidate(explicit)
+        if root is not None:
+            return root
+        raise OfflineToolError(
+            "指定的 Warcraft III 目录无效：%s；"
+            "目录需包含 .build.info 和 Data\\data。" % explicit
+        )
     candidates = []
     for variable in ("WC3_GAME", "WC3_GAME_ROOT"):
         value = os.environ.get(variable)
@@ -356,12 +378,9 @@ def find_wc3_game_root() -> Path:
         )
     )
     for candidate in candidates:
-        for root in (candidate, candidate.parent):
-            if (
-                (root / ".build.info").is_file()
-                and (root / "Data" / "data").is_dir()
-            ):
-                return root.resolve()
+        root = _casc_root_from_candidate(candidate)
+        if root is not None:
+            return root
     raise OfflineToolError(
         "找不到 War3 CASC 根目录；请设置 WC3_GAME，"
         "目录需包含 .build.info 和 Data\\data。"
@@ -526,6 +545,7 @@ class BuildResult:
     reforged_migrate: bool
     equipment_mode: str
     resource_mode: str
+    game_dir: str
     remove_source_backpack_switch: bool
     new_backpack: bool
     new_backpack_panels: tuple[str, ...]
@@ -534,6 +554,7 @@ class BuildResult:
     talent_tree: str
     wild_equipment_drops: bool
     campaign_equipment_drops: bool
+    import_drop_art: bool
     follow_game_graphics: bool
     include_cinematic_chapters: bool
     script_type: str
@@ -1345,6 +1366,7 @@ class OfflineBuilder:
         reforged_migrate: bool = False,
         equipment_mode: str = EQUIPMENT_MODE_DEFAULT,
         resource_mode: str = RESOURCE_MODE_DEFAULT,
+        game_dir: Path | None = None,
         remove_source_backpack_switch: bool = False,
         new_backpack: bool = False,
         new_backpack_panels: tuple[str, ...] | None = None,
@@ -1353,6 +1375,7 @@ class OfflineBuilder:
         talent_tree: str = TALENT_TREE_DEFAULT,
         wild_equipment_drops: bool = False,
         campaign_equipment_drops: bool = False,
+        import_drop_art: bool = True,
         follow_game_graphics: bool = False,
         include_cinematic_chapters: bool = False,
         repair_saves: bool = True,
@@ -1403,6 +1426,11 @@ class OfflineBuilder:
                 "resource_mode must be auto, gold_lumber or gold_only"
             )
         self.resource_mode = resource_mode
+        self.game_dir = (
+            find_wc3_game_root(game_dir)
+            if game_dir is not None
+            else None
+        )
         self.remove_source_backpack_switch = bool(
             remove_source_backpack_switch
         )
@@ -1424,6 +1452,7 @@ class OfflineBuilder:
         self.campaign_equipment_drops = bool(
             campaign_equipment_drops
         )
+        self.import_drop_art = bool(import_drop_art)
         self.include_cinematic_chapters = bool(
             include_cinematic_chapters
         )
@@ -1735,6 +1764,8 @@ class OfflineBuilder:
             "1" if self.reforged_migrate else "0"
         )
         env["ALAS_EQUIPMENT_MODE"] = self.equipment_mode
+        if self.game_dir is not None:
+            env["WC3_GAME"] = str(self.game_dir)
         env["ALAS_NEW_BACKPACK"] = "1" if self.new_backpack else "0"
         env["ALAS_NEW_BACKPACK_PANELS"] = ",".join(
             self.new_backpack_panels
@@ -1751,6 +1782,9 @@ class OfflineBuilder:
         )
         env["ALAS_CAMPAIGN_EQUIPMENT_DROPS"] = (
             "1" if self.campaign_equipment_drops else "0"
+        )
+        env["ALAS_IMPORT_DROP_ART"] = (
+            "1" if self.import_drop_art else "0"
         )
         env["ALAS_FOLLOW_GAME_GRAPHICS"] = (
             "1" if self.follow_game_graphics else "0"
@@ -3903,6 +3937,11 @@ class OfflineBuilder:
             reforged_migrate=False,
             equipment_mode="item-browser",
             resource_mode="not_applicable",
+            game_dir=(
+                str(self.game_dir)
+                if self.game_dir is not None
+                else ""
+            ),
             remove_source_backpack_switch=False,
             new_backpack=False,
             new_backpack_panels=(),
@@ -3911,6 +3950,7 @@ class OfflineBuilder:
             talent_tree=TALENT_TREE_DEFAULT,
             wild_equipment_drops=False,
             campaign_equipment_drops=False,
+            import_drop_art=self.import_drop_art,
             follow_game_graphics=False,
             include_cinematic_chapters=False,
             script_type="jass",
@@ -4220,7 +4260,7 @@ class OfflineBuilder:
                         ENGINEERING_TERMINAL.build_campaign(
                             build_source,
                             engineering_source,
-                            find_wc3_game_root(),
+                            self.game_dir or find_wc3_game_root(),
                             injected_chapters,
                             resource_mode=self.resource_mode,
                         )
@@ -4230,7 +4270,7 @@ class OfflineBuilder:
                         ENGINEERING_TERMINAL.build_map(
                             build_source,
                             engineering_source,
-                            find_wc3_game_root(),
+                            self.game_dir or find_wc3_game_root(),
                             resource_mode=self.resource_mode,
                         )
                     )
@@ -4506,6 +4546,8 @@ class OfflineBuilder:
             wild_drop_bundle = WILD_DROPS.prepare_bundle(
                 build_source,
                 work / "wild-equipment-drops",
+                import_art=self.import_drop_art,
+                game_root=self.game_dir,
             )
             self._record_timing("wild_drop_bundle", phase_started)
             self._wild_drop_bundle = wild_drop_bundle
@@ -4517,18 +4559,21 @@ class OfflineBuilder:
                     for name, count in wild_drop_bundle.counts.items()
                 )
             )
-            self.log(
-                "drop art: models=%d dependencies=%d files=%d "
-                "raw=%.1f MiB packed-est=%.1f MiB"
-                % (
-                    len(wild_drop_bundle.art.model_paths),
-                    len(wild_drop_bundle.art.dependency_paths),
-                    len(wild_drop_bundle.art.assets),
-                    wild_drop_bundle.art.raw_bytes / (1024 * 1024),
-                    wild_drop_bundle.art.packed_bytes_estimate
-                    / (1024 * 1024),
+            if self.import_drop_art:
+                self.log(
+                    "drop art: models=%d dependencies=%d files=%d "
+                    "raw=%.1f MiB packed-est=%.1f MiB"
+                    % (
+                        len(wild_drop_bundle.art.model_paths),
+                        len(wild_drop_bundle.art.dependency_paths),
+                        len(wild_drop_bundle.art.assets),
+                        wild_drop_bundle.art.raw_bytes / (1024 * 1024),
+                        wild_drop_bundle.art.packed_bytes_estimate
+                        / (1024 * 1024),
+                    )
                 )
-            )
+            else:
+                self.log("drop art: Definitive Edition assets disabled")
         campaign_drop_bundle = None
         if self.campaign_equipment_drops:
             phase_started = time.perf_counter()
@@ -4536,6 +4581,8 @@ class OfflineBuilder:
                 build_source,
                 work / "campaign-equipment-drops",
                 injected_chapters,
+                import_art=self.import_drop_art,
+                game_root=self.game_dir,
             )
             self._record_timing(
                 "campaign_drop_bundle",
@@ -4575,18 +4622,22 @@ class OfflineBuilder:
                     campaign_drop_bundle.object_duplicate_variant_count,
                 )
             )
-            self.log(
-                "drop art: models=%d dependencies=%d files=%d "
-                "raw=%.1f MiB packed-est=%.1f MiB"
-                % (
-                    len(campaign_drop_bundle.art.model_paths),
-                    len(campaign_drop_bundle.art.dependency_paths),
-                    len(campaign_drop_bundle.art.assets),
-                    campaign_drop_bundle.art.raw_bytes / (1024 * 1024),
-                    campaign_drop_bundle.art.packed_bytes_estimate
-                    / (1024 * 1024),
+            if self.import_drop_art:
+                self.log(
+                    "drop art: models=%d dependencies=%d files=%d "
+                    "raw=%.1f MiB packed-est=%.1f MiB"
+                    % (
+                        len(campaign_drop_bundle.art.model_paths),
+                        len(campaign_drop_bundle.art.dependency_paths),
+                        len(campaign_drop_bundle.art.assets),
+                        campaign_drop_bundle.art.raw_bytes
+                        / (1024 * 1024),
+                        campaign_drop_bundle.art.packed_bytes_estimate
+                        / (1024 * 1024),
+                    )
                 )
-            )
+            else:
+                self.log("drop art: Definitive Edition assets disabled")
             self.log(
                 "drop object bundle: w3t=%d w3a=%d w3h=%d w3u=%d "
                 "assets=%d"
@@ -4919,6 +4970,11 @@ class OfflineBuilder:
             reforged_migrate=self.reforged_migrate,
             equipment_mode=self.equipment_mode,
             resource_mode=self.resource_mode,
+            game_dir=(
+                str(self.game_dir)
+                if self.game_dir is not None
+                else ""
+            ),
             remove_source_backpack_switch=(
                 remove_source_backpack
             ),
@@ -4929,6 +4985,7 @@ class OfflineBuilder:
             talent_tree=self.talent_tree,
             wild_equipment_drops=self.wild_equipment_drops,
             campaign_equipment_drops=self.campaign_equipment_drops,
+            import_drop_art=self.import_drop_art,
             follow_game_graphics=self.follow_game_graphics,
             include_cinematic_chapters=(
                 self.include_cinematic_chapters

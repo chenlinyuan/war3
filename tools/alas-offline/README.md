@@ -7,7 +7,26 @@
 静态检查、构建、pjass、归档校验、哈希和 Map Doctor 照常执行；需要实机
 验证时，应给出准确测试步骤和预期现象，由用户运行并反馈结果。
 
-当前版本：`v362`（2026-12-08）
+当前版本：`v365`（2026-12-09）
+
+`v365` 增加显式 Warcraft III CASC 目录：
+- GUI 新增“魔兽 CASC 目录”输入框与选择按钮；
+- CLI 新增 `--game-dir`，可指定 CASC 根目录、`_retail_` 或游戏 EXE；
+- 显式目录优先且无效时直接报错，不会静默回退；
+- 工程终端和决定版掉落模型共用同一游戏目录。
+
+`v364` 增加决定版掉落模型导入开关：
+- GUI 新增“导入决定版掉落模型（默认，增大体积）”；
+- CLI 新增 `--no-drop-art`，关闭后仍启用装备掉落和对象数据，
+  但不写入 DE 独占地面模型及贴图；
+- 缺少 HD 对应资源的物品关闭后可能没有可见地面模型。
+
+`v363` 固定魔神之握数值并保障仓库可重复构建：
+- 死亡之指 `A100` / `A18C` 固定为 15 秒冷却、100 点耗蓝，
+  不再由装备脚本动态修改技能冷却和耗蓝；
+- 魔神之握的属性、光环、攻速和重击只在装备栏生效；
+- 依赖清单、必需模型资源和基础对象源已全部提交，
+  全新 clone 可重复安装依赖并打包 portable 工具。
 
 `v362` 重整工程防御塔科技：
 
@@ -2840,6 +2859,19 @@ python tools\alas-offline\alas_offline.py --cli `
 战役中的普通敌方单位默认不掉落；敌方英雄会必掉一件高品质装备，
 并在同一章节内按英雄类型防止重复结算。
 
+装备掉落默认会导入仅存在于 Definitive Edition CASC 的地面模型及贴图，
+以兼容全部掉落物品。若希望减小成品体积，可关闭这项导入：
+
+```powershell
+python tools\alas-offline\alas_offline.py --cli `
+  --source "map.w3x" --output "alasmap.w3x" `
+  --new-backpack --wild-equipment-drops --no-drop-art
+```
+
+GUI 对应选项为“导入决定版掉落模型（默认，增大体积）”。关闭后掉落逻辑、
+对象数据和新背包仍会启用，但 DE 独占模型不会写入地图；缺少 HD 对应资源的
+物品可能没有可见地面模型。
+
 旧版 `map-info v25-v30` 地图或战役先迁移到 Reforged，再启用新背包：
 
 ```powershell
@@ -2889,6 +2921,18 @@ python tools\alas-offline\alas_offline.py --cli `
 ```powershell
 .\ALAS-Offline-CLI.exe --version
 ```
+
+如果魔兽安装在非标准目录，且注册表没有安装记录，可显式指定 CASC 根目录：
+
+```powershell
+python tools\alas-offline\alas_offline.py --cli `
+  --source "map.w3x" --output "alasmap.w3x" `
+  --game-dir "D:\Games\Warcraft III"
+```
+
+也可指定 `_retail_` 目录或 `Warcraft III.exe`，工具会向上找到包含
+`.build.info` 和 `Data\data` 的根目录。GUI 对应输入框为“魔兽 CASC 目录”。
+该路径同时用于神器契约工程终端和决定版掉落模型读取。
 
 清理工具缓存、旧成品归档、临时配置和地图标题备份：
 

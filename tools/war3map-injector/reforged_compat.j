@@ -2,6 +2,8 @@
 constant native ConvertUnitRealField takes integer i returns integer
 constant native ConvertAbilityStringLevelField takes integer i returns integer
 constant native ConvertAbilityIntegerField takes integer i returns integer
+constant native ConvertAbilityStringField takes integer i returns integer
+constant native ConvertAbilityBooleanField takes integer i returns integer
 
 globals
     constant playerunitevent EVENT_PLAYER_UNIT_DAMAGED = ConvertPlayerUnitEvent(308)
@@ -122,6 +124,18 @@ endfunction
 
 function BlzGetAbilityId takes ability whichAbility returns integer
     return 0
+endfunction
+
+function BlzGetAbilityIntegerField takes ability whichAbility, integer whichField returns integer
+    return 0
+endfunction
+
+function BlzGetAbilityStringField takes ability whichAbility, integer whichField returns string
+    return ""
+endfunction
+
+function BlzGetAbilityBooleanField takes ability whichAbility, integer whichField returns boolean
+    return false
 endfunction
 
 function BlzSetAbilityStringLevelField takes ability whichAbility, integer whichField, integer level, string value returns boolean

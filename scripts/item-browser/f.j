@@ -890,10 +890,63 @@ endfunction
 //---------------------------------------------------------------------------
 // 移除技能对话框: 列出选中单位拥有的技能, 点击按钮移除
 //---------------------------------------------------------------------------
+function IB_CloseRemoveSkillDialog takes nothing returns nothing
+    if ib_remDialog != null then
+        call DialogDestroy(ib_remDialog)
+    endif
+    set ib_remDialog = null
+    set ib_remDlgUnit = null
+    set ib_remDlgPlayer = null
+    set ib_remDlgCancel = null
+    set ib_remDlgCount = 0
+endfunction
+
+function IB_SkillHasCommandButton takes unit u, integer aid returns boolean
+    local ability a = BlzGetUnitAbility(u, aid)
+    local integer x
+    local integer y
+    if a == null then
+        // 1.27 compatibility fallback: no runtime ability handle.
+        return true
+    endif
+    if BlzGetAbilityBooleanField(a, ConvertAbilityBooleanField('aite')) then
+        return false
+    endif
+    set x = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpx'))
+    set y = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpy'))
+    if x < 0 or x > 3 or y < 0 or y > 2 then
+        return false
+    endif
+    if StringLength(BlzGetAbilityStringField(a, ConvertAbilityStringField('aart'))) == 0 then
+        return false
+    endif
+    return true
+endfunction
+
+function IB_SkillCommandButtonSlot takes unit u, integer aid returns integer
+    local ability a = BlzGetUnitAbility(u, aid)
+    local integer x
+    local integer y
+    if a == null then
+        return 12
+    endif
+    set x = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpx'))
+    set y = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpy'))
+    if x < 0 or x > 3 or y < 0 or y > 2 then
+        return 12
+    endif
+    return y * 4 + x
+endfunction
+
 function IB_RemoveSkillDialogClick takes nothing returns nothing
     local button b = GetClickedButton()
     local integer i = 0
     local integer aid
+    if b == ib_remDlgCancel then
+        call IB_SkillMessage(ib_remDlgPlayer, "已取消移除技能")
+        call IB_CloseRemoveSkillDialog()
+        return
+    endif
     loop
         exitwhen i >= ib_remDlgCount
         if b == ib_remDlgButton[i] then
@@ -902,6 +955,7 @@ function IB_RemoveSkillDialogClick takes nothing returns nothing
                 call UnitRemoveAbility(ib_remDlgUnit, aid)
                 call IB_SkillMessage(ib_remDlgPlayer, "已移除技能 [" + IB_IdStr(aid) + "]")
             endif
+            call IB_CloseRemoveSkillDialog()
             set i = ib_remDlgCount
         endif
         set i = i + 1
@@ -914,47 +968,101 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
     local integer aid
     local integer n = 0
     local string nm
+    local integer keyId
+    local integer keySlot
+    local integer j
+    local boolean fingerFound
     if u == null then
         call IB_SkillMessage(p, "请先选中一个英雄/单位")
         return
     endif
     if ib_remDialog != null then
-        call DialogDestroy(ib_remDialog)
+        call IB_CloseRemoveSkillDialog()
     endif
     set ib_remDialog = DialogCreate()
     set ib_remDlgUnit = u
     set ib_remDlgPlayer = p
     set ib_remDlgCount = 0
-    // 遍历标准技能表，找出单位拥有的技能（最多 12 个；跳过受保护技能）
+    set ib_remDlgCancel = DialogAddButton(ib_remDialog, "取消", 0)
+    // Collect only skills that are currently attached to a command button.
     loop
-        exitwhen i >= ib_skillCount or n >= 12
+        exitwhen i >= ib_skillCount or n >= 11
         set aid = ib_skillList[i]
         if GetUnitAbilityLevel(u, aid) > 0 and not IB_SkillIsProtected(aid) then
-            set ib_remDlgAbil[n] = aid
-            set nm = ib_skillName[i]
-            if StringLength(nm) == 0 then
-                set nm = IB_IdStr(aid)
+            if IB_SkillHasCommandButton(u, aid) then
+                set ib_remDlgAbil[n] = aid
+                set ib_remDlgButton[n] = null
+                set ib_remDlgCount = n + 1
+                set n = n + 1
             endif
-            set ib_remDlgButton[n] = DialogAddButton(ib_remDialog, nm + " [" + IB_IdStr(aid) + "]", 0)
-            set n = n + 1
         endif
         set i = i + 1
     endloop
-    // 自定义技能
-        if GetUnitAbilityLevel(u, ib_fingerAbility) > 0 and n < 12 then
-        set ib_remDlgAbil[n] = ib_fingerAbility
-        set ib_remDlgButton[n] = DialogAddButton(ib_remDialog, "死亡之指 [" + IB_IdStr(ib_fingerAbility) + "]", 0)
-        set n = n + 1
+    // Add the custom finger skill only when it is not already listed.
+    set fingerFound = false
+    set i = 0
+    loop
+        exitwhen i >= n
+        if ib_remDlgAbil[i] == ib_fingerAbility then
+            set fingerFound = true
+        endif
+        set i = i + 1
+    endloop
+    if not fingerFound and n < 11 and GetUnitAbilityLevel(u, ib_fingerAbility) > 0 then
+        if IB_SkillHasCommandButton(u, ib_fingerAbility) then
+            set ib_remDlgAbil[n] = ib_fingerAbility
+            set ib_remDlgButton[n] = null
+            set ib_remDlgCount = n + 1
+            set n = n + 1
+        endif
     endif
+    // Sort by command-card slot so visible buttons win the limited space.
+    set i = 1
+    loop
+        exitwhen i >= n
+        set keyId = ib_remDlgAbil[i]
+        set keySlot = IB_SkillCommandButtonSlot(u, keyId)
+        set j = i - 1
+        loop
+            exitwhen j < 0 or IB_SkillCommandButtonSlot(u, ib_remDlgAbil[j]) <= keySlot
+            set ib_remDlgAbil[j + 1] = ib_remDlgAbil[j]
+            set j = j - 1
+        endloop
+        set ib_remDlgAbil[j + 1] = keyId
+        set i = i + 1
+    endloop
+    // Create buttons after sorting.
+    set i = 0
+    loop
+        exitwhen i >= n
+        set aid = ib_remDlgAbil[i]
+        set nm = ""
+        set j = 0
+        loop
+            exitwhen j >= ib_skillCount
+            if ib_skillList[j] == aid then
+                set nm = ib_skillName[j]
+                set j = ib_skillCount
+            endif
+            set j = j + 1
+        endloop
+        if StringLength(nm) == 0 then
+            if aid == ib_fingerAbility then
+                set nm = "死亡之指"
+            else
+                set nm = IB_IdStr(aid)
+            endif
+        endif
+        set ib_remDlgButton[i] = DialogAddButton(ib_remDialog, nm + " [" + IB_IdStr(aid) + "]", 0)
+        set i = i + 1
+    endloop
     set ib_remDlgCount = n
     if n == 0 then
-        call IB_SkillMessage(p, "该单位没有可移除的技能")
-        call DialogDestroy(ib_remDialog)
-        set ib_remDialog = null
+        call IB_SkillMessage(p, "该单位命令面板上没有可移除的技能")
+        call IB_CloseRemoveSkillDialog()
         set u = null
         return
     endif
-    // 注册点击事件（只注册一次）
     if ib_remDlgTrig == null then
         set ib_remDlgTrig = CreateTrigger()
         call TriggerRegisterDialogEvent(ib_remDlgTrig, ib_remDialog)
@@ -962,7 +1070,7 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
     else
         call TriggerRegisterDialogEvent(ib_remDlgTrig, ib_remDialog)
     endif
-    call DialogSetMessage(ib_remDialog, "选择要移除的技能")
+    call DialogSetMessage(ib_remDialog, "选择要移除的技能（点击取消可返回）")
     call DialogDisplay(p, ib_remDialog, true)
     set u = null
 endfunction

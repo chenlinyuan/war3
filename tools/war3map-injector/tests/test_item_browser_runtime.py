@@ -152,6 +152,86 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
         self.assertIn('call Preload("[ALAS-STATIC]', startup)
         self.assertNotIn("DisplayTimedTextToPlayer", startup)
 
+    def test_removeskill_dialog_prioritizes_command_card_and_can_cancel(
+        self,
+    ) -> None:
+        root = INJECTOR.parents[1]
+        script = (
+            root / "scripts" / "item-browser" / "f.j"
+        ).read_bytes().decode("utf-8", "replace")
+        globals_script = (
+            root / "scripts" / "item-browser" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "function IB_SkillHasCommandButton takes",
+            script,
+        )
+        self.assertIn(
+            "ConvertAbilityIntegerField('abpx')",
+            script,
+        )
+        self.assertIn(
+            "ConvertAbilityStringField('aart')",
+            script,
+        )
+        self.assertIn(
+            "ConvertAbilityBooleanField('aite')",
+            script,
+        )
+        self.assertIn(
+            "function IB_SkillCommandButtonSlot takes",
+            script,
+        )
+        self.assertIn(
+            'DialogAddButton(ib_remDialog, "取消", 0)',
+            script,
+        )
+        self.assertLess(
+            script.index(
+                'DialogAddButton(ib_remDialog, "取消", 0)'
+            ),
+            script.index(
+                "DialogAddButton(ib_remDialog, nm + "
+            ),
+        )
+        self.assertIn(
+            "button ib_remDlgCancel = null",
+            globals_script,
+        )
+        self.assertIn(
+            "exitwhen i >= ib_skillCount or n >= 11",
+            script,
+        )
+
+    def test_removeskill_command_card_filter_transpiles_to_lua(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            (work / "_itemids.txt").write_text(
+                "C\tI100\tTest Item\n",
+                encoding="utf-8",
+            )
+            (work / "_skillids.txt").write_text(
+                "A100\tTest Skill\n",
+                encoding="utf-8",
+            )
+            (work / "_unitids.txt").write_text("", encoding="utf-8")
+
+            browser = ITEM.prepare_browser(work, set())
+            lua = ITEM.build_lua_module(
+                work,
+                browser,
+                False,
+            ).decode("utf-8", "replace")
+
+        self.assertIn("function IB_SkillHasCommandButton", lua)
+        self.assertIn("BlzGetAbilityIntegerField", lua)
+        self.assertIn("BlzGetAbilityBooleanField", lua)
+        self.assertIn("ConvertAbilityIntegerField(1633841272)", lua)
+        self.assertIn("function IB_CloseRemoveSkillDialog", lua)
+
 
 if __name__ == "__main__":
     unittest.main()

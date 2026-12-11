@@ -101,6 +101,7 @@ timer ib_skSetTimer = null
 dialog ib_remDialog = null
 integer array ib_remDlgAbil      // 按钮索引 -> 技能 ID
 button array ib_remDlgButton     // 按钮句柄（用于比对点击）
+button ib_remDlgCancel = null
 unit ib_remDlgUnit = null
 player ib_remDlgPlayer = null
 integer ib_remDlgCount = 0

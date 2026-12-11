@@ -1014,10 +1014,6 @@ function WG_OnArtifactPickup takes nothing returns nothing
     endif
     call TriggerSleepAction(0.05)
     call WG_EnforceArtifactExclusivity(u, it)
-    if GetItemTypeId(it) == 'I106' and WG_UnitCarriesItem(u, it) then
-        call UnitAddAbility(u, 'A113')
-        call UnitMakeAbilityPermanent(u, true, 'A113')
-    endif
     set u = null
     set it = null
 endfunction
@@ -1135,6 +1131,12 @@ function WG_ReportWings takes player p returns nothing
             set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'BHab'))
             set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'BOac'))
             set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'BOae'))
+            set s = s + " 邪恶=" + I2S(GetUnitAbilityLevel(u, 'B646'))
+            set s = s + " 吸血=" + I2S(GetUnitAbilityLevel(u, 'B647'))
+            set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'B648'))
+            set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'B649'))
+            set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'B64A'))
+            set s = s + " 蛮撞=" + I2S(GetUnitAbilityLevel(u, 'B64B'))
             // >>> GENERATED:END buff_debug <<<
             call WG_MountMessage(p, s)
             // 死亡之指自检：最近一次施法的落点信息（排查"闪电位置不对"用）

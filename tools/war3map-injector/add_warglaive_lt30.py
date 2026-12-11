@@ -681,6 +681,8 @@ function WGL_HasWarglaive takes unit u returns boolean
             endif
             set slot = slot + 1
         endloop
+        set it = null
+        return false
     endif
     set it = null
     return UnitHasItemOfTypeBJ(u, 'I106')
@@ -802,9 +804,7 @@ function WGL_SyncUnit takes unit u returns nothing
         return
     endif
     if WGL_ITEM_ACTIVE then
-        if GetUnitAbilityLevel(u, 'A116') > 0 then
-            call UnitRemoveAbility(u, 'A116')
-        endif
+        return
     endif
     if WGL_HasWarglaive(u) then
         if GetUnitAbilityLevel(u, 'A114') == 0 then
@@ -1288,7 +1288,7 @@ function WGL_OnItemEvent takes nothing returns nothing
         set u = null
         return
     endif
-    if GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == 'I106' then
+    if not WGL_ITEM_ACTIVE and GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == 'I106' then
         if GetUnitAbilityLevel(u, 'A113') > 0 then
             set unitId = GetHandleId(u)
             set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, 'A113')

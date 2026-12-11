@@ -199,18 +199,6 @@ function WGL_SyncUnit takes unit u returns nothing
         return
     endif
     if WGL_ITEM_ACTIVE then
-        if GetUnitAbilityLevel(u, 'A113') > 0 then
-            call UnitMakeAbilityPermanent(u, false, 'A113')
-            call UnitRemoveAbility(u, 'A113')
-        endif
-        if GetUnitAbilityLevel(u, 'A114') > 0 then
-            call UnitMakeAbilityPermanent(u, false, 'A114')
-            call UnitRemoveAbility(u, 'A114')
-        endif
-        if GetUnitAbilityLevel(u, 'A186') > 0 then
-            call UnitMakeAbilityPermanent(u, false, 'A186')
-            call UnitRemoveAbility(u, 'A186')
-        endif
         return
     endif
     set hasFull = WGL_HasFullWarglaive(u)
@@ -718,7 +706,7 @@ function WGL_OnItemEvent takes nothing returns nothing
         set u = null
         return
     endif
-    if GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == 'I106' then
+    if not WGL_ITEM_ACTIVE and GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == 'I106' then
         if GetUnitAbilityLevel(u, 'A113') > 0 then
             set unitId = GetHandleId(u)
             set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, 'A113')

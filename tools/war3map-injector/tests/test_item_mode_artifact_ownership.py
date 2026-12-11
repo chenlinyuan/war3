@@ -36,9 +36,9 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             sync.index("if WGL_ITEM_ACTIVE then") :
             sync.index("return\n    endif", sync.index("WGL_ITEM_ACTIVE"))
         ]
-        self.assertIn("UnitRemoveAbility(u, 'A113')", item_branch)
-        self.assertIn("UnitRemoveAbility(u, 'A114')", item_branch)
-        self.assertIn("UnitRemoveAbility(u, 'A186')", item_branch)
+        self.assertNotIn("UnitRemoveAbility", item_branch)
+        self.assertNotIn("BlzUnitHideAbility", item_branch)
+        self.assertIn("if WGL_ITEM_ACTIVE then\n        return", sync)
         self.assertLess(
             sync.index("if WGL_ITEM_ACTIVE then"),
             sync.index("set hasFull = WGL_HasFullWarglaive(u)"),
@@ -47,6 +47,23 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             "call UnitAddAbility(u, 'A113')",
             sync[: sync.index("if WGL_ITEM_ACTIVE then")],
         )
+
+        item_event = _function(script, "WGL_OnItemEvent")
+        self.assertIn(
+            "if not WGL_ITEM_ACTIVE and GetTriggerEventId() == "
+            "EVENT_PLAYER_UNIT_DROP_ITEM",
+            item_event,
+        )
+
+    def test_wings_pickup_does_not_bypass_warglaive_equipment_slot(
+        self,
+    ) -> None:
+        script = _script("scripts/wings/f.j")
+        pickup = _function(script, "WG_OnArtifactPickup")
+
+        self.assertIn("WG_EnforceArtifactExclusivity(u, it)", pickup)
+        self.assertNotIn("UnitAddAbility(u, 'A113')", pickup)
+        self.assertNotIn("UnitMakeAbilityPermanent(u, true, 'A113')", pickup)
 
     def test_frostmourne_item_mode_requires_equipment_slot(self) -> None:
         script = _script("scripts/frostmourne/f.j")

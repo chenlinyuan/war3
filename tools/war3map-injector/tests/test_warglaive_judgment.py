@@ -166,6 +166,22 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             self.assertIn("WGL_JUDGMENT_BASE_DAMAGE = 100.0", runtime)
             self.assertIn("WGL_JUDGMENT_PATH_LENGTH = 900.0", runtime)
 
+        legacy = WGL.WGL_V3_FUNCTIONS
+        self.assertNotIn(
+            "call UnitRemoveAbility(u, 'A116')",
+            legacy,
+        )
+        self.assertIn(
+            "if WGL_ITEM_ACTIVE then\n"
+            "        return",
+            legacy,
+        )
+        self.assertIn(
+            "if not WGL_ITEM_ACTIVE and GetTriggerEventId() == "
+            "EVENT_PLAYER_UNIT_DROP_ITEM",
+            legacy,
+        )
+
     def test_item_mode_marks_the_active_ability_as_item_owned(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             work = Path(temp_name)

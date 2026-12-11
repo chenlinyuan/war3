@@ -1045,6 +1045,51 @@ def audit(
                         wgl_script = ""
                     else:
                         wgl_script = script[wgl_start:wgl_end]
+                    if not lua_data:
+                        sync_start = wgl_script.find(
+                            "function WGL_SyncUnit takes"
+                        )
+                        sync_end = wgl_script.find(
+                            "endfunction",
+                            max(sync_start, 0),
+                        )
+                        if sync_start < 0 or sync_end < 0:
+                            failures.append(
+                                f"{name}: WGL_SyncUnit not found"
+                            )
+                        else:
+                            sync_body = wgl_script[
+                                sync_start:sync_end
+                            ]
+                            item_start = sync_body.find(
+                                "if WGL_ITEM_ACTIVE then"
+                            )
+                            normal_start = sync_body.find(
+                                "set hasFull = WGL_HasFullWarglaive(u)"
+                            )
+                            item_branch = (
+                                sync_body[item_start:normal_start]
+                                if item_start >= 0 and normal_start >= 0
+                                else ""
+                            )
+                            if (
+                                not item_branch
+                                or "UnitRemoveAbility" in item_branch
+                            ):
+                                failures.append(
+                                    f"{name}: item-mode Warglaive sync "
+                                    "must not remove item abilities"
+                                )
+                        drop_guard = (
+                            "if not WGL_ITEM_ACTIVE and "
+                            "GetTriggerEventId() == "
+                            "EVENT_PLAYER_UNIT_DROP_ITEM"
+                        )
+                        if drop_guard not in wgl_script:
+                            failures.append(
+                                f"{name}: Warglaive drop cleanup "
+                                "bypasses item ownership"
+                            )
                     for token in (() if lua_data else (
                         "function WGL_ShowTimedEffect takes",
                         "StormfallRed.mdx",

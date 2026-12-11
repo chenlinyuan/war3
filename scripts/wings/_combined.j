@@ -1237,10 +1237,6 @@ function WG_OnArtifactPickup takes nothing returns nothing
     endif
     call TriggerSleepAction(0.05)
     call WG_EnforceArtifactExclusivity(u, it)
-    if GetItemTypeId(it) == 'I106' and WG_UnitCarriesItem(u, it) then
-        call UnitAddAbility(u, 'A113')
-        call UnitMakeAbilityPermanent(u, true, 'A113')
-    endif
     set u = null
     set it = null
 endfunction

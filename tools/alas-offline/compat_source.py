@@ -4,7 +4,6 @@ import argparse
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -16,6 +15,7 @@ sys.path.insert(0, str(INJECTOR))
 import mpq_patch as MPQ  # noqa: E402
 import war3mpq as W  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
+import chapter_file_recovery as CHAPTER_FILES  # noqa: E402
 
 
 LEGACY_DECLARATIONS = (
@@ -47,13 +47,6 @@ def remove_unused_legacy_functions(script: bytes) -> tuple[bytes, list[str], lis
     return script, removed, skipped
 
 
-def unlink_quiet(path: Path) -> None:
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
 def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
     work.mkdir(parents=True, exist_ok=True)
     source_kind = (
@@ -62,45 +55,36 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
     if source_kind == "map":
         archive = W.MPQArchive(str(source))
         try:
-            script_internal = next(
-                (
-                    internal for internal in (
-                        "war3map.lua",
-                        "scripts\\war3map.lua",
-                        "Scripts\\war3map.lua",
-                        "war3map.j",
-                        "scripts\\war3map.j",
-                        "Scripts\\war3map.j",
-                    )
-                    if archive.read_file(internal)
-                ),
-                "war3map.j",
+            recovered = CHAPTER_FILES.recover_standard_files(archive)
+            script_internal, script, script_type = (
+                CHAPTER_FILES.read_script(archive, recovered)
             )
-            script = archive.read_file(script_internal) or b""
         finally:
             archive.close()
-        if not script:
-            raise RuntimeError(
-                "map has no war3map.j or war3map.lua: " + str(source)
-            )
-        if script_internal.lower().endswith(".lua"):
+        if script_type == "lua":
             updated, removed, skipped = script, [], []
         else:
             updated, removed, skipped = remove_unused_legacy_functions(
                 script
             )
         chosen = source
+        patches = dict(recovered)
         if removed:
+            patches[script_internal] = updated
+        if patches:
             MPQ.patch(
                 str(source),
-                [(script_internal, updated)],
+                list(patches.items()),
                 out_path=str(output),
                 backup=False,
             )
             verify = W.MPQArchive(str(output))
             try:
-                if verify.read_file(script_internal) != updated:
-                    raise RuntimeError("compat map read-back mismatch")
+                for name, payload in patches.items():
+                    if verify.read_file(name) != payload:
+                        raise RuntimeError(
+                            "compat map read-back mismatch: " + name
+                        )
             finally:
                 verify.close()
             chosen = output
@@ -108,10 +92,11 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
             "source": str(source),
             "source_kind": source_kind,
             "output": str(chosen),
-            "changed": bool(removed),
+            "changed": bool(patches),
             "details": [{
                 "map": source.name,
                 "script_internal": script_internal,
+                "recovered": sorted(recovered),
                 "removed": removed,
                 "skipped": skipped,
             }],
@@ -137,48 +122,58 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
     for name, data in chapter_data.items():
         if not data:
             continue
-        fd, temp_name = tempfile.mkstemp(suffix=Path(name).suffix)
-        temp = Path(temp_name)
-        try:
-            temp.write_bytes(data)
-            chapter = W.MPQArchive(str(temp))
-            try:
-                script = chapter.read_file("war3map.j") or b""
-            finally:
-                chapter.close()
-        finally:
-            unlink_quiet(temp)
-        if not script:
-            continue
-        updated, removed, skipped = remove_unused_legacy_functions(script)
-        if not removed and not skipped:
-            continue
-        detail = {
-            "chapter": name,
-            "removed": removed,
-            "skipped": skipped,
-        }
-        details.append(detail)
-        if not removed:
-            continue
         safe_name = CAMP.normalize_chapter_name(name).replace("/", "__")
         chapter_source = work / "chapters" / safe_name
         chapter_source.parent.mkdir(parents=True, exist_ok=True)
         chapter_source.write_bytes(data)
-        chapter_output = work / "chapters" / ("compat-" + safe_name)
+        chapter = W.MPQArchive(str(chapter_source))
+        try:
+            recovered = CHAPTER_FILES.recover_standard_files(chapter)
+            script_internal, script, script_type = (
+                CHAPTER_FILES.read_script(chapter, recovered)
+            )
+        finally:
+            chapter.close()
+        if script_type == "lua":
+            updated, removed, skipped = script, [], []
+        else:
+            updated, removed, skipped = remove_unused_legacy_functions(
+                script
+            )
+        patches = dict(recovered)
+        if removed:
+            patches[script_internal] = updated
+        if not patches:
+            continue
+        chapter_output = work / "chapters" / (
+            "compat-" + safe_name
+        )
         MPQ.patch(
             str(chapter_source),
-            [("war3map.j", updated)],
+            list(patches.items()),
             out_path=str(chapter_output),
             backup=False,
         )
         verify = W.MPQArchive(str(chapter_output))
         try:
-            if verify.read_file("war3map.j") != updated:
-                raise RuntimeError("compat chapter read-back mismatch: " + name)
-            chapter_patches.append((name, chapter_output.read_bytes()))
+            for patched_name, payload in patches.items():
+                if verify.read_file(patched_name) != payload:
+                    raise RuntimeError(
+                        "compat chapter read-back mismatch: "
+                        + name + ":" + patched_name
+                    )
+            chapter_patches.append(
+                (name, chapter_output.read_bytes())
+            )
         finally:
             verify.close()
+        details.append({
+            "chapter": name,
+            "script_internal": script_internal,
+            "recovered": sorted(recovered),
+            "removed": removed,
+            "skipped": skipped,
+        })
 
     chosen = source
     if chapter_patches:

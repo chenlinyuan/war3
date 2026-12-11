@@ -1619,6 +1619,44 @@ function TT_SyncTalentPassive takes unit u, integer abilityId, boolean desired r
     endif
 endfunction
 
+function TT_PlayerHasSummonSeal takes player p returns boolean
+    local integer i = 0
+    local unit h
+    loop
+        exitwhen i >= TT_HERO_COUNT or i >= 64
+        set h = TT_HEROES[i]
+        if TT_IsLiveHero(h) and GetOwningPlayer(h) == p and GetUnitAbilityLevel(h, 'T104') > 0 then
+            set h = null
+            return true
+        endif
+        set i = i + 1
+    endloop
+    set h = null
+    return false
+endfunction
+
+function TT_ApplySummonSeal takes unit u returns nothing
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    if IsUnitType(u, UNIT_TYPE_HERO) or IsUnitType(u, UNIT_TYPE_STRUCTURE) or IsUnitType(u, UNIT_TYPE_PEON) then
+        return
+    endif
+    if not TT_PlayerHasSummonSeal(GetOwningPlayer(u)) then
+        return
+    endif
+    if GetUnitAbilityLevel(u, 'T216') == 0 then
+        call UnitAddAbility(u, 'T216')
+    endif
+    if GetUnitAbilityLevel(u, 'T217') == 0 then
+        call UnitAddAbility(u, 'T217')
+    endif
+endfunction
+
+function TT_OnSummonSealEnter takes nothing returns nothing
+    call TT_ApplySummonSeal(GetTriggerUnit())
+endfunction
+
 function TT_PrimaryAttributeCode takes unit u returns integer
     if u == null or GetUnitTypeId(u) == 0 then
         return 0
@@ -4651,6 +4689,9 @@ function TT_Init takes nothing returns nothing
     set TT_ENTER_TRIGGER = CreateTrigger()
     call TriggerRegisterEnterRegion(TT_ENTER_TRIGGER, TT_REGION, null)
     call TriggerAddAction(TT_ENTER_TRIGGER, function TT_OnEnter)
+    set TT_SUMMON_SEAL_TRIGGER = CreateTrigger()
+    call TriggerRegisterEnterRectSimple(TT_SUMMON_SEAL_TRIGGER, GetPlayableMapRect())
+    call TriggerAddAction(TT_SUMMON_SEAL_TRIGGER, function TT_OnSummonSealEnter)
     set TT_SELECT_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_SELECT_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
     call TriggerAddAction(TT_SELECT_TRIGGER, function TT_OnSelected)

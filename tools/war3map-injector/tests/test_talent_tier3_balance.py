@@ -22,6 +22,12 @@ class TierThreeTalentBalanceTests(unittest.TestCase):
             str(entry["new"]): entry
             for entry in TALENT.build_entries()
         }
+        cls.contract_entries = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_entries(
+                artifact_contract=True
+            )
+        }
 
     @staticmethod
     def field(ident: str, field_id: str, level: int = 1) -> object:
@@ -34,7 +40,9 @@ class TierThreeTalentBalanceTests(unittest.TestCase):
 
     def test_tier_three_values(self) -> None:
         self.assertEqual(self.field("T103", "Isx1"), 0.35)
-        self.assertEqual(self.field("T104", "Imvb"), 70)
+        self.assertEqual(self.entries["T104"]["old"], "AIst")
+        self.assertEqual(self.field("T216", "Iatt"), 30)
+        self.assertEqual(self.field("T217", "Ilif"), 600)
         self.assertEqual(self.field("T208", "Isx1"), 0.20)
         self.assertEqual(self.field("T209", "Imvb"), 40)
 
@@ -55,7 +63,7 @@ class TierThreeTalentBalanceTests(unittest.TestCase):
         )
         self.assertEqual(
             self.field("T104", "aub1"),
-            "移动速度 +70。",
+            "召唤物获得最大生命 +600、攻击力 +30。",
         )
         self.assertEqual(
             self.field("T105", "aub1"),
@@ -94,7 +102,37 @@ class TierThreeTalentBalanceTests(unittest.TestCase):
         self.assertEqual(self.field("T215", "Ixr2"), 50.0)
         self.assertEqual(self.field("T210", "Ivam"), 0.20)
         self.assertEqual(self.field("T211", "Isv1"), 0.15)
+        self.assertEqual(self.field("T114", "atp1"), "血契回响")
         self.assertEqual(self.field("T112", "aub1"), "斗志 +15%，魔法抗性 +15%。")
+
+    def test_summon_seal_objects_and_artifacts_use_distinct_icons(self) -> None:
+        t104 = {
+            mod[0]: mod[4]
+            for mod in self.entries["T104"]["mods"]
+        }
+        t117 = {
+            mod[0]: mod[4]
+            for mod in self.entries["T117"]["mods"]
+        }
+        t216 = {
+            mod[0]: mod[4]
+            for mod in self.entries["T216"]["mods"]
+        }
+        t217 = {
+            mod[0]: mod[4]
+            for mod in self.entries["T217"]["mods"]
+        }
+        self.assertEqual(t104["aart"], TALENT.ICON_SUMMON_SEAL)
+        self.assertEqual(t216["aite"], 0)
+        self.assertEqual(t217["aite"], 0)
+        self.assertEqual(self.entries["T216"]["old"], "AItx")
+        self.assertEqual(self.entries["T217"]["old"], "AIl2")
+        contract_t500 = {
+            mod[0]: mod[4]
+            for mod in self.contract_entries["T500"]["mods"]
+        }
+        self.assertEqual(contract_t500["aart"], TALENT.ICON_FROST)
+        self.assertEqual(t117["aart"], TALENT.ICON_ICE_CROWN)
 
     def test_runtime_uses_fixed_values(self) -> None:
         script = SCRIPT.read_text(encoding="utf-8")
@@ -110,6 +148,16 @@ class TierThreeTalentBalanceTests(unittest.TestCase):
         self.assertIn("call TT_SyncTalentPassive(u, 'T213', immortal)", script)
         self.assertIn("call TT_SyncTalentPassive(u, 'T214', immortal)", script)
         self.assertIn("call TT_SyncTalentPassive(u, 'T215', spellCritical)", script)
+        self.assertIn(
+            "function TT_OnSummonSealEnter takes nothing returns nothing",
+            script,
+        )
+        self.assertIn(
+            "TriggerRegisterEnterRectSimple(TT_SUMMON_SEAL_TRIGGER, GetPlayableMapRect())",
+            script,
+        )
+        self.assertIn("call UnitAddAbility(u, 'T216')", script)
+        self.assertIn("call UnitAddAbility(u, 'T217')", script)
         self.assertNotIn("damage * 0.85", script)
         self.assertNotIn("TALENT_SPELL_CRIT", script)
         self.assertNotIn("GetEventDamage() * 1.50", script)

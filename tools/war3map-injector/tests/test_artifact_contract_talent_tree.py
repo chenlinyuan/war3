@@ -526,11 +526,17 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         fixed_mana = int(
             wing_config.COMMON.get("finger_mana_base", 100)
         )
+        expected_tip = (
+            "对英雄造成 智力×5 点伤害，"
+            "对非英雄单位造成 智力×10 点伤害。"
+        )
         for level in range(1, 8):
             self.assertEqual(finger[("aran", level)], expected_range)
             self.assertEqual(finger[("acdn", level)], 15.0)
             self.assertEqual(finger[("amcs", level)], fixed_mana)
             self.assertEqual(finger[("Nfd3", level)], 0.0)
+            self.assertEqual(finger[("aub1", level)], expected_tip)
+            self.assertNotIn("随智力降低", finger[("aub1", level)])
         self.assertEqual(
             fields(self.contract_entries["A183"])[("Iagi", 1)],
             10,

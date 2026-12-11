@@ -842,8 +842,8 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             "GetUnitY(caster), 800.0, null)",
             module,
         )
-        self.assertIn("IssueTargetOrderById(caster, OrderId(\"innerfire\"), target)", module)
-        self.assertIn("IssueImmediateOrderById(keep0, OrderId(\"innerfireoff\"))", module)
+        self.assertIn("IssueTargetOrderById(caster, OrderId(\"bloodlust\"), target)", module)
+        self.assertIn("IssueImmediateOrderById(keep0, OrderId(\"bloodlustoff\"))", module)
         self.assertIn("call UnitRemoveAbility(keep0, 'A1B4')", module)
         self.assertIn("call UnitAddAbility(keep0, 'A1B4')", module)
         self.assertIn("call UnitMakeAbilityPermanent(keep0, true, 'A1B4')", module)
@@ -1667,6 +1667,15 @@ class EngineeringObjectDataTests(unittest.TestCase):
             units_by_id[EET.EXCELLENT_ROBOT_UNIT_ID]["umvs"],
             EET.EXCELLENT_ROBOT_MOVE_SPEED,
         )
+        for robot_id in (
+            EET.ROBOT_UNIT_ID,
+            EET.EXCELLENT_ROBOT_UNIT_ID,
+        ):
+            self.assertEqual(
+                units_by_id[robot_id]["utyp"],
+                "Peon,Mechanical",
+            )
+            self.assertEqual(units_by_id[robot_id]["uacq"], 0.0)
         self.assertIn(
             EET.ROBOT_HARVEST_ABILITY_ID,
             units_by_id[EET.ROBOT_UNIT_ID]["uabi"].split(","),
@@ -1718,7 +1727,7 @@ class EngineeringObjectDataTests(unittest.TestCase):
             overtime["old"],
             EET.ROBOT_OVERTIME_ABILITY_BASE_ID,
         )
-        self.assertEqual(overtime["old"], "Ainf")
+        self.assertEqual(overtime["old"], "Ablo")
         fields = EET._fields(overtime)
         self.assertEqual(
             {
@@ -1730,9 +1739,9 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     "areq",
                     "arqa",
                     "atar",
-                    "Inf1",
-                    "Inf2",
-                    "Inf3",
+                    "Blo1",
+                    "Blo2",
+                    "aran",
                     "adur",
                     "acdn",
                     "amcs",
@@ -1754,9 +1763,9 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     "air,ground,friend,organic,mechanical,"
                     "self,neutral,vuln,invu"
                 ),
-                "Inf1": 0.0,
-                "Inf2": 0,
-                "Inf3": EET.OVERTIME_CAST_RANGE,
+                "Blo1": 0.50,
+                "Blo2": 0.20,
+                "aran": EET.OVERTIME_CAST_RANGE,
                 "adur": 60.0,
                 "acdn": 10.0,
                 "amcs": 0,
@@ -1784,9 +1793,13 @@ class EngineeringObjectDataTests(unittest.TestCase):
         self.assertEqual(buff_fields["fnam"], "奋斗")
         self.assertEqual(buff_fields["ftip"], "奋斗")
         self.assertIn("正在奋斗", buff_fields["fube"])
+        self.assertIn("攻击速度 +50%", buff_fields["fube"])
+        self.assertIn("移动速度 +20%", buff_fields["fube"])
         self.assertIn("额外获得 50% 资源", buff_fields["fube"])
         self.assertNotIn("机器人", buff_fields["fube"])
         self.assertEqual(fields["aub1"], EET.OVERTIME_ABILITY_DESCRIPTION)
+        self.assertIn("攻击速度 +50%", fields["aub1"])
+        self.assertIn("移动速度 +20%", fields["aub1"])
         self.assertIn("额外获得 50% 金币或木材", fields["aub1"])
         self.assertNotIn("aut1", fields)
         self.assertNotIn("auu1", fields)

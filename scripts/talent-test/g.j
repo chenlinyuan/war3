@@ -2,6 +2,7 @@ group TT_SCAN_GROUP = null
 region TT_REGION = null
 rect TT_RECT = null
 trigger TT_ENTER_TRIGGER = null
+trigger TT_SUMMON_SEAL_TRIGGER = null
 trigger TT_SELECT_TRIGGER = null
 trigger TT_TRAIN_TRIGGER = null
 trigger TT_SELL_TRIGGER = null

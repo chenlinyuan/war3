@@ -71,13 +71,15 @@ INCINERATE_MARKER_ICON = (
 )
 ROBOT_SUMMON_ABILITY_ID = "A1B3"
 ROBOT_FRENZY_ABILITY_ID = "A1B4"
-ROBOT_OVERTIME_ABILITY_BASE_ID = "Ainf"
+ROBOT_OVERTIME_ABILITY_BASE_ID = "Ablo"
 OVERTIME_CAST_RANGE = 600.0
 OVERTIME_ABILITY_DESCRIPTION = (
-    "鼓舞友方采集单位；目标在 60 秒内返还资源时额外获得 50% 金币或木材。"
+    "鼓舞友方采集单位：攻击速度 +50%，移动速度 +20%；"
+    "目标在 60 秒内返还资源时额外获得 50% 金币或木材。"
 )
 OVERTIME_BUFF_DESCRIPTION = (
-    "正在奋斗：返还金币或木材时，额外获得 50% 资源。"
+    "正在奋斗：攻击速度 +50%，移动速度 +20%；"
+    "返还金币或木材时额外获得 50% 资源。"
 )
 ROBOT_REPAIR_ABILITY_ID = "A1B5"
 ROBOT_REPAIR_BASE_ID = "Ahrp"
@@ -1383,15 +1385,9 @@ def build_object_files(
             mod("abuf", ROBOT_OVERTIME_BUFF_ID, level=1),
             mod("areq", ""),
             mod("arqa", 0, kind=O.T_INT),
-            mod("Inf1", 0.0, kind=O.T_UNREAL, level=1, column=1),
-            mod("Inf2", 0, kind=O.T_INT, level=1, column=2),
-            mod(
-                "Inf3",
-                OVERTIME_CAST_RANGE,
-                kind=O.T_UNREAL,
-                level=1,
-                column=3,
-            ),
+            mod("Blo1", 0.50, kind=O.T_UNREAL, level=1, column=1),
+            mod("Blo2", 0.20, kind=O.T_UNREAL, level=1, column=2),
+            mod("aran", OVERTIME_CAST_RANGE, kind=O.T_UNREAL, level=1),
             mod("adur", 60.0, kind=O.T_UNREAL, level=1),
             mod("acdn", 10.0, kind=O.T_UNREAL, level=1),
             mod("amcs", 0, kind=O.T_INT, level=1),
@@ -1749,7 +1745,7 @@ def build_object_files(
             mod("uico", ROBOT_ICON),
             mod("urac", "human"),
             mod("ubdg", 0, kind=O.T_INT),
-            mod("utyp", "Mechanical"),
+            mod("utyp", "Peon,Mechanical"),
             mod("ulev", 1, kind=O.T_INT),
             mod(
                 "uabi",
@@ -1758,6 +1754,7 @@ def build_object_files(
                 f"{ROBOT_REPAIR_ABILITY_ID}",
             ),
             mod("umvs", ROBOT_MOVE_SPEED, kind=O.T_INT),
+            mod("uacq", 0.0, kind=O.T_UNREAL),
             mod("ucol", 16.0, kind=O.T_UNREAL),
             mod("ubui", BUILDABLE_IDS),
             mod("uupt", ""),
@@ -1773,7 +1770,7 @@ def build_object_files(
             mod("uico", ROBOT_ICON),
             mod("urac", "human"),
             mod("ubdg", 0, kind=O.T_INT),
-            mod("utyp", "Mechanical"),
+            mod("utyp", "Peon,Mechanical"),
             mod("ulev", 1, kind=O.T_INT),
             mod(
                 "uabi",
@@ -1782,6 +1779,7 @@ def build_object_files(
                 f"{ROBOT_REPAIR_ABILITY_ID}",
             ),
             mod("umvs", EXCELLENT_ROBOT_MOVE_SPEED, kind=O.T_INT),
+            mod("uacq", 0.0, kind=O.T_UNREAL),
             mod("ucol", 16.0, kind=O.T_UNREAL),
             mod("ubui", BUILDABLE_IDS),
             mod("uupt", ""),
@@ -3162,7 +3160,7 @@ function EEB_OvertimeTryAutoCast takes unit caster returns nothing
         call SaveBoolean(EEB_OvertimeAutoTable, key, 1, false)
         call EEB_OvertimeReserveTarget(target)
         call EEB_OvertimeTrace("自动施法命令：机器人句柄=" + I2S(GetHandleId(caster)) + " 目标=" + GetUnitName(target) + " 目标句柄=" + I2S(GetHandleId(target)) + " 当前=" + EEB_OvertimeOrderText(GetUnitCurrentOrder(target)) + " 工作目标=" + EEB_OvertimeWorkTargetText(target) + " 采集点距离=" + R2S(EEB_OvertimeWorkTargetDistance(target)) + " 施法者距离=" + R2S(EEB_OvertimeUnitDistance(caster, target))) // OVERTIME_DIAG
-        call IssueTargetOrderById(caster, OrderId("innerfire"), target)
+        call IssueTargetOrderById(caster, OrderId("bloodlust"), target)
     elseif not LoadBoolean(EEB_OvertimeAutoTable, key, 1) then
         call SaveInteger(EEB_OvertimeAutoTable, key, 2, EEB_OvertimeTick - 36)
         call SaveBoolean(EEB_OvertimeAutoTable, key, 1, true)
@@ -3366,9 +3364,9 @@ function EEB_ProcessRobotSummon takes player owner, integer abilityId returns no
             call EEB_OvertimeCheckpoint("ability-reset-done handle=" + I2S(GetHandleId(keep0)))
             call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(keep0), 0, false)
             call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(keep0), 2, EEB_OvertimeTick - 40)
-            call EEB_OvertimeCheckpoint("innerfireoff-start handle=" + I2S(GetHandleId(keep0)))
-            call IssueImmediateOrderById(keep0, OrderId("innerfireoff"))
-            call EEB_OvertimeCheckpoint("innerfireoff-done handle=" + I2S(GetHandleId(keep0)))
+            call EEB_OvertimeCheckpoint("bloodlustoff-start handle=" + I2S(GetHandleId(keep0)))
+            call IssueImmediateOrderById(keep0, OrderId("bloodlustoff"))
+            call EEB_OvertimeCheckpoint("bloodlustoff-done handle=" + I2S(GetHandleId(keep0)))
             call EEB_OvertimeLog("新机器人：" + GetUnitName(keep0) + " 自动施法=OFF") // OVERTIME_DIAG
         else
             call EEB_OvertimeLog("保留机器人：" + GetUnitName(keep0) + " 自动施法=" + EEB_OvertimeBoolText(LoadBoolean(EEB_OvertimeAutoTable, GetHandleId(keep0), 0))) // OVERTIME_DIAG
@@ -3381,7 +3379,7 @@ function EEB_ProcessRobotSummon takes player owner, integer abilityId returns no
             call UnitMakeAbilityPermanent(keep1, true, 'A1B4')
             call SetUnitAbilityLevel(keep1, 'A1B4', 1)
             if LoadBoolean(EEB_OvertimeAutoTable, GetHandleId(keep1), 0) then
-                call IssueImmediateOrderById(keep1, OrderId("innerfireon"))
+                call IssueImmediateOrderById(keep1, OrderId("bloodluston"))
             endif
         endif
         call EEB_OvertimeLog("保留机器人：" + GetUnitName(keep1) + " 自动施法=" + EEB_OvertimeBoolText(LoadBoolean(EEB_OvertimeAutoTable, GetHandleId(keep1), 0))) // OVERTIME_DIAG
@@ -3457,18 +3455,18 @@ function EEB_OnRobotOrder takes nothing returns nothing
         call EEB_OvertimeCaptureWorkOrder(u, orderId)
     elseif orderId == OrderId("resumeharvesting") then
         call EEB_OvertimeCaptureTrackedHarvestOrder(u)
-    elseif orderId != OrderId("innerfire") and orderId != OrderId("innerfireon") and orderId != OrderId("innerfireoff") then
+    elseif orderId != OrderId("bloodlust") and orderId != OrderId("bloodluston") and orderId != OrderId("bloodlustoff") then
         call FlushChildHashtable(EEB_OvertimeResumeTable, GetHandleId(u))
     endif
     if GetUnitTypeId(u) == 'hB0D' or GetUnitTypeId(u) == 'hB0F' then
-        if orderId == OrderId("innerfireon") then
+        if orderId == OrderId("bloodluston") then
             call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(u), 0, true)
             call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(u), 2, EEB_OvertimeTick - 40)
             call EEB_OvertimeLog("自动施法开关：ON " + GetUnitName(u)) // OVERTIME_DIAG
-        elseif orderId == OrderId("innerfireoff") then
+        elseif orderId == OrderId("bloodlustoff") then
             call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(u), 0, false)
             call EEB_OvertimeLog("自动施法开关：OFF " + GetUnitName(u)) // OVERTIME_DIAG
-        elseif orderId == OrderId("innerfire") then
+        elseif orderId == OrderId("bloodlust") then
             if target == null then
                 call EEB_OvertimeLog("自动施法命令：目标=无") // OVERTIME_DIAG
             else
@@ -4182,6 +4180,9 @@ def validate_script(data: bytes) -> None:
         b"function EEB_OvertimeWorkTargetDistance",
         b"function EEB_OvertimeCurrentTargetMatchesWorkTarget",
         b"function EEB_OvertimePeriodic",
+        b'OrderId("bloodlust")',
+        b'OrderId("bloodluston")',
+        b'OrderId("bloodlustoff")',
         b"ABILITY_ILF_LUMBER_CAPACITY",
         b"ABILITY_ILF_GOLD_CAPACITY",
         b"BlzGetAbilityIntegerLevelField",
@@ -4528,18 +4529,26 @@ def verify_object_files(
         "atar": (
             "air,ground,friend,organic,mechanical,self,neutral,vuln,invu"
         ),
-        "Inf1": 0.0,
-        "Inf2": 0,
-        "Inf3": OVERTIME_CAST_RANGE,
+        "Blo1": 0.50,
+        "Blo2": 0.20,
+        "aran": OVERTIME_CAST_RANGE,
         "adur": 60.0,
         "acdn": 10.0,
         "amcs": 0,
         "aite": 0,
     }
+    def field_mismatch(key: str, expected: object) -> bool:
+        actual = overtime_fields.get(key)
+        if isinstance(actual, (int, float)) and isinstance(
+            expected, (int, float)
+        ):
+            return abs(float(actual) - float(expected)) > 0.0001
+        return actual != expected
+
     mismatches = [
         f"{key}={overtime_fields.get(key)!r} (expected {value!r})"
         for key, value in expected_overtime_fields.items()
-        if overtime_fields.get(key) != value
+        if field_mismatch(key, value)
     ]
     if mismatches:
         raise RuntimeError(
@@ -4613,8 +4622,10 @@ def verify_object_files(
             raise RuntimeError(robot_id + " has the wrong name")
         if robot_fields.get("ubdg") != 0:
             raise RuntimeError(robot_id + " was marked as a building")
-        if robot_fields.get("utyp") != "Mechanical":
-            raise RuntimeError(robot_id + " is not mechanical")
+        if robot_fields.get("utyp") != "Peon,Mechanical":
+            raise RuntimeError(robot_id + " is not a mechanical worker")
+        if robot_fields.get("uacq") != 0.0:
+            raise RuntimeError(robot_id + " can auto-acquire enemies")
         if robot_fields.get("ucol") != 16.0:
             raise RuntimeError(robot_id + " collision is incorrect")
         expected_move_speed = (

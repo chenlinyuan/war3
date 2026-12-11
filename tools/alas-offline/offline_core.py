@@ -52,6 +52,7 @@ import alas_item_rules as ITEM_RULES  # noqa: E402
 import build_engineering_terminal as ENGINEERING_TERMINAL  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
+import chapter_file_recovery as CHAPTER_FILES  # noqa: E402
 import mpq_listfile as LISTFILE  # noqa: E402
 import port_alas_jass_campaign as JASS_CAMPAIGN  # noqa: E402
 import unit_info as UNIT_INFO  # noqa: E402
@@ -1184,18 +1185,28 @@ def analyze_source(path: Path) -> CampaignInfo:
                 injectable_chapters.append(key)
                 chapter = W.MPQArchive(str(temp))
                 try:
-                    map_info_versions[name] = _read_map_info_version(
-                        chapter.read_file("war3map.w3i") or b""
+                    recovered = CHAPTER_FILES.recover_standard_files(
+                        chapter
                     )
-                    jass = chapter.read_file("war3map.j") or b""
-                    lua = chapter.read_file("war3map.lua") or b""
-                    script = lua or jass
-                    if not script:
-                        raise OfflineToolError("章节没有 JASS/Lua 脚本：" + name)
-                    if lua:
-                        script_types.add("lua")
-                    else:
-                        script_types.add("jass")
+                    map_info_data = (
+                        chapter.read_file("war3map.w3i")
+                        or recovered.get("war3map.w3i")
+                        or b""
+                    )
+                    map_info_versions[name] = _read_map_info_version(
+                        map_info_data
+                    )
+                    try:
+                        (
+                            _script_internal,
+                            script,
+                            chapter_script_type,
+                        ) = CHAPTER_FILES.read_script(chapter, recovered)
+                    except ValueError as exc:
+                        raise OfflineToolError(
+                            "章节没有 JASS/Lua 脚本：" + name
+                        ) from exc
+                    script_types.add(chapter_script_type)
                     if b"WG_Init" in script or b"IB_Init" in script:
                         already_injected = True
                 finally:
@@ -1270,33 +1281,23 @@ def analyze_source(path: Path) -> CampaignInfo:
 def analyze_map(path: Path) -> CampaignInfo:
     archive = W.MPQArchive(str(path))
     try:
-        map_info_data = archive.read_file("war3map.w3i") or b""
-        jass = archive.read_file("war3map.j") or b""
-        if not jass:
-            jass = (
-                archive.read_file(r"scripts\war3map.j")
-                or archive.read_file(r"Scripts\war3map.j")
-                or b""
+        recovered = CHAPTER_FILES.recover_standard_files(archive)
+        map_info_data = (
+            archive.read_file("war3map.w3i")
+            or recovered.get("war3map.w3i")
+            or b""
+        )
+        try:
+            _script_internal, script, script_type = (
+                CHAPTER_FILES.read_script(archive, recovered)
             )
-        lua = archive.read_file("war3map.lua") or b""
-        if not lua:
-            lua = (
-                archive.read_file(r"scripts\war3map.lua")
-                or archive.read_file(r"Scripts\war3map.lua")
-                or b""
-            )
+        except ValueError as exc:
+            raise OfflineToolError(
+                "地图没有可读取的 war3map.j/war3map.lua，"
+                "可能是加密或壳化地图。"
+            ) from exc
     finally:
         archive.close()
-    if jass and lua:
-        raise OfflineToolError(
-            "地图同时包含 JASS 和 Lua 脚本，无法安全判断应修改哪一份。"
-        )
-    if not jass and not lua:
-        raise OfflineToolError(
-            "地图没有可读取的 war3map.j/war3map.lua，可能是加密或壳化地图。"
-        )
-    script_type = "lua" if lua else "jass"
-    script = lua or jass
     already_injected = b"WG_Init" in script or b"IB_Init" in script
     if already_injected:
         raise OfflineToolError(

@@ -46,6 +46,9 @@ CHILD_START = 200
 BREAKTHROUGH_SPEED_ID = "T118"
 BREAKTHROUGH_STUN_ID = "T119"
 BREAKTHROUGH_STATUS_ID = "T11A"
+SUMMON_SEAL_NODE_ID = "T104"
+SUMMON_SEAL_DAMAGE_ID = "T216"
+SUMMON_SEAL_LIFE_ID = "T217"
 BREAKTHROUGH_BUFF_ID_BASE = "B64D"
 BREAKTHROUGH_BUFF_IDS = (BREAKTHROUGH_BUFF_ID_BASE,)
 ARTIFACT_CONTRACT_TIER2_NODE_START = 500
@@ -160,7 +163,7 @@ ICON_BALANCED_ATTRIBUTE = (
 ICON_MOVEMENT = r"ReplaceableTextures\CommandButtons\BTNBlink.dds"
 ICON_TALENT = r"ReplaceableTextures\CommandButtons\BTNTomeRed.blp"
 ICON_SYNTHESIS = (
-    r"ReplaceableTextures\CommandButtons\BTNOrbOfCorruption.blp"
+    r"ReplaceableTextures\CommandButtons\BTNEnchantedGemstone.blp"
 )
 ICON_CLEAVE = (
     r"ReplaceableTextures\CommandButtons\BTNCleavingAttack.blp"
@@ -218,6 +221,14 @@ ICON_GLAIVE = (
 ICON_FROST = (
     r"ReplaceableTextures\CommandButtons"
     r"\BTNFrostmourne_30HD.blp"
+)
+ICON_ICE_CROWN = (
+    r"ReplaceableTextures\CommandButtons"
+    r"\BTNIceCrownObelisk.blp"
+)
+ICON_SUMMON_SEAL = (
+    r"ReplaceableTextures\CommandButtons"
+    r"\BTNGrizzlyBear.blp"
 )
 ICON_BACKPACK = (
     r"ReplaceableTextures\CommandButtons\BTNbackpack.blp"
@@ -984,7 +995,6 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
     )
     finger_tip = (
         "对英雄造成 智力×5 点伤害，对非英雄单位造成 智力×10 点伤害。"
-        "冷却时间和魔法消耗随智力降低。"
     )
     finger_targets = (
         "air,ground,hero,nonhero,ancient,nonancient,"
@@ -1286,7 +1296,7 @@ def artifact_contract_talent_entries() -> list[dict[str, object]]:
         marker_talent_entry(
             "T500",
             "本命神器",
-            ICON_ARTIFACT_GENERIC,
+            ICON_FROST,
             (
                 "按主属性发放对应封印神器。|n"
                 "力量：封印·霜之哀伤|n"
@@ -1371,6 +1381,22 @@ def build_entries(
         breakthrough_speed_entry(),
         breakthrough_stun_entry(),
         breakthrough_status_entry(breakthrough_buff_id),
+        ability_entry(
+            SUMMON_SEAL_DAMAGE_ID,
+            "AItx",
+            "隐藏·万灵契约·攻击",
+            "攻击力 +30。",
+            item_ability=0,
+            extra=[mod("Iatt", 30, level=1, column=1)],
+        ),
+        ability_entry(
+            SUMMON_SEAL_LIFE_ID,
+            "AIl2",
+            "隐藏·万灵契约·生命",
+            "最大生命 +600。",
+            item_ability=0,
+            extra=[mod("Ilif", 600, level=1, column=1)],
+        ),
         book_entry(
             node_id(0, 0),
             "生生不息",
@@ -1396,9 +1422,11 @@ def build_entries(
             node_id(1, 0), "AIsx", "疾风骤雨", "攻击速度 +35%。",
             extra=[mod("Isx1", 0.35, O.T_UNREAL, level=1, column=1)],
         ),
-        ability_entry(
-            node_id(1, 1), "AIms", "踏雪无痕", "移动速度 +70。",
-            extra=[mod("Imvb", 70, level=1, column=1)],
+        marker_talent_entry(
+            SUMMON_SEAL_NODE_ID,
+            "万灵契约",
+            ICON_SUMMON_SEAL,
+            "召唤物获得最大生命 +600、攻击力 +30。",
         ),
         book_entry(
             node_id(1, 2),
@@ -1466,7 +1494,7 @@ def build_entries(
         ),
         attribute_entry(
             node_id(4, 2),
-            "双吸血",
+            "血契回响",
             ICON_VAMPIRIC,
             (0, 0, 0),
             tip="攻击吸血 +20%，法术吸血 +15%。",
@@ -1488,7 +1516,7 @@ def build_entries(
         attribute_entry(
             node_id(5, 2),
             "霜冠王座",
-            ICON_FROST,
+            ICON_ICE_CROWN,
             (0, 0, 0),
             tip="获得神器：霜之哀伤。",
         ),
@@ -2160,9 +2188,12 @@ def verify(output: Path) -> None:
             "aub1": "攻击速度 +35%。",
         },
         "T104": {
-            ("Imvb", 1): 70,
-            "atp1": "踏雪无痕",
-            "aub1": "移动速度 +70。",
+            "old": "AIst",
+            "alev": 1,
+            "atp1": "万灵契约",
+            "aub1": "召唤物获得最大生命 +600、攻击力 +30。",
+            "aart": ICON_SUMMON_SEAL,
+            "arar": ICON_SUMMON_SEAL,
         },
         "T105": {
             "spb1": child_id(8) + "," + child_id(9),
@@ -2233,7 +2264,7 @@ def verify(output: Path) -> None:
         "T114": {
             "old": "AIst",
             "alev": 1,
-            "atp1": "双吸血",
+            "atp1": "血契回响",
             "aub1": "攻击吸血 +20%，法术吸血 +15%。",
             "aart": ICON_VAMPIRIC,
             "arar": ICON_VAMPIRIC,
@@ -2530,6 +2561,10 @@ def verify(output: Path) -> None:
         b"event=TALENT_STATS",
         b"event=TALENT_DAMAGE_EVENT",
         b"call TT_SyncAttributeTalents(u)",
+        b"function TT_OnSummonSealEnter takes nothing returns nothing",
+        b"TriggerRegisterEnterRectSimple(TT_SUMMON_SEAL_TRIGGER, GetPlayableMapRect())",
+        b"call UnitAddAbility(u, 'T216')",
+        b"call UnitAddAbility(u, 'T217')",
         b"if GetUnitAbilityLevel(u, 'T100') > 0 then",
         b"if GetUnitAbilityLevel(u, 'T101') > 0 then",
         b"if GetUnitAbilityLevel(u, 'T102') > 0 then",

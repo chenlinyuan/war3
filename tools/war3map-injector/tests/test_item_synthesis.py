@@ -106,6 +106,14 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertEqual(stone["iusa"], 1)
         self.assertEqual(stone["idro"], 0)
         self.assertEqual(stone["ipaw"], 0)
+        self.assertEqual(
+            stone["iico"],
+            TALENT.ICON_SYNTHESIS,
+        )
+        self.assertEqual(
+            ability["aart"],
+            TALENT.ICON_SYNTHESIS,
+        )
         self.assertEqual(stone["unam"], "|cff6295E3秘石|r")
         self.assertEqual(stone["utip"], "秘石")
         self.assertIn("赫拉迪克方块", stone["utub"])

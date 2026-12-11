@@ -165,6 +165,20 @@ class DropArtAssetTests(unittest.TestCase):
                     game=game,
                 )
 
+    def test_custom_item_absent_from_casc_uses_map_local_art(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            bundle = ART.prepare_drop_art_bundle(
+                ["I008"],
+                Path(temp_name),
+                game=FakeGame({}, {}),
+                source_item_ids={"I008"},
+            )
+        self.assertEqual(bundle.assets, ())
+        self.assertEqual(
+            bundle.warnings,
+            ("custom item uses map-local art: I008",),
+        )
+
     def test_merged_assets_keep_one_copy_per_internal_name(self) -> None:
         first = (Path("first.mdx"), r"Objects\Item.mdx")
         second = (Path("second.dds"), r"Objects\Texture.dds")

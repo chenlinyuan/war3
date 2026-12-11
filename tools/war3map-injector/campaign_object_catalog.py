@@ -320,8 +320,9 @@ def archive_object_fingerprints(
     path: Path,
     *,
     campaign_level: bool = False,
+    include_skin: bool = True,
 ) -> dict[tuple[str, str], set[str]]:
-    """Return normal/skin object fingerprints for one map or campaign."""
+    """Return object fingerprints for one map or campaign."""
     archive = W.MPQArchive(str(Path(path).resolve()))
     found: dict[tuple[str, str], set[str]] = defaultdict(set)
     warnings: list[str] = []
@@ -332,7 +333,8 @@ def archive_object_fingerprints(
             )
             or b""
         )
-        for skin in (False, True):
+        skins = (False, True) if include_skin else (False,)
+        for skin in skins:
             if campaign_level:
                 prefix = "war3campaignSkin." if skin else "war3campaign."
             else:
@@ -405,17 +407,37 @@ def _select_records(
             continue
         variants = {record.fingerprint for record in records}
         if len(variants) > 1:
-            if any(record.table == 1 for record in records):
+            normal_records = [
+                record for record in records if not record.skin
+            ]
+            normal_variants = {
+                record.fingerprint for record in normal_records
+            }
+            skin_variants = {
+                record.fingerprint for record in records if record.skin
+            }
+            if normal_records and len(normal_variants) == 1:
+                if skin_variants:
+                    warnings.append(
+                        "drop object %s.%s has a differing skin variant; "
+                        "normal object is injected and source skin data is "
+                        "retained"
+                        % (extension, ident)
+                    )
+                chosen = min(normal_records, key=_record_rank)
+            elif any(record.table == 1 for record in records):
                 raise LootObjectBundleError(
                     _format_conflict(extension, ident, records)
                 )
-            warnings.append(
-                "base-object override %s.%s differs by chapter; "
-                "chapter-local definition or CASC base is retained"
-                % (extension, ident)
-            )
-            continue
-        chosen = min(records, key=_record_rank)
+            else:
+                warnings.append(
+                    "base-object override %s.%s differs by chapter; "
+                    "chapter-local definition or CASC base is retained"
+                    % (extension, ident)
+                )
+                continue
+        else:
+            chosen = min(records, key=_record_rank)
         key = (extension, ident)
         if selected.get(key) == chosen:
             continue
@@ -447,7 +469,10 @@ def _chapter_conflicts(
             mismatches = [
                 record
                 for record in records
-                if record.fingerprint != canonical.fingerprint
+                if (
+                    not record.skin
+                    and record.fingerprint != canonical.fingerprint
+                )
             ]
             if mismatches:
                 errors.append(
@@ -661,10 +686,13 @@ def prepare_drop_object_bundle(
     chapter_paths: Mapping[str, Path],
     pools_by_chapter: Mapping[str, Mapping[str, Iterable[str]]],
     output: Path,
+    *,
+    catalog: CampaignObjectCatalog | None = None,
 ) -> DropObjectBundle:
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    catalog = scan_campaign_objects(campaign, chapter_paths)
+    if catalog is None:
+        catalog = scan_campaign_objects(campaign, chapter_paths)
     item_ids: set[str] = set()
     for pools in pools_by_chapter.values():
         for pool in pools.values():

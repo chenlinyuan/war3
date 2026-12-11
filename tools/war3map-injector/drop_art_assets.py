@@ -151,6 +151,7 @@ def prepare_drop_art_bundle(
     *,
     game=None,
     game_root: str | Path | None = None,
+    source_item_ids: Iterable[str] = (),
 ) -> DropArtBundle:
     """Copy the DE-only art required by a drop pool into ``work``.
 
@@ -160,6 +161,7 @@ def prepare_drop_art_bundle(
     """
 
     ids = sorted({str(ident) for ident in item_ids})
+    source_ids = {str(ident) for ident in source_item_ids}
     if not ids:
         raise ValueError("drop art: item pool is empty")
     if game is None:
@@ -170,9 +172,15 @@ def prepare_drop_art_bundle(
         )
     table = game.table("item")
     root_models: set[str] = set()
+    warnings: list[str] = []
     for ident in ids:
         row = table.get(ident)
         if row is None:
+            if ident in source_ids:
+                warnings.append(
+                    "custom item uses map-local art: " + ident
+                )
+                continue
             raise ValueError("drop art: item is absent from CASC: " + ident)
         model = str(
             row.get("ifil")
@@ -190,7 +198,6 @@ def prepare_drop_art_bundle(
     assets: dict[str, tuple[Path, str, bytes]] = {}
     model_paths: set[str] = set()
     dependency_paths: set[str] = set()
-    warnings: list[str] = []
     queue = sorted(root_models, key=str.casefold)
 
     while queue:

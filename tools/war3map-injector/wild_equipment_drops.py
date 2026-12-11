@@ -1030,6 +1030,7 @@ def _prepare_art(
     work: Path,
     import_art: bool,
     game_root: Path | None = None,
+    source_item_ids: set[str] | None = None,
 ) -> DROP_ART.DropArtBundle:
     if not import_art:
         return DROP_ART.empty_drop_art_bundle()
@@ -1037,6 +1038,7 @@ def _prepare_art(
         item_ids,
         work,
         game_root=game_root,
+        source_item_ids=source_item_ids or (),
     )
 
 
@@ -1166,17 +1168,32 @@ def prepare_campaign_bundle(
                 for pool in pools.values()
                 for ident in pool
             }
+            catalog = CAMP_OBJECTS.scan_campaign_objects(
+                source,
+                chapter_files,
+            )
+            source_item_ids = {
+                record.ident
+                for record in catalog.records
+                if (
+                    record.extension == "w3t"
+                    and record.table == 1
+                    and record.ident in pool_ids
+                )
+            }
             art_bundle = _prepare_art(
                 pool_ids,
                 root / "art-assets",
                 import_art,
                 game_root,
+                source_item_ids=source_item_ids,
             )
             object_bundle = CAMP_OBJECTS.prepare_drop_object_bundle(
                 source,
                 chapter_files,
                 pools_by_chapter,
                 root / "drop-object-bundle",
+                catalog=catalog,
             )
             campaign_level_cap = max(
                 item[4] for item in chapter_inputs
@@ -1731,7 +1748,10 @@ def _verify_chapter_drop_objects(
     with tempfile.TemporaryDirectory() as temp_name:
         chapter_path = Path(temp_name) / "chapter.w3x"
         chapter_path.write_bytes(chapter_data)
-        found = CAMP_OBJECTS.archive_object_fingerprints(chapter_path)
+        found = CAMP_OBJECTS.archive_object_fingerprints(
+            chapter_path,
+            include_skin=False,
+        )
         for extension, ids in bundle.object_ids.items():
             expected_by_id = bundle.object_fingerprints.get(
                 extension, {}

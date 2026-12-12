@@ -431,17 +431,63 @@ function IB_SkillName takes integer idx returns string
 endfunction
 
 // 实际添加技能到选中单位
+function IB_DiagClear takes nothing returns nothing
+    set ib_diagCount = 0
+    set ib_diagSeq = 0
+endfunction
+
+function IB_DiagLog takes string line returns nothing
+    if ib_diagCount >= 128 then
+        return
+    endif
+    set ib_diagSeq = ib_diagSeq + 1
+    set ib_diagLines[ib_diagCount] = "[REMOVE " + I2S(ib_diagSeq) + "] " + line
+    set ib_diagCount = ib_diagCount + 1
+endfunction
+
+function IB_DiagFlush takes nothing returns nothing
+    local integer i = 0
+    if ib_diagCount <= 0 then
+        return
+    endif
+    call PreloadGenClear()
+    call PreloadGenStart()
+    loop
+        exitwhen i >= ib_diagCount
+        call Preload(ib_diagLines[i])
+        set i = i + 1
+    endloop
+    call PreloadGenEnd("ALAS-RemoveSkillLog.txt")
+    set ib_diagCount = 0
+endfunction
 function IB_SkillGive takes player p, integer abilId, integer level returns nothing
     local unit u = IB_GetSelectedUnit(p)
+    local ability a
+    local integer buttonX
+    local integer buttonY
+    local string iconArt
     if u == null then
         call IB_SkillMessage(p, "请先选中一个英雄/单位")
         return
     endif
+    call IB_DiagLog("[ALAS-ADD] begin unit=" + GetUnitName(u) + " type=" + IB_IdStr(GetUnitTypeId(u)) + " id=" + IB_IdStr(abilId) + " before=" + I2S(GetUnitAbilityLevel(u, abilId)) + " level=" + I2S(level))
     call UnitAddAbility(u, abilId)
     call UnitMakeAbilityPermanent(u, true, abilId)
     if level > 1 then
         call SetUnitAbilityLevel(u, abilId, level)
     endif
+    set a = BlzGetUnitAbility(u, abilId)
+    if a == null then
+        call IB_DiagLog("[ALAS-ADD] result id=" + IB_IdStr(abilId) + " level=" + I2S(GetUnitAbilityLevel(u, abilId)) + " handle=null")
+    else
+        set buttonX = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpx'))
+        set buttonY = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpy'))
+        set iconArt = BlzGetAbilityIcon(abilId)
+        call IB_DiagLog("[ALAS-ADD] result id=" + IB_IdStr(abilId) + " level=" + I2S(GetUnitAbilityLevel(u, abilId)) + " item=" + IB_BoolStr(BlzGetAbilityBooleanField(a, ConvertAbilityBooleanField('aite'))) + " x=" + I2S(buttonX) + " y=" + I2S(buttonY) + " art=" + I2S(StringLength(iconArt)))
+        set iconArt = ""
+    endif
+    set a = null
+    call IB_DiagFlush()
     call IB_SkillMessage(p, "已添加技能 \"" + IB_SkillName(ib_skAddFoundIdx) + "\" [" + IB_IdStr(abilId) + "] 等级" + I2S(level) + " 到 " + GetUnitName(u))
     set u = null
 endfunction
@@ -708,25 +754,37 @@ function IB_IsItemAbility takes integer abilId returns boolean
     return false
 endfunction
 
+function IB_SkillCanRemoveInteractive takes integer abilId returns boolean
+    local string id = IB_IdStr(abilId)
+    // Interactive removal only targets displayed, non-item abilities.
+    if IB_IsItemAbility(abilId) then
+        return false
+    endif
+    if SubString(id, 0, 1) == "B" or SubString(id, 0, 1) == "T" then
+        return false
+    endif
+    if abilId == 'AInv' or abilId == 'AHer' or abilId == 'Aloc' then
+        return false
+    endif
+    if abilId == 'Adef' or abilId == 'Ahrl' or abilId == 'Amov' or abilId == 'Aatk' then
+        return false
+    endif
+    if abilId == 'Aat1' or abilId == 'Aat2' or abilId == 'Aat3' then
+        return false
+    endif
+    return true
+endfunction
+
 function IB_SkillIsProtected takes integer abilId returns boolean
     local string id = IB_IdStr(abilId)
-    local string p2 = SubString(id, 0, 2)
-    // 物品技能（基于游戏数据 abilitydata.slk X8=item，覆盖 Arel/AIh1 等非 AI 前缀的）
+    if not IB_SkillCanRemoveInteractive(abilId) then
+        return true
+    endif
     if IB_IsItemAbility(abilId) then
         return true
     endif
-    // 英雄类技能 (AHxx)
-    if p2 == "AH" then
-        return true
-    endif
-    // 具体核心技能
-    if abilId == 'AInv' or abilId == 'AHer' or abilId == 'Aloc' then
-        return true
-    endif
-    if abilId == 'Adef' or abilId == 'Ahrl' or abilId == 'Amov' or abilId == 'Aatk' then
-        return true
-    endif
-    if abilId == 'Aat1' or abilId == 'Aat2' or abilId == 'Aat3' then
+    // removeallskill keeps the conservative hero-skill protection.
+    if SubString(id, 0, 2) == "AH" then
         return true
     endif
     return false
@@ -741,12 +799,12 @@ function IB_SkillRemStep takes nothing returns nothing
         set name = IB_SkillName(ib_skRemIdx)
         if name == ib_skRemName or IB_StrEqCI(IB_IdStr(ib_skillList[ib_skRemIdx]), ib_skRemName) then
             // 受保护技能不可移除
-            if not IB_SkillIsProtected(ib_skillList[ib_skRemIdx]) then
+            if IB_SkillCanRemoveInteractive(ib_skillList[ib_skRemIdx]) then
                 set ib_skRemFoundId = ib_skillList[ib_skRemIdx]
             endif
             set ib_skRemIdx = ib_skillCount
         elseif ib_skRemFoundId == 0 then
-            if IB_NameMatch(name, ib_skRemName) and not IB_SkillIsProtected(ib_skillList[ib_skRemIdx]) then
+            if IB_NameMatch(name, ib_skRemName) and IB_SkillCanRemoveInteractive(ib_skillList[ib_skRemIdx]) then
                 set ib_skRemFoundId = ib_skillList[ib_skRemIdx]
             endif
         endif
@@ -905,19 +963,23 @@ function IB_SkillHasCommandButton takes unit u, integer aid returns boolean
     local ability a = BlzGetUnitAbility(u, aid)
     local integer x
     local integer y
+    local string iconArt
     if a == null then
+        call IB_DiagLog("[ALAS-REMOVE] button id=" + IB_IdStr(aid) + " handle=null fallback=pass")
         // 1.27 compatibility fallback: no runtime ability handle.
         return true
     endif
+    set x = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpx'))
+    set y = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpy'))
+    set iconArt = BlzGetAbilityIcon(aid)
+    call IB_DiagLog("[ALAS-REMOVE] button id=" + IB_IdStr(aid) + " item=" + IB_BoolStr(BlzGetAbilityBooleanField(a, ConvertAbilityBooleanField('aite'))) + " x=" + I2S(x) + " y=" + I2S(y) + " art=" + I2S(StringLength(iconArt)))
     if BlzGetAbilityBooleanField(a, ConvertAbilityBooleanField('aite')) then
         return false
     endif
-    set x = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpx'))
-    set y = BlzGetAbilityIntegerField(a, ConvertAbilityIntegerField('abpy'))
     if x < 0 or x > 3 or y < 0 or y > 2 then
         return false
     endif
-    if StringLength(BlzGetAbilityStringField(a, ConvertAbilityStringField('aart'))) == 0 then
+    if StringLength(iconArt) == 0 then
         return false
     endif
     return true
@@ -936,6 +998,27 @@ function IB_SkillCommandButtonSlot takes unit u, integer aid returns integer
         return 12
     endif
     return y * 4 + x
+endfunction
+
+function IB_AddRemoveSkillCandidate takes unit u, integer aid, integer n returns integer
+    local integer j = 0
+    if aid != 0 then
+        call IB_DiagLog("[ALAS-REMOVE] cand unit=" + GetUnitName(u) + " id=" + IB_IdStr(aid) + " item=" + IB_BoolStr(IB_IsItemAbility(aid)))
+    endif
+    if aid == 0 or n >= 11 or not IB_SkillCanRemoveInteractive(aid) or not IB_SkillHasCommandButton(u, aid) then
+        return n
+    endif
+    loop
+        exitwhen j >= n
+        if ib_remDlgAbil[j] == aid then
+            return n
+        endif
+        set j = j + 1
+    endloop
+    set ib_remDlgAbil[n] = aid
+    set ib_remDlgButton[n] = null
+    set ib_remDlgCount = n + 1
+    return n + 1
 endfunction
 
 function IB_RemoveSkillDialogClick takes nothing returns nothing
@@ -971,7 +1054,7 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
     local integer keyId
     local integer keySlot
     local integer j
-    local boolean fingerFound
+    local ability runtimeAbility
     if u == null then
         call IB_SkillMessage(p, "请先选中一个英雄/单位")
         return
@@ -983,38 +1066,33 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
     set ib_remDlgUnit = u
     set ib_remDlgPlayer = p
     set ib_remDlgCount = 0
+    call IB_DiagClear()
+    call IB_DiagLog("[ALAS-REMOVE] begin unit=" + GetUnitName(u) + " type=" + IB_IdStr(GetUnitTypeId(u)))
     set ib_remDlgCancel = DialogAddButton(ib_remDialog, "取消", 0)
-    // Collect only skills that are currently attached to a command button.
+    // Authoritative runtime read: use the unit's current ability handles.
+    set i = 0
+    loop
+        exitwhen i >= 96 or n >= 11
+        set runtimeAbility = BlzGetUnitAbilityByIndex(u, i)
+        if runtimeAbility != null then
+            set aid = BlzGetAbilityId(runtimeAbility)
+            set n = IB_AddRemoveSkillCandidate(u, aid, n)
+        endif
+        set runtimeAbility = null
+        set i = i + 1
+    endloop
+    // Classic fallback when runtime ability enumeration is unavailable.
+    set i = 0
     loop
         exitwhen i >= ib_skillCount or n >= 11
         set aid = ib_skillList[i]
-        if GetUnitAbilityLevel(u, aid) > 0 and not IB_SkillIsProtected(aid) then
-            if IB_SkillHasCommandButton(u, aid) then
-                set ib_remDlgAbil[n] = aid
-                set ib_remDlgButton[n] = null
-                set ib_remDlgCount = n + 1
-                set n = n + 1
-            endif
+        if GetUnitAbilityLevel(u, aid) > 0 then
+            set n = IB_AddRemoveSkillCandidate(u, aid, n)
         endif
         set i = i + 1
     endloop
-    // Add the custom finger skill only when it is not already listed.
-    set fingerFound = false
-    set i = 0
-    loop
-        exitwhen i >= n
-        if ib_remDlgAbil[i] == ib_fingerAbility then
-            set fingerFound = true
-        endif
-        set i = i + 1
-    endloop
-    if not fingerFound and n < 11 and GetUnitAbilityLevel(u, ib_fingerAbility) > 0 then
-        if IB_SkillHasCommandButton(u, ib_fingerAbility) then
-            set ib_remDlgAbil[n] = ib_fingerAbility
-            set ib_remDlgButton[n] = null
-            set ib_remDlgCount = n + 1
-            set n = n + 1
-        endif
+    if GetUnitAbilityLevel(u, ib_fingerAbility) > 0 then
+        set n = IB_AddRemoveSkillCandidate(u, ib_fingerAbility, n)
     endif
     // Sort by command-card slot so visible buttons win the limited space.
     set i = 1
@@ -1037,15 +1115,21 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
         exitwhen i >= n
         set aid = ib_remDlgAbil[i]
         set nm = ""
-        set j = 0
-        loop
-            exitwhen j >= ib_skillCount
-            if ib_skillList[j] == aid then
-                set nm = ib_skillName[j]
-                set j = ib_skillCount
-            endif
-            set j = j + 1
-        endloop
+        set runtimeAbility = BlzGetUnitAbility(u, aid)
+        if runtimeAbility != null then
+            set nm = BlzGetAbilityStringField(runtimeAbility, ConvertAbilityStringField('anam'))
+        endif
+        if StringLength(nm) == 0 then
+            set j = 0
+            loop
+                exitwhen j >= ib_skillCount
+                if ib_skillList[j] == aid then
+                    set nm = ib_skillName[j]
+                    set j = ib_skillCount
+                endif
+                set j = j + 1
+            endloop
+        endif
         if StringLength(nm) == 0 then
             if aid == ib_fingerAbility then
                 set nm = "死亡之指"
@@ -1057,6 +1141,8 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
         set i = i + 1
     endloop
     set ib_remDlgCount = n
+    call IB_DiagLog("[ALAS-REMOVE] end candidates=" + I2S(n))
+    call IB_DiagFlush()
     if n == 0 then
         call IB_SkillMessage(p, "该单位命令面板上没有可移除的技能")
         call IB_CloseRemoveSkillDialog()
@@ -1071,7 +1157,9 @@ function IB_ShowRemoveSkillDialog takes player p returns nothing
         call TriggerRegisterDialogEvent(ib_remDlgTrig, ib_remDialog)
     endif
     call DialogSetMessage(ib_remDialog, "选择要移除的技能（点击取消可返回）")
+    call IB_DiagFlush()
     call DialogDisplay(p, ib_remDialog, true)
+    set runtimeAbility = null
     set u = null
 endfunction
 

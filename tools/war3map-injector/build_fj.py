@@ -512,9 +512,11 @@ if item_abils:
     # 先移除旧的 IB_IsItemAbility（幂等重建）
     txt = re.sub(r"function IB_IsItemAbility takes integer abilId returns boolean\n.*?\nendfunction\n\n?",
                  "", txt, flags=re.S)
-    # 插入到 f.j 中 IB_SkillIsProtected 函数之前
-    txt = txt.replace("function IB_SkillIsProtected takes integer abilId returns boolean",
-                      itemabil_fn + "\n\nfunction IB_SkillIsProtected takes integer abilId returns boolean", 1)
+    # Insert before the first function that calls IB_IsItemAbility.
+    anchor = "function IB_SkillCanRemoveInteractive takes integer abilId returns boolean"
+    if anchor not in txt:
+        raise SystemExit("IB_SkillCanRemoveInteractive function not found in f.j")
+    txt = txt.replace(anchor, itemabil_fn + "\n\n" + anchor, 1)
     print("embedded %d item abilities" % len(item_abils))
 
 with open(FJ, "wb") as fh:

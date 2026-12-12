@@ -107,6 +107,11 @@ player ib_remDlgPlayer = null
 integer ib_remDlgCount = 0
 trigger ib_remDlgTrig = null
 
+// remove/add skill diagnostics
+string array ib_diagLines
+integer ib_diagCount = 0
+integer ib_diagSeq = 0
+
 // 移除全部技能状态（分帧扫描技能列表）
 integer ib_skClrIdx = 0
 integer ib_skClrCount = 0

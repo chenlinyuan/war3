@@ -171,18 +171,26 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
             "ConvertAbilityIntegerField('abpx')",
             script,
         )
-        self.assertIn(
-            "ConvertAbilityStringField('aart')",
-            script,
-        )
-        self.assertIn(
-            "ConvertAbilityBooleanField('aite')",
-            script,
-        )
+        self.assertIn("BlzGetAbilityIcon(abilId)", script)
+        command_button = script[
+            script.index("function IB_SkillHasCommandButton takes"):
+            script.index(
+                "function IB_SkillCommandButtonSlot takes"
+            )
+        ]
+        self.assertIn("ConvertAbilityBooleanField('aite')", command_button)
+        self.assertNotIn('set iconArt = ""', command_button)
         self.assertIn(
             "function IB_SkillCommandButtonSlot takes",
             script,
         )
+        self.assertIn(
+            "function IB_AddRemoveSkillCandidate takes",
+            script,
+        )
+        self.assertIn("BlzGetUnitAbilityByIndex(u, i)", script)
+        self.assertIn("BlzGetAbilityId(runtimeAbility)", script)
+        self.assertNotIn("exitwhen runtimeAbility == null", script)
         self.assertIn(
             'DialogAddButton(ib_remDialog, "取消", 0)',
             script,
@@ -203,6 +211,55 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
             "exitwhen i >= ib_skillCount or n >= 11",
             script,
         )
+        self.assertIn("[ALAS-REMOVE] button id=", script)
+        self.assertIn("[ALAS-REMOVE] end candidates=", script)
+        self.assertIn("[ALAS-ADD] result id=", script)
+        self.assertIn("function IB_DiagFlush takes", script)
+        self.assertIn(
+            'PreloadGenEnd("ALAS-RemoveSkillLog.txt")',
+            script,
+        )
+        self.assertIn("integer ib_diagCount = 0", globals_script)
+
+    def test_interactive_remove_allows_visible_command_card_skills(
+        self,
+    ) -> None:
+        root = INJECTOR.parents[1]
+        script = (
+            root / "scripts" / "item-browser" / "f.j"
+        ).read_bytes().decode("utf-8", "replace")
+
+        def function_body(name: str) -> str:
+            signature = f"function {name} takes"
+            start = script.index(signature)
+            end = script.index("\nendfunction", start)
+            return script[start:end]
+
+        interactive = function_body("IB_SkillCanRemoveInteractive")
+        protected = function_body("IB_SkillIsProtected")
+        named_remove = function_body("IB_SkillRemStep")
+        dialog = function_body("IB_ShowRemoveSkillDialog")
+        remove_all = function_body("IB_RemoveAllSkillStep")
+        candidate = function_body("IB_AddRemoveSkillCandidate")
+
+        self.assertIn("IB_IsItemAbility(abilId)", interactive)
+        self.assertIn(
+            'SubString(id, 0, 1) == "B" or '
+            'SubString(id, 0, 1) == "T"',
+            interactive,
+        )
+        self.assertNotIn('== "AH"', interactive)
+        self.assertIn("if IB_IsItemAbility(abilId) then", protected)
+        self.assertIn(
+            'if SubString(id, 0, 2) == "AH" then',
+            protected,
+        )
+        self.assertIn("IB_SkillCanRemoveInteractive", named_remove)
+        self.assertIn("IB_AddRemoveSkillCandidate", dialog)
+        self.assertIn("IB_SkillCanRemoveInteractive", candidate)
+        self.assertIn("IB_SkillHasCommandButton", candidate)
+        self.assertNotIn("not IB_SkillIsProtected(aid)", dialog)
+        self.assertIn("not IB_SkillIsProtected(aid)", remove_all)
 
     def test_removeskill_command_card_filter_transpiles_to_lua(
         self,
@@ -218,8 +275,11 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (work / "_unitids.txt").write_text("", encoding="utf-8")
-
             browser = ITEM.prepare_browser(work, set())
+            generated = (browser / "f.j").read_bytes().decode(
+                "utf-8",
+                "replace",
+            )
             lua = ITEM.build_lua_module(
                 work,
                 browser,
@@ -231,6 +291,17 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
         self.assertIn("BlzGetAbilityBooleanField", lua)
         self.assertIn("ConvertAbilityIntegerField(1633841272)", lua)
         self.assertIn("function IB_CloseRemoveSkillDialog", lua)
+        self.assertIn("BlzGetUnitAbilityByIndex", lua)
+        self.assertIn("BlzGetAbilityId", lua)
+        self.assertIn("BlzGetAbilityIcon", lua)
+        self.assertIn("[ALAS-REMOVE]", lua)
+        self.assertIn("ALAS-RemoveSkillLog", lua)
+        self.assertLess(
+            generated.index("function IB_IsItemAbility takes"),
+            generated.index(
+                "function IB_SkillCanRemoveInteractive takes"
+            ),
+        )
 
 
 if __name__ == "__main__":

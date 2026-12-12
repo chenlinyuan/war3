@@ -134,6 +134,10 @@ function BlzGetAbilityStringField takes ability whichAbility, integer whichField
     return ""
 endfunction
 
+function BlzGetAbilityIcon takes integer abilCode returns string
+    return ""
+endfunction
+
 function BlzGetAbilityBooleanField takes ability whichAbility, integer whichField returns boolean
     return false
 endfunction

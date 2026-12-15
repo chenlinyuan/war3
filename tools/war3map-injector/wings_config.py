@@ -175,10 +175,16 @@ HAND = {
     "bash": "W091",
 }
 # buff 覆盖时用的统一文案
-HEAL_BUFF_TEXT = "持续回复生命：每秒回复最大生命的 3%（自身与 700 范围内友军）。"
+HEAL_BUFF_TEXT = (
+    "持续回复生命：|n"
+    "每秒回复最大生命的 3%（自身与 700 范围内友军）。"
+)
 # 法术护盾的 buff 说明（⚠ 数字要和 COMMON["star_shield_cd"] 保持一致）
 SHIELD_BUFF_TEXT = "每 4 秒抵挡一次指向性法术。"
-AKMOND_BUFF_TEXT = "增加周围友军 50% 攻击力（近战/远程均生效）。"
+AKMOND_BUFF_TEXT = (
+    "增加周围友军 50% 攻击力，|n"
+    "近战/远程均生效。"
+)
 
 # 「灰烬雷暴」一阶减速用的自定义 buff：文案/特效照抄战役里的 B642「灰烬之电」
 #   （底子 BHtc = 原版雷霆一击的 buff；三个挂点特效挂在 origin 上）
@@ -404,7 +410,8 @@ COMMON = dict(
     act_invul_dur=6.0,          # 暗影庇护：无敌时长（adur/ahdu）
     act_invul_cd=50.0,          # 暗影庇护：冷却
     act_tele_cd=15.0,           # 群体传送：冷却
-    # Demon Wings active: Avatar + scripted Divine defense type.
+    # 恶魔之翼主动：原生 AHav 负责体型、血条、魔免和倒计时；
+    # 脚本只补充神圣护甲、混乱攻击、攻速和移动速度。
     act_avatar_duration=45.0,
     act_avatar_cd=150.0,
     act_avatar_mana=100,
@@ -415,7 +422,6 @@ COMMON = dict(
     act_avatar_life_cost_pct=0.50,
     act_avatar_attack_speed_pct=1.00,
     act_avatar_move_speed_pct=1.00,
-    act_avatar_model_scale_mult=3.0,
     act_avatar_attack_range=500.0,
     act_avatar_projectile_speed=1200.0,
     act_avatar_acquisition_range=800.0,

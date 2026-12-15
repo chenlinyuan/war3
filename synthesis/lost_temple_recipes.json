@@ -65,16 +65,6 @@
       "label": "智力斗篷×2 → 法师长袍"
     },
     {
-      "id": "attack_3_to_4",
-      "enabled": true,
-      "priority": 100,
-      "inputs": [
-        { "id": "rat3", "count": 2 }
-      ],
-      "output": { "id": "rat6", "count": 1 },
-      "label": "攻击之爪+3×2 → 攻击之爪+4"
-    },
-    {
       "id": "attack_4_to_8",
       "enabled": true,
       "priority": 110,
@@ -103,26 +93,6 @@
       ],
       "output": { "id": "ratf", "count": 1 },
       "label": "攻击之爪+12×2 → 攻击之爪+15"
-    },
-    {
-      "id": "armor_1_to_2",
-      "enabled": true,
-      "priority": 100,
-      "inputs": [
-        { "id": "rde0", "count": 2 }
-      ],
-      "output": { "id": "rde1", "count": 1 },
-      "label": "防护之戒+1×2 → 防护之戒+2"
-    },
-    {
-      "id": "armor_2_to_3",
-      "enabled": true,
-      "priority": 110,
-      "inputs": [
-        { "id": "rde1", "count": 2 }
-      ],
-      "output": { "id": "rde2", "count": 1 },
-      "label": "防护之戒+2×2 → 防护之戒+3"
     },
     {
       "id": "armor_3_to_4",

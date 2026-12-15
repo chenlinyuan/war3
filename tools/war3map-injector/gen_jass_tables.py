@@ -174,12 +174,15 @@ def body_g_aura_runtime():
         "integer WG_AVATAR_WING_ENDURANCE = "
         + q(CFG.ABIL["aura_endur"]),
         "integer WG_AVATAR_WING_CRIT = " + q(CFG.ABIL["crit"]),
+        # AHav hard-codes native BHav and ignores custom Avatar buffs.
+        "integer WG_AVATAR_BUFF = 'BHav'",
         "integer WG_AVATAR_DIVINE_DEFENSE = 6",
         "integer WG_AVATAR_CHAOS_ATTACK = 5",
         "integer WG_AVATAR_AIR_TARGET_FLAG = %d"
         % int(C.get("act_avatar_air_target_flag", 4)),
-        "integer WG_AVATAR_MAGIC_IMMUNITY = 'Amim'",
-        "real WG_AVATAR_DURATION = " + num(C.get("act_avatar_duration", 30.0)),
+        "real WG_AVATAR_DURATION = " + num(
+            C.get("act_avatar_duration", 30.0)
+        ),
         "real WG_AVATAR_LIFE_COST_PCT = " + num(
             C.get("act_avatar_life_cost_pct", 0.20)
         ),
@@ -188,9 +191,6 @@ def body_g_aura_runtime():
         ),
         "real WG_AVATAR_MOVE_SPEED_PCT = " + num(
             C.get("act_avatar_move_speed_pct", 1.00)
-        ),
-        "real WG_AVATAR_MODEL_SCALE_MULT = " + num(
-            C.get("act_avatar_model_scale_mult", 3.0)
         ),
         "real WG_AVATAR_RANGE = " + num(
             C.get("act_avatar_attack_range", 550.0)

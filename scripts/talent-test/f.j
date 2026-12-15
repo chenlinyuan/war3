@@ -3197,107 +3197,95 @@ function SYN_LoadRecipeData takes nothing returns nothing
 endfunction
 // SYN_RECIPE_DATA_END
 
-function SYN_StoredStoneValid takes unit u returns boolean
-    local item it
-    if SYN_STATE_TABLE == null then
-        return false
+function SYN_CreateFormulaQuest takes nothing returns nothing
+    if SYN_FORMULA_QUEST_CREATED then
+        return
     endif
-    set it = LoadItemHandle(SYN_STATE_TABLE, GetHandleId(u), 0)
-    if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
-        set it = null
-        return true
-    endif
-    set it = null
-    return false
+    call CreateQuestBJ(bj_QUESTTYPE_OPT_DISCOVERED, SYN_FORMULA_TITLE, SYN_FORMULA_DESCRIPTION, SYN_FORMULA_ICON)
+    set SYN_FORMULA_QUEST_CREATED = true
 endfunction
 
-function SYN_HasStone takes unit u returns boolean
-    local integer i = 0
-    local integer bagSize = 0
-    local item it
-    if u == null or GetUnitTypeId(u) == 0 then
-        return false
-    endif
-    loop
-        exitwhen i > 5
-        set it = UnitItemInSlot(u, i)
-        if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
-            set it = null
-            return true
-        endif
-        set i = i + 1
-    endloop
-    set bagSize = UnitExtendedInventorySize(u)
-    set i = 0
-    loop
-        exitwhen i >= bagSize or i >= 30
-        set it = UnitItemInBagSlot(u, i)
-        if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
-            set it = null
-            return true
-        endif
-        set i = i + 1
-    endloop
-    set i = 0
-    loop
-        exitwhen i >= 9
-        set it = BlzUnitItemInEquipmentSlot(u, ConvertLoadoutSlot(i))
-        if it != null and GetItemTypeId(it) == SYN_STONE_ITEM_ID then
-            set it = null
-            return true
-        endif
-        set i = i + 1
-    endloop
-    set it = null
-    return false
-endfunction
-
-function SYN_GrantStone takes unit u returns boolean
+function SYN_OnWorkshopMenu takes nothing returns nothing
+    local unit caster
+    local unit planner
+    local player owner
     local real x
     local real y
-    local item it
-    if u == null or GetUnitTypeId(u) == 0 then
-        return false
+    if GetSpellAbilityId() != SYN_WORKSHOP_MENU_OPEN_ABILITY_ID then
+        return
     endif
-    if SYN_HasStone(u) or SYN_StoredStoneValid(u) then
-        return false
+    set caster = GetTriggerUnit()
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        set caster = null
+        return
     endif
-    set x = GetUnitX(u)
-    set y = GetUnitY(u)
-    set it = CreateItem(SYN_STONE_ITEM_ID, x, y)
-    if it == null then
-        return false
+    set owner = GetOwningPlayer(caster)
+    set planner = LoadUnitHandle(SYN_STATE_TABLE, GetPlayerId(owner), 0)
+    if planner == null or GetUnitTypeId(planner) == 0 then
+        set x = GetUnitX(caster) + 64.0
+        set y = GetUnitY(caster)
+        set planner = CreateUnit(owner, SYN_WORKSHOP_PLANNER_UNIT_ID, x, y, GetUnitFacing(caster))
+        if planner != null then
+            call SaveUnitHandle(SYN_STATE_TABLE, GetPlayerId(owner), 0, planner)
+        endif
     endif
-    if not UnitAddItem(u, it) then
-        call SetItemPosition(it, x, y)
+    if planner != null then
+        call SelectUnitForPlayerSingle(planner, owner)
     endif
-    call SaveItemHandle(SYN_STATE_TABLE, GetHandleId(u), 0, it)
-    set it = null
-    return true
+    call DisplayTextToPlayer(owner, 0, 0, SYN_MSG_MENU_OPENED)
+    set planner = null
+    set caster = null
 endfunction
 
-function SYN_EnsureHero takes unit u returns nothing
-    local boolean firstUnlock = false
-    if not TT_ITEM_SYNTHESIS then
+function SYN_IsWorkshopShop takes integer unitType returns boolean
+    return unitType == 'hBFA' or unitType == 'hBFB' or unitType == 'hBFC' or unitType == 'hBFD' or unitType == 'hBFE' or unitType == 'hBF9' or unitType == 'hBFF'
+endfunction
+
+function SYN_OnShopItemSold takes nothing returns nothing
+    local unit buyer
+    local unit seller
+    local item sold
+    local integer itemId
+    local integer sellerType
+    local integer slot
+    if SYN_RECIPE_COUNT <= 0 then
         return
     endif
-    if not TT_IsTalentHero(u) then
+    set buyer = GetBuyingUnit()
+    set seller = GetSellingUnit()
+    set sold = GetSoldItem()
+    if buyer == null or seller == null or sold == null then
+        set buyer = null
+        set seller = null
+        set sold = null
         return
     endif
-    if GetUnitAbilityLevel(u, SYN_UNLOCK_MARKER_ID) == 0 then
-        if TT_ReadTierChoice(u, 0) <= 0 then
-            return
+    set sellerType = GetUnitTypeId(seller)
+    if not SYN_IsWorkshopShop(sellerType) then
+        set buyer = null
+        set seller = null
+        set sold = null
+        return
+    endif
+    set itemId = GetItemTypeId(sold)
+    call RemoveItem(sold)
+    set slot = 5
+    loop
+        exitwhen slot < 0
+        if UnitItemInSlot(buyer, slot) == null then
+            if UnitAddItemToSlotById(buyer, itemId, slot) then
+                set buyer = null
+                set seller = null
+                set sold = null
+                return
+            endif
         endif
-        call UnitAddAbility(u, SYN_UNLOCK_MARKER_ID)
-        call UnitMakeAbilityPermanent(u, true, SYN_UNLOCK_MARKER_ID)
-        call BlzUnitHideAbility(u, SYN_UNLOCK_MARKER_ID, true)
-        set firstUnlock = true
-    endif
-    call SYN_GrantStone(u)
-    if firstUnlock then
-        call TT_LogAppend("event=SYNTHESIS_UNLOCK hero=" + GetUnitName(u) + " owner=" + GetPlayerName(GetOwningPlayer(u)))
-        call TT_LogFlush()
-    endif
+        set slot = slot - 1
+    endloop
+    call CreateItem(itemId, GetUnitX(buyer), GetUnitY(buyer))
+    set buyer = null
+    set seller = null
+    set sold = null
 endfunction
 
 function SYN_RecipeCanCraft takes unit u, integer recipeIndex returns boolean
@@ -3401,7 +3389,7 @@ function SYN_RemoveCreatedItems takes unit u returns nothing
     set it = null
 endfunction
 
-function SYN_TryCraft takes unit u returns nothing
+function SYN_TryCraft takes unit u returns boolean
     local integer recipeIndex = 0
     local integer i = 0
     local integer resultCount = 0
@@ -3410,18 +3398,18 @@ function SYN_TryCraft takes unit u returns nothing
     local item it = null
     local boolean ok = true
     if u == null or GetUnitTypeId(u) == 0 or not TT_IsTalentHero(u) then
-        return
+        return false
     endif
     if SYN_RECIPE_COUNT <= 0 then
         call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_NO_RECIPES)
-        return
+        return false
     endif
     loop
         exitwhen recipeIndex >= SYN_RECIPE_COUNT
         if SYN_RecipeCanCraft(u, recipeIndex) then
             if not SYN_CollectConsumeItems(u, recipeIndex) then
                 call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_CHANGED)
-                return
+                return false
             endif
             set x = GetUnitX(u)
             set y = GetUnitY(u)
@@ -3462,15 +3450,17 @@ function SYN_TryCraft takes unit u returns nothing
                 endif
                 call TT_LogAppend("event=SYNTHESIS_OK hero=" + GetUnitName(u) + " recipe=" + SYN_RECIPE_ID[recipeIndex] + " priority=" + I2S(SYN_RECIPE_PRIORITY[recipeIndex]))
                 call TT_LogFlush()
+                set it = null
+                return true
             else
                 call SYN_RemoveCreatedItems(u)
                 call SYN_RestoreConsumedItems(u, x, y)
                 call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_FAILED)
                 call TT_LogAppend("event=SYNTHESIS_FAIL hero=" + GetUnitName(u) + " recipe=" + SYN_RECIPE_ID[recipeIndex])
                 call TT_LogFlush()
+                set it = null
+                return false
             endif
-            set it = null
-            return
         endif
         set recipeIndex = recipeIndex + 1
     endloop
@@ -3478,6 +3468,7 @@ function SYN_TryCraft takes unit u returns nothing
     call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, SYN_MSG_NO_MATCH)
     call TT_LogFlush()
     set it = null
+    return false
 endfunction
 
 function SYN_OnItemUse takes nothing returns nothing
@@ -3486,7 +3477,12 @@ function SYN_OnItemUse takes nothing returns nothing
     if u != null and used != null and GetItemTypeId(used) == SYN_STONE_ITEM_ID then
         call TT_LogAppend("event=SYNTHESIS_USE hero=" + GetUnitName(u) + " item=" + I2S(GetItemTypeId(used)))
         call TT_LogFlush()
-        call SYN_TryCraft(u)
+        if SYN_TryCraft(u) then
+            call UnitRemoveItem(u, used)
+            call RemoveItem(used)
+            call TT_LogAppend("event=SYNTHESIS_CONSUME hero=" + GetUnitName(u))
+            call TT_LogFlush()
+        endif
     endif
     set u = null
     set used = null
@@ -3499,9 +3495,16 @@ function SYN_Init takes nothing returns nothing
     set SYN_INITED = true
     set SYN_STATE_TABLE = InitHashtable()
     call SYN_LoadRecipeData()
+    call SYN_CreateFormulaQuest()
     set SYN_USE_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(SYN_USE_TRIGGER, EVENT_PLAYER_UNIT_USE_ITEM)
     call TriggerAddAction(SYN_USE_TRIGGER, function SYN_OnItemUse)
+    set SYN_SPELL_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(SYN_SPELL_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)
+    call TriggerAddAction(SYN_SPELL_TRIGGER, function SYN_OnWorkshopMenu)
+    set SYN_SHOP_TRIGGER = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(SYN_SHOP_TRIGGER, EVENT_PLAYER_UNIT_SELL_ITEM)
+    call TriggerAddAction(SYN_SHOP_TRIGGER, function SYN_OnShopItemSold)
     call TT_LogAppend("event=SYNTHESIS_INIT recipes=" + I2S(SYN_RECIPE_COUNT))
     call TT_LogFlush()
 endfunction
@@ -3535,7 +3538,6 @@ function TT_EnsureHeroNow takes unit u returns nothing
     call TT_SyncTalentChildren(u)
     call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
-    call SYN_EnsureHero(u)
     if GetUnitAbilityLevel(u, 'T405') > 0 then
         if TT_CAMPAIGN_NATIVE_POINTS_PENDING[heroIndex] then
             call TT_CampaignPreserveNativePoints(u, heroIndex)
@@ -3618,7 +3620,6 @@ function TT_ApplyTalentSelectionImmediate takes unit u, string reason returns no
     call TT_SyncTalentChildren(u)
     call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
-    call SYN_EnsureHero(u)
     call ExecuteFunc("TT_SyncArtifacts")
     call TT_LogAppend("event=TALENT_APPLY_IMMEDIATE hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " reason=" + reason + " actual=" + TT_ActualSelectionText(u))
     call TT_LogFlush()
@@ -3897,7 +3898,6 @@ function TT_SyncArtifactForUnit takes unit u returns nothing
     if not TT_IsLiveHero(u) then
         return
     endif
-    call SYN_EnsureHero(u)
     if TT_ARTIFACT_CONTRACT then
         call TT_SyncEngineeringAuthorization(u)
         if GetUnitAbilityLevel(u, 'T480') == 0 and not TT_HasExclusiveArtifact(u) then

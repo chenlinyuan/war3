@@ -527,7 +527,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             wing_config.COMMON.get("finger_mana_base", 100)
         )
         expected_tip = (
-            "对英雄造成 智力×5 点伤害，"
+            "对英雄造成 智力×5 点伤害，|n"
             "对非英雄单位造成 智力×10 点伤害。"
         )
         for level in range(1, 8):
@@ -816,7 +816,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             self.assertTrue(item["utub"].startswith("|cffff8c00封印神器|r|n|n"))
             self.assertEqual(item["utub"], item["ides"])
             self.assertIn(
-                "封印反噬：最大生命 -400，最大魔法 -200，全属性 -5。",
+                "封印反噬：最大生命 -400，|n最大魔法 -200，全属性 -5。",
                 item["utub"],
             )
 

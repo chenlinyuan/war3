@@ -23,6 +23,7 @@ import merge_w3obj as M  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
 import port_weapon_campaign as WPN  # noqa: E402
 import port_wings as P  # noqa: E402
+import synthesis as SYNTHESIS  # noqa: E402
 import war3mpq as W  # noqa: E402
 
 
@@ -307,9 +308,9 @@ def build_lua_map(
     }
     for spec in extra_objects:
         extension, separator, source_text = spec.partition("=")
-        if not separator or extension not in ("w3a", "w3t", "w3h"):
+        if not separator or extension not in ("w3a", "w3t", "w3h", "w3u"):
             raise SystemExit(
-                "--extra-object must be w3a=PATH, w3t=PATH, or w3h=PATH"
+                "--extra-object must be w3a=, w3t=, w3h=, or w3u=PATH"
             )
         path = Path(source_text).resolve()
         if not path.is_file():
@@ -325,6 +326,7 @@ def build_lua_map(
         work,
         source,
         wing_sources,
+        sources,
     )
     print("tables: %d items, %d skills" % (item_count, skill_count))
     browser_dir = ITEM.prepare_browser(
@@ -342,6 +344,10 @@ def build_lua_map(
         asset_names,
         item_active,
     )
+    if SYNTHESIS.is_lost_temple_source(source):
+        for local, internal in merged:
+            if internal == "war3map.w3t":
+                SYNTHESIS.patch_shop_item_stock(local)
     extra_script = combine_extra_script(work, extra_scripts)
     module = ITEM.build_lua_module(
         work,
@@ -501,6 +507,20 @@ def build(args: argparse.Namespace) -> int:
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
 
+    extra_sources: dict[str, list[Path]] = {}
+    for spec in args.extra_object:
+        extension, separator, source_text = spec.partition("=")
+        if not separator or extension not in ("w3a", "w3t", "w3h", "w3u"):
+            raise SystemExit(
+                "--extra-object must be w3a=, w3t=, w3h=, or w3u=PATH"
+            )
+        path = Path(source_text).resolve()
+        if not path.is_file():
+            raise SystemExit("extra object file missing: " + str(path))
+        extra_sources.setdefault(extension, []).append(path)
+    if backpack_item is not None:
+        extra_sources.setdefault("w3t", []).append(backpack_item)
+
     wing_sources = ITEM.prepare_wings(work, config_name)
     weapon_sources = WPN.build_sources(
         work,
@@ -508,8 +528,15 @@ def build(args: argparse.Namespace) -> int:
         weapon_ids,
         config.BUFFS["warglaive_charge"],
     )
+    extra_object_items: list[tuple[str, str]] = []
+    for path in extra_sources.get("w3t", []):
+        extra_object_items.extend(ITEM.object_names(path, "w3t").items())
     browser = P.prepare_item_browser(
-        str(work), config_name, config, str(source)
+        str(work),
+        config_name,
+        config,
+        str(source),
+        extra_object_items=extra_object_items,
     )
     WPN.patch_browser(
         Path(browser) / "f.j",
@@ -550,25 +577,16 @@ def build(args: argparse.Namespace) -> int:
             parse_extra_assets(args.extra_asset),
         )
     )
-    extra_sources: dict[str, list[Path]] = {}
-    for spec in args.extra_object:
-        extension, separator, source_text = spec.partition("=")
-        if not separator or extension not in ("w3a", "w3t", "w3h"):
-            raise SystemExit(
-                "--extra-object must be w3a=PATH, w3t=PATH, or w3h=PATH"
-            )
-        path = Path(source_text).resolve()
-        if not path.is_file():
-            raise SystemExit("extra object file missing: " + str(path))
-        extra_sources.setdefault(extension, []).append(path)
-    if backpack_item is not None:
-        extra_sources.setdefault("w3t", []).append(backpack_item)
     objects = merge_objects(
         source, work, wing_sources, weapon_sources, extra_sources
     )
     ITEM.configure_equipment_ownership(
         work / "_obj_final", item_active
     )
+    if SYNTHESIS.is_lost_temple_source(source):
+        SYNTHESIS.patch_shop_item_stock(
+            work / "_obj_final" / "merged.w3t"
+        )
     if args.backpack_talent:
         ITEM.set_object_mod_value(
             work / "_obj_final" / "merged.w3t",

@@ -11,7 +11,9 @@ import re, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.environ.get("ALAS_UNITIDS_DIR") or HERE
-GAME_UNITS = r"H:\Games\War3\ojzrqpjb\share\mpq\units\units"
+LEGACY_GAME_UNITS = r"H:\Games\War3\ojzrqpjb\share\mpq\units\units"
+ROOT = os.path.dirname(os.path.dirname(HERE))
+DOCTOR = os.path.join(ROOT, "tools", "_devos-map-doctor", "devos-map-doctor-main")
 
 UNIT_STRINGS = [
     "humanunitstrings.txt",
@@ -23,9 +25,10 @@ UNIT_STRINGS = [
 ]
 
 
-def parse_slk_col(path, col):
+def parse_slk_col(source, col):
     """返回 {unitId: value}，col 为列号。"""
-    t = open(path, "rb").read().decode("utf-8", "replace")
+    raw = source if isinstance(source, bytes) else open(source, "rb").read()
+    t = raw.decode("utf-8", "replace")
     cur_x = 1
     cur_y = 1
     rows = {}
@@ -47,9 +50,9 @@ def parse_slk_col(path, col):
     return out
 
 
-def parse_strings(path):
+def parse_strings(source):
     """从 unitstrings.txt 提取 {id: name}。"""
-    t = open(path, "rb").read()
+    t = source if isinstance(source, bytes) else open(source, "rb").read()
     for enc in ("utf-8", "gbk"):
         try:
             t = t.decode(enc)
@@ -72,22 +75,82 @@ def parse_strings(path):
     return names
 
 
+def find_game_root():
+    candidates = []
+    for variable in ("WC3_GAME", "WC3_GAME_ROOT"):
+        value = os.environ.get(variable)
+        if value:
+            candidates.append(value)
+    candidates.extend(
+        (
+            r"H:\Games\Warcraft III",
+            r"H:\Games\Warcraft III Reforged",
+            r"C:\Program Files (x86)\Warcraft III",
+            r"C:\Program Files\Warcraft III",
+            r"C:\Warcraft III",
+        )
+    )
+    for candidate in candidates:
+        for root in (candidate, os.path.dirname(candidate)):
+            if (
+                os.path.isfile(os.path.join(root, ".build.info"))
+                and os.path.isdir(os.path.join(root, "Data", "data"))
+            ):
+                return root
+    return None
+
+
+def read_casc_inputs():
+    root = find_game_root()
+    if root is None:
+        return None
+    sys.path.insert(0, DOCTOR)
+    from doctor.data.casc_wc3 import CascWC3
+
+    casc = CascWC3(root)
+    data_slk = casc.read_wc3(r"units\unitdata.slk")
+    balance_slk = casc.read_wc3(r"units\unitbalance.slk")
+    strings = []
+    for locale in ("zhcn", "enus", "zhtw"):
+        found = []
+        for name in UNIT_STRINGS:
+            internal = (
+                r"war3.w3mod:_locales\%s.w3mod:units\%s"
+                % (locale, name)
+            )
+            if internal.lower() in casc.file_set:
+                found.append(casc.read_data(internal))
+        if found:
+            strings = found
+            break
+    return data_slk, balance_slk, strings
+
+
 def main():
-    data_slk = os.path.join(GAME_UNITS, "unitdata.slk")
-    bal_slk = os.path.join(GAME_UNITS, "unitbalance.slk")
-    if not os.path.isfile(data_slk):
-        print("未找到 unitdata.slk")
-        return 1
+    casc_inputs = read_casc_inputs()
+    if casc_inputs is not None:
+        data_slk, bal_slk, string_files = casc_inputs
+    else:
+        data_slk_path = os.path.join(LEGACY_GAME_UNITS, "unitdata.slk")
+        bal_slk_path = os.path.join(LEGACY_GAME_UNITS, "unitbalance.slk")
+        if not os.path.isfile(data_slk_path):
+            print("未找到 unitdata.slk（CASC 与旧版解包目录均不可用）")
+            return 1
+        data_slk = data_slk_path
+        bal_slk = bal_slk_path
+        string_files = [
+            os.path.join(LEGACY_GAME_UNITS, name)
+            for name in UNIT_STRINGS
+            if os.path.isfile(os.path.join(LEGACY_GAME_UNITS, name))
+        ]
 
     ids = parse_slk_col(data_slk, 1)  # 单位 ID 列表
     armor = parse_slk_col(bal_slk, 34)  # defType 护甲类型
 
     names = {}
-    for fn in UNIT_STRINGS:
-        p = os.path.join(GAME_UNITS, fn)
-        if os.path.isfile(p):
-            for k, v in parse_strings(p).items():
-                names[k] = v
+    for source in string_files:
+        for k, v in parse_strings(source).items():
+            names[k] = v
 
     os.makedirs(OUT_DIR, exist_ok=True)
     out = os.path.join(OUT_DIR, "_unitids.txt")

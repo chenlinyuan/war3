@@ -2184,19 +2184,22 @@ class OfflineBuilder:
                             if entry[2].replace("\0", "")
                         }
                         avatar_fields = ability_fields.get(avatar_id, {})
-                        if ability_origins.get(avatar_id) != "ANcl":
+                        if ability_origins.get(avatar_id) != "AHav":
                             raise OfflineToolError(
-                                "%s: %s must use the inert ANcl base"
+                                "%s: %s must use the native AHav base"
                                 % (name, avatar_id)
                             )
+                        # AHav hard-codes native BHav and ignores custom buffs.
+                        avatar_buff = "BHav"
                         expected_avatar_strings = {
                             "aite": "1",
                             "anam": "\u5929\u795e\u4e0b\u51e1",
-                            "aord": "avatar",
-                            "aani": "stand",
-                            "Ncl2": "0",
-                            "Ncl6": "avatar",
+                            "abuf": avatar_buff,
                             "acat": "",
+                            "aeat": "",
+                            "atat": "",
+                            "aefs": "",
+                            "aefl": "",
                             "aart": (
                                 "ReplaceableTextures\\CommandButtons"
                                 "\\BTNMetamorphosis.blp"
@@ -2223,14 +2226,6 @@ class OfflineBuilder:
                                         expected,
                                     )
                                 )
-                        if (
-                            "abuf" in avatar_fields
-                            or "Hav1" in avatar_fields
-                        ):
-                            raise OfflineToolError(
-                                "%s: %s still contains Vampiric Aura data"
-                                % (name, avatar_id)
-                            )
                         expected_avatar_numbers = {
                             "adur": float(
                                 config.COMMON["act_avatar_duration"]
@@ -2243,6 +2238,30 @@ class OfflineBuilder:
                             ),
                             "amcs": int(
                                 config.COMMON["act_avatar_mana"]
+                            ),
+                            "Hav1": float(
+                                config.COMMON.get(
+                                    "act_avatar_defense_bonus",
+                                    0.0,
+                                )
+                            ),
+                            "Hav2": float(
+                                config.COMMON.get(
+                                    "act_avatar_hp_bonus",
+                                    0.0,
+                                )
+                            ),
+                            "Hav3": float(
+                                config.COMMON.get(
+                                    "act_avatar_damage_bonus",
+                                    0.0,
+                                )
+                            ),
+                            "Hav4": float(
+                                config.COMMON.get(
+                                    "act_avatar_magic_reduction",
+                                    0.0,
+                                )
                             ),
                         }
                         for field, expected in expected_avatar_numbers.items():
@@ -2302,7 +2321,9 @@ class OfflineBuilder:
                             b"BlzSetUnitIntegerField(u, "
                             b"UNIT_IF_DEFENSE_TYPE, "
                             b"WG_AVATAR_DIVINE_DEFENSE)",
-                            b"WG_AVATAR_MAGIC_IMMUNITY",
+                            b"WG_AVATAR_BUFF",
+                            b"GetUnitAbilityLevel(u, WG_AVATAR_BUFF)",
+                            b"call WG_AvatarApplySimple(u, key)",
                             b"AvatarActive=",
                             b"UnitRemoveAbility(u, "
                             b"WG_AVATAR_WING_MODEL_ABILITY)",
@@ -2313,20 +2334,16 @@ class OfflineBuilder:
                             b"SaveItemHandle(wg_avatarTable, key, 10, it)",
                             b"SetItemDroppable(it, false)",
                             b"SetItemDroppable(it, true)",
-                            b"TimerStart(t, WG_AVATAR_DURATION, false, "
+                            b"TimerStart(t, 0.10, false, "
+                            b"function WG_AvatarSimpleExpires)",
+                            b"TimerStart(t, 0.25, false, "
                             b"function WG_AvatarSimpleExpires)",
                             b"TriggerAddAction(t, function WG_OnAvatarSimple)",
-                            b"real WG_AVATAR_ATTACK_SPEED_PCT = 1.0",
-                            b"real WG_AVATAR_MOVE_SPEED_PCT = 1.0",
-                            b"real WG_AVATAR_MODEL_SCALE_MULT = 3.0",
+                            b"WG_AVATAR_ATTACK_SPEED_PCT",
+                            b"WG_AVATAR_MOVE_SPEED_PCT",
                             b"UNIT_WEAPON_RF_ATTACK_BASE_COOLDOWN",
-                            b"BlzGetUnitRealField(u, "
-                            b"UNIT_RF_SCALING_VALUE)",
-                            b"SetUnitScale(u, targetScale, targetScale, "
-                            b"targetScale)",
                             b"SetUnitMoveSpeed(u, originalSpeed * "
                             b"(1.0 + WG_AVATAR_MOVE_SPEED_PCT))",
-                            b"LoadReal(wg_avatarTable, key, 50)",
                             b"LoadReal(wg_avatarTable, key, 51)",
                         )
                         compact_script = runtime_compact(script)
@@ -2358,6 +2375,20 @@ class OfflineBuilder:
                                 raise OfflineToolError(
                                     "%s: Avatar runtime token is missing: %s"
                                     % (name, marker_text)
+                                )
+                        for forbidden_marker in (
+                            b"WG_AVATAR_MAGIC_IMMUNITY",
+                            b"WG_AVATAR_MODEL_SCALE_MULT",
+                            b"SetUnitScale(u, targetScale, targetScale, "
+                            b"targetScale)",
+                        ):
+                            if forbidden_marker in script:
+                                raise OfflineToolError(
+                                    "%s: Avatar still contains forbidden token: %s"
+                                    % (
+                                        name,
+                                        forbidden_marker.decode("ascii"),
+                                    )
                                 )
                         bash_fields = ability_fields.get(
                             config.HAND["bash"], {}
@@ -2624,43 +2655,80 @@ class OfflineBuilder:
                 ),
                 None,
             )
-            if avatar is None or avatar[1].replace("\0", "") != "ANcl":
+            if avatar is None or avatar[1].replace("\0", "") != "AHav":
                 raise OfflineToolError(
-                    "单图恶魔降临必须使用无被动效果的 ANcl 基底。"
+                    "单图恶魔降临必须使用原生 AHav 基底。"
                 )
             avatar_fields = {mod[0]: mod[4] for mod in avatar[3]}
+            # AHav hard-codes native BHav and ignores custom buffs.
+            avatar_buff = "BHav"
             expected_avatar = {
-                "aord": b"avatar",
-                "aani": b"stand",
-                "Ncl2": 0,
-                "Ncl6": b"avatar",
+                "abuf": avatar_buff.encode("ascii"),
                 "acat": b"",
+                "aeat": b"",
+                "atat": b"",
                 "aefs": b"",
                 "aefl": b"",
             }
-            if "abuf" in avatar_fields or "Hav1" in avatar_fields:
-                raise OfflineToolError(
-                    "单图恶魔降临仍含吸血光环数据。"
-                )
+            expected_avatar_numbers = {
+                "adur": float(config.COMMON["act_avatar_duration"]),
+                "ahdu": float(config.COMMON["act_avatar_duration"]),
+                "acdn": float(config.COMMON["act_avatar_cd"]),
+                "amcs": int(config.COMMON["act_avatar_mana"]),
+                "Hav1": float(
+                    config.COMMON.get("act_avatar_defense_bonus", 0.0)
+                ),
+                "Hav2": float(
+                    config.COMMON.get("act_avatar_hp_bonus", 0.0)
+                ),
+                "Hav3": float(
+                    config.COMMON.get("act_avatar_damage_bonus", 0.0)
+                ),
+                "Hav4": float(
+                    config.COMMON.get("act_avatar_magic_reduction", 0.0)
+                ),
+            }
             for field, expected in expected_avatar.items():
                 if avatar_fields.get(field) != expected:
                     raise OfflineToolError(
                         "单图恶魔降临字段 %s 不正确。" % field
                     )
+            for field, expected in expected_avatar_numbers.items():
+                try:
+                    actual = float(avatar_fields.get(field, "nan"))
+                except (TypeError, ValueError):
+                    actual = float("nan")
+                if abs(actual - float(expected)) > 0.0001:
+                    raise OfflineToolError(
+                        "单图恶魔降临字段 %s 不正确。" % field
+                    )
             for marker in (
-                b"real WG_AVATAR_ATTACK_SPEED_PCT = 1.0",
-                b"real WG_AVATAR_MOVE_SPEED_PCT = 1.0",
-                b"real WG_AVATAR_MODEL_SCALE_MULT = 3.0",
-                b"BlzGetUnitRealField(u, UNIT_RF_SCALING_VALUE)",
-                b"SetUnitScale(u, targetScale, targetScale, targetScale)",
+                b"WG_AVATAR_BUFF",
+                b"GetUnitAbilityLevel(u, WG_AVATAR_BUFF)",
+                b"call WG_AvatarApplySimple(u, key)",
+                b"WG_AVATAR_ATTACK_SPEED_PCT",
+                b"WG_AVATAR_MOVE_SPEED_PCT",
+                b"TimerStart(t, 0.10, false, "
+                b"function WG_AvatarSimpleExpires)",
+                b"TimerStart(t, 0.25, false, "
+                b"function WG_AvatarSimpleExpires)",
                 b"SetUnitMoveSpeed(u, originalSpeed * "
                 b"(1.0 + WG_AVATAR_MOVE_SPEED_PCT))",
-                b"LoadReal(wg_avatarTable, key, 50)",
                 b"LoadReal(wg_avatarTable, key, 51)",
             ):
                 if marker not in script:
                     raise OfflineToolError(
                         "单图恶魔降临缺少运行时字段：%s"
+                        % marker.decode("ascii")
+                    )
+            for marker in (
+                b"WG_AVATAR_MAGIC_IMMUNITY",
+                b"WG_AVATAR_MODEL_SCALE_MULT",
+                b"SetUnitScale(u, targetScale, targetScale, targetScale)",
+            ):
+                if marker in script:
+                    raise OfflineToolError(
+                        "单图恶魔降临仍含旧运行时字段：%s"
                         % marker.decode("ascii")
                     )
             item_active = self.equipment_mode == "item"
@@ -4507,6 +4575,7 @@ class OfflineBuilder:
                 injected_chapters,
                 self.melee_hero_talents,
                 self.talent_tree,
+                target_client=self.target_client,
             )
             self._record_timing(
                 "universal_talent_bundle",
@@ -4695,6 +4764,11 @@ class OfflineBuilder:
                     "w3h=" + str(talent_bundle.buff_object),
                     "--suppress-source-backpack-auto",
                 ])
+                if talent_bundle.unit_object is not None:
+                    port_args.extend([
+                        "--extra-object",
+                        "w3u=" + str(talent_bundle.unit_object),
+                    ])
             if wild_drop_bundle is not None:
                 port_args.extend([
                     "--extra-script", wild_drop_bundle.script_dir,
@@ -4748,7 +4822,10 @@ class OfflineBuilder:
                     ("w3a", talent_bundle.ability_object),
                     ("w3t", talent_bundle.item_object),
                     ("w3h", talent_bundle.buff_object),
+                    ("w3u", talent_bundle.unit_object),
                 ):
+                    if path is None:
+                        continue
                     campaign_args.extend([
                         "--extra-object",
                         extension + "=" + str(path),
@@ -4810,7 +4887,10 @@ class OfflineBuilder:
                         ("w3a", talent_bundle.ability_object),
                         ("w3t", talent_bundle.item_object),
                         ("w3h", talent_bundle.buff_object),
+                        ("w3u", talent_bundle.unit_object),
                     ):
+                        if path is None:
+                            continue
                         lua_args.extend([
                             "--extra-object",
                             extension + "=" + str(path),

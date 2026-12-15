@@ -177,37 +177,68 @@ HAND = {
     "bash": "W091",
 }
 # buff 覆盖时用的统一文案
-HEAL_BUFF_TEXT = "受到炽天使之翼治疗光环影响：每秒恢复最大生命的 3%，有效范围 700。"
+HEAL_BUFF_TEXT = (
+    "受到炽天使之翼治疗光环影响：|n"
+    "每秒恢复最大生命的 3%，有效范围 700。"
+)
 # 法术护盾的 buff 说明（⚠ 数字要和 COMMON["star_shield_cd"] 保持一致）
 SHIELD_BUFF_TEXT = "每 4 秒抵挡一次指向性法术。"
-AKMOND_BUFF_TEXT = "受到阿克蒙德之力影响：周围友军攻击力提高 50%，近战和远程单位均生效。"
-UNHOLY_BUFF_TEXT = "受到堕落天使之翼的邪恶光环影响：移动速度提高 20%，每秒恢复 30 点生命，有效范围 700。"
-VAMP_BUFF_TEXT = "受到堕落天使之翼的吸血光环影响：普通攻击恢复所造成伤害的 40%，近战与远程均生效，有效范围 700。"
-BRILL_BUFF_TEXT = "受到炽天使之翼的辉煌光环影响：魔法恢复速度提高 300%，有效范围 700。"
-COMMAND_BUFF_TEXT = "受到恶魔之翼的命令光环影响：攻击力提高 50%，有效范围 700。"
-ENDUR_BUFF_TEXT = "受到恶魔之翼的耐久光环影响：攻击速度提高 40%，有效范围 700。"
+AKMOND_BUFF_TEXT = (
+    "受到阿克蒙德之力影响：|n"
+    "周围友军攻击力提高 50%，|n"
+    "近战和远程单位均生效。"
+)
+UNHOLY_BUFF_TEXT = (
+    "受到堕落天使之翼的邪恶光环影响：|n"
+    "移动速度提高 20%，每秒恢复 30 点生命。|n"
+    "有效范围 700。"
+)
+VAMP_BUFF_TEXT = (
+    "受到堕落天使之翼的吸血光环影响：|n"
+    "普通攻击恢复所造成伤害的 40%，|n"
+    "近战与远程均生效，有效范围 700。"
+)
+BRILL_BUFF_TEXT = (
+    "受到炽天使之翼的辉煌光环影响：|n"
+    "魔法恢复速度提高 300%，有效范围 700。"
+)
+COMMAND_BUFF_TEXT = (
+    "受到恶魔之翼的命令光环影响：|n"
+    "攻击力提高 50%，有效范围 700。"
+)
+ENDUR_BUFF_TEXT = (
+    "受到恶魔之翼的耐久光环影响：|n"
+    "攻击速度提高 40%，有效范围 700。"
+)
 WARGLAIVE_CHARGE_BUFF_NAME = "雷霆冲锋"
 WARGLAIVE_CHARGE_BUFF_TEXT = (
     "受到埃辛诺斯战刃的雷霆冲锋影响：|n"
-    "每命中 1 个不同敌人，攻击力 +15，最多 20 层，持续 7 秒。"
+    "每命中 1 个不同敌人，攻击力 +15，|n"
+    "最多 20 层，持续 7 秒。"
 )
 
 HAND_ITEM_TOOLTIP = (
     "|cffff8c00神器|r|n|n"
     "+50% 攻击力（周围友军，近战/远程均生效）|n"
     "+30 智力|n"
-    "|cff5ddf26重击：攻击时 20% 概率造成 600 点额外伤害并眩晕。|r|n"
-    "|cff5ddf26掠夺：击杀生命值不低于 300 的敌人时获得金币，"
+    "|cff5ddf26重击：攻击时 20% 概率|n"
+    "造成 600 点额外伤害并眩晕。|r|n"
+    "|cff5ddf26掠夺：击杀最大生命值不低于 300 的敌人时，|n"
+    "获得金币。|n"
     "目标等级越高，金币越多。|r|n"
     "|cff66ccff装备后获得技能：死亡之指（F）。|r|n|n"
-    "|cffffcc00魔神留下的漆黑之握，仍残留着撕裂灵魂的力量。"
-    "持有者能以敌人的生命为代价，换取无尽的支配。|r"
+    "|cffffcc00魔神留下的漆黑之握，|n"
+    "仍残留着撕裂灵魂的力量。|n"
+    "持有者能以敌人的生命为代价，|n"
+    "换取无尽的支配。|r"
 )
 HAND_ITEM_NAME = "|cffff8c00魔神之握|r"
 HAND_ITEM_DESCRIPTION = (
     "增加周围友军 50% 攻击力与自身 30 点智力。|n"
-    "|cff5ddf26重击：攻击时 20% 概率造成 600 点额外伤害并眩晕。|r|n"
-    "|cff5ddf26掠夺：击杀生命值不低于 300 的敌人时获得金币。|r|n"
+    "|cff5ddf26重击：攻击时 20% 概率|n"
+    "造成 600 点额外伤害并眩晕。|r|n"
+    "|cff5ddf26掠夺：击杀最大生命值不低于 300 的敌人时，|n"
+    "获得金币。|r|n"
     "|cff66ccff装备后获得技能：死亡之指（F）。|r"
 )
 
@@ -415,7 +446,8 @@ COMMON = dict(
     act_invul_dur=10.0,         # 暗影庇护：无敌时长（adur/ahdu）
     act_invul_cd=50.0,          # 暗影庇护：冷却
     act_tele_cd=15.0,           # 群体传送：冷却
-    # Demon Wings active: Avatar + scripted Divine defense type.
+    # 恶魔之翼主动：原生 AHav 负责体型、血条、魔免和倒计时；
+    # 脚本只补充神圣护甲、混乱攻击、攻速和移动速度。
     act_avatar_duration=45.0,
     act_avatar_cd=150.0,
     act_avatar_mana=100,
@@ -426,7 +458,6 @@ COMMON = dict(
     act_avatar_life_cost_pct=0.50,
     act_avatar_attack_speed_pct=1.00,
     act_avatar_move_speed_pct=1.00,
-    act_avatar_model_scale_mult=3.0,
     act_avatar_attack_range=500.0,
     act_avatar_projectile_speed=1200.0,
     act_avatar_acquisition_range=800.0,

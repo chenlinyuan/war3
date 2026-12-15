@@ -409,6 +409,11 @@ def audit(
     avatar_duration = 45.0
     avatar_cooldown = 150.0
     avatar_mana = 100
+    avatar_buff = "BHav"
+    avatar_defense_bonus = 0.0
+    avatar_hp_bonus = 0.0
+    avatar_damage_bonus = 0.0
+    avatar_magic_reduction = 0.0
     demon_wing = {"item": "I102", "iabi": ("W024", "W002", "W021")}
     wing_ids = dict(DEFAULT_WING_IDS)
     hand_aura = "A101"
@@ -466,6 +471,20 @@ def audit(
         )
         avatar_cooldown = float(config.COMMON["act_avatar_cd"])
         avatar_mana = int(config.COMMON["act_avatar_mana"])
+        # AHav hard-codes native BHav and ignores custom buffs.
+        avatar_buff = "BHav"
+        avatar_defense_bonus = float(
+            config.COMMON.get("act_avatar_defense_bonus", 0.0)
+        )
+        avatar_hp_bonus = float(
+            config.COMMON.get("act_avatar_hp_bonus", 0.0)
+        )
+        avatar_damage_bonus = float(
+            config.COMMON.get("act_avatar_damage_bonus", 0.0)
+        )
+        avatar_magic_reduction = float(
+            config.COMMON.get("act_avatar_magic_reduction", 0.0)
+        )
         demon_wing = next(
             wing for wing in config.WINGS if wing.get("key") == "demon"
         )
@@ -881,20 +900,21 @@ def audit(
                             f"{name}: {teleport_id} grouping flag is not enabled"
                         )
                     avatar_fields = all_ability_fields.get(avatar_id, {})
-                    if ability_origins.get(avatar_id) != "ANcl":
+                    if ability_origins.get(avatar_id) != "AHav":
                         failures.append(
                             f"{name}: {avatar_id} base is "
                             f"{ability_origins.get(avatar_id)!r}, "
-                            "expected ANcl"
+                            "expected AHav"
                         )
                     expected_avatar_strings = {
                         "aite": "1",
                         "anam": "天神下凡",
-                        "aord": "avatar",
-                        "aani": "stand",
-                        "Ncl2": "0",
-                        "Ncl6": "avatar",
+                        "abuf": avatar_buff,
                         "acat": "",
+                        "aeat": "",
+                        "atat": "",
+                        "aefs": "",
+                        "aefl": "",
                         "aart": (
                             "ReplaceableTextures\\CommandButtons"
                             "\\BTNMetamorphosis.blp"
@@ -911,19 +931,15 @@ def audit(
                                 f"{avatar_fields.get(field)!r}, "
                                 f"expected {expected!r}"
                             )
-                    if (
-                        "abuf" in avatar_fields
-                        or "Hav1" in avatar_fields
-                    ):
-                        failures.append(
-                            f"{name}: {avatar_id} still contains "
-                            "Vampiric Aura data"
-                        )
                     expected_avatar_numbers = {
                         "adur": avatar_duration,
                         "ahdu": avatar_duration,
                         "acdn": avatar_cooldown,
                         "amcs": avatar_mana,
+                        "Hav1": avatar_defense_bonus,
+                        "Hav2": avatar_hp_bonus,
+                        "Hav3": avatar_damage_bonus,
+                        "Hav4": avatar_magic_reduction,
                     }
                     for field, expected in expected_avatar_numbers.items():
                         try:
@@ -959,7 +975,9 @@ def audit(
                         "BlzGetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE)",
                         "BlzSetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE, "
                         "WG_AVATAR_DIVINE_DEFENSE)",
-                        "WG_AVATAR_MAGIC_IMMUNITY",
+                        "WG_AVATAR_BUFF",
+                        "GetUnitAbilityLevel(u, WG_AVATAR_BUFF)",
+                        "call WG_AvatarApplySimple(u, key)",
                         "AvatarActive=",
                         "UnitRemoveAbility(u, "
                         "WG_AVATAR_WING_MODEL_ABILITY)",
@@ -971,9 +989,6 @@ def audit(
                         "SetItemDroppable(it, false)",
                         "SetItemDroppable(it, true)",
                         "UNIT_WEAPON_RF_ATTACK_BASE_COOLDOWN",
-                        "BlzGetUnitRealField(u, UNIT_RF_SCALING_VALUE)",
-                        "SetUnitScale(u, targetScale, targetScale, targetScale)",
-                        "LoadReal(wg_avatarTable, key, 50)",
                         "LoadReal(wg_avatarTable, key, 51)",
                     )
                     if lua_data:
@@ -981,12 +996,13 @@ def audit(
                             "function WG_OnAvatarSimple()",
                             "function WG_AvatarSimpleExpires()",
                             "function WG_OnAvatarDropItem()",
-                            "TimerStart(t, WG_AVATAR_DURATION, false, "
+                            "TimerStart(t, 0.10, false, "
+                            "WG_AvatarSimpleExpires)",
+                            "TimerStart(t, 0.25, false, "
                             "WG_AvatarSimpleExpires)",
                             "TriggerAddAction(t, WG_OnAvatarSimple)",
-                            "WG_AVATAR_ATTACK_SPEED_PCT = 1.0",
-                            "WG_AVATAR_MOVE_SPEED_PCT = 1.0",
-                            "WG_AVATAR_MODEL_SCALE_MULT = 3.0",
+                            "WG_AVATAR_ATTACK_SPEED_PCT",
+                            "WG_AVATAR_MOVE_SPEED_PCT",
                             "SetUnitMoveSpeed(u, (originalSpeed * "
                             "(1.0 + WG_AVATAR_MOVE_SPEED_PCT)))",
                         ) + common_avatar_tokens
@@ -995,12 +1011,13 @@ def audit(
                             "function WG_OnAvatarSimple takes",
                             "function WG_AvatarSimpleExpires takes",
                             "function WG_OnAvatarDropItem takes",
-                            "TimerStart(t, WG_AVATAR_DURATION, false, "
+                            "TimerStart(t, 0.10, false, "
+                            "function WG_AvatarSimpleExpires)",
+                            "TimerStart(t, 0.25, false, "
                             "function WG_AvatarSimpleExpires)",
                             "TriggerAddAction(t, function WG_OnAvatarSimple)",
-                            "real WG_AVATAR_ATTACK_SPEED_PCT = 1.0",
-                            "real WG_AVATAR_MOVE_SPEED_PCT = 1.0",
-                            "real WG_AVATAR_MODEL_SCALE_MULT = 3.0",
+                            "WG_AVATAR_ATTACK_SPEED_PCT",
+                            "WG_AVATAR_MOVE_SPEED_PCT",
                             "SetUnitMoveSpeed(u, originalSpeed * "
                             "(1.0 + WG_AVATAR_MOVE_SPEED_PCT))",
                         ) + common_avatar_tokens
@@ -1009,6 +1026,16 @@ def audit(
                             failures.append(
                                 f"{name}: missing Avatar runtime token "
                                 f"{marker}"
+                            )
+                    for marker in (
+                        "WG_AVATAR_MAGIC_IMMUNITY",
+                        "WG_AVATAR_MODEL_SCALE_MULT",
+                        "SetUnitScale(u, targetScale, targetScale, targetScale)",
+                    ):
+                        if marker in script:
+                            failures.append(
+                                f"{name}: Avatar still contains forbidden "
+                                f"runtime token {marker}"
                             )
                     if (
                         not lua_data

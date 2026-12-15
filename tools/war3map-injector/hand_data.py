@@ -145,24 +145,45 @@ def _canonical_hand_text(text, skill_line, soul_line, keep_lore):
             text = text[:position]
 
     body_lines = []
-    passives = {"重击": "", "掠夺": ""}
+    passives = {"重击": [], "掠夺": []}
+    current_passive = None
     for line in text.split("|n"):
-        if "装备后获得技能：死亡之指（F）" in line or "夺魂" in line:
-            continue
         line = line.replace("，可主动释放死亡之指。", "。")
         line = line.replace("可主动释放死亡之指。", "")
         plain = re.sub(r"\|c[0-9a-fA-F]{8}", "", line).replace("|r", "")
-        matched = [label for label in passives if label in plain]
-        if matched:
-            label = matched[0]
-            passives[label] = ITEM_PASSIVE_COLOR + plain + "|r"
+        if not plain.strip():
+            current_passive = None
+            continue
+        if (
+            "装备后获得技能：死亡之指（F）" in plain
+            or "夺魂" in plain
+        ):
+            current_passive = None
+            continue
+        matched = next(
+            (
+                label
+                for label in passives
+                if plain.startswith(label + "：")
+            ),
+            None,
+        )
+        if matched is not None:
+            current_passive = matched
+            passives[matched].append(plain)
+        elif current_passive is not None:
+            passives[current_passive].append(plain)
         else:
             body_lines.append(line)
     while body_lines and not body_lines[-1]:
         body_lines.pop()
-    body_lines.extend(
-        passives[label] for label in ("重击", "掠夺") if passives[label]
-    )
+    for label in ("重击", "掠夺"):
+        if passives[label]:
+            body_lines.append(
+                ITEM_PASSIVE_COLOR
+                + "|n".join(passives[label])
+                + "|r"
+            )
     body = "|n".join(body_lines)
     body = re.sub(r"^(?:\|n)+|(?:\|n)+$", "", body)
 
@@ -219,8 +240,12 @@ def build(out_w3t, out_w3a, cfg=None):
         common = getattr(cfg, "COMMON", {})
         if int(common.get("plunder_enable", 0) or 0) > 0:
             # 数值按《西方世界的劫难6》的公式：非英雄 base+等级*per_lv(+随机)，英雄同款更大。
-            line = ("|n|cffffcc00掠夺|r：击杀敌方单位时掠夺金币（目标等级越高越多；"
-                    "生命 ≥ %d 的才算）。" % int(common.get("plunder_min_hp", 500)))
+            line = (
+                "|n|cffffcc00掠夺|r：击杀敌方单位时掠夺金币。|n"
+                "目标等级越高，金币越多；|n"
+                "仅最大生命值不低于 %d 的敌人生效。"
+                % int(common.get("plunder_min_hp", 500))
+            )
             for i, (mid, t, lv, col, val) in enumerate(mods2):
                 if mid in ("utub", "ides") and t == 3 and isinstance(val, str):
                     mods2[i] = (mid, t, lv, col, val + line)
@@ -258,8 +283,11 @@ def build(out_w3t, out_w3a, cfg=None):
             min_level = int(common.get("hand_soul_min_level", 8))
             min_hp = int(common.get("hand_soul_min_hp", 2000))
             soul_line = (
-                ITEM_PASSIVE_COLOR + "夺魂：死亡之指击杀英雄时永久 +1 智力；"
-                "击杀等级≥%d或生命≥%d的非英雄强敌有%d%%概率永久 +1 智力。|r"
+                ITEM_PASSIVE_COLOR
+                + "夺魂：死亡之指击杀英雄时永久 +1 智力。|n"
+                "击杀等级≥%d，|n"
+                "或最大生命≥%d 的非英雄强敌时，|n"
+                "有%d%%概率永久 +1 智力。|r"
                 % (min_level, min_hp, elite_chance)
             )
         skill_line = ITEM_ACTIVE_COLOR + "装备后获得技能：死亡之指（F）。|r"

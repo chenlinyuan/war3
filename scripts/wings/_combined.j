@@ -151,15 +151,14 @@ integer WG_AVATAR_WING_BOOK = 'W082'
 integer WG_AVATAR_WING_COMMAND = 'W076'
 integer WG_AVATAR_WING_ENDURANCE = 'W077'
 integer WG_AVATAR_WING_CRIT = 'W078'
+integer WG_AVATAR_BUFF = 'BHav'
 integer WG_AVATAR_DIVINE_DEFENSE = 6
 integer WG_AVATAR_CHAOS_ATTACK = 5
-integer WG_AVATAR_AIR_TARGET_FLAG = 2
-integer WG_AVATAR_MAGIC_IMMUNITY = 'Amim'
-real WG_AVATAR_DURATION = 30.0
-real WG_AVATAR_LIFE_COST_PCT = 0.2
+integer WG_AVATAR_AIR_TARGET_FLAG = 4
+real WG_AVATAR_DURATION = 45.0
+real WG_AVATAR_LIFE_COST_PCT = 0.5
 real WG_AVATAR_ATTACK_SPEED_PCT = 1.0
 real WG_AVATAR_MOVE_SPEED_PCT = 1.0
-real WG_AVATAR_MODEL_SCALE_MULT = 3.0
 real WG_AVATAR_RANGE = 500.0
 real WG_AVATAR_PROJECTILE_SPEED = 1200.0
 real WG_AVATAR_ACQUIRE_RANGE = 800.0
@@ -1354,6 +1353,12 @@ function WG_ReportWings takes player p returns nothing
             set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'BHab'))
             set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'BOac'))
             set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'BOae'))
+            set s = s + " 邪恶=" + I2S(GetUnitAbilityLevel(u, 'B646'))
+            set s = s + " 吸血=" + I2S(GetUnitAbilityLevel(u, 'B647'))
+            set s = s + " 辉煌=" + I2S(GetUnitAbilityLevel(u, 'B648'))
+            set s = s + " 命令=" + I2S(GetUnitAbilityLevel(u, 'B649'))
+            set s = s + " 耐久=" + I2S(GetUnitAbilityLevel(u, 'B64A'))
+            set s = s + " 蛮撞=" + I2S(GetUnitAbilityLevel(u, 'B64B'))
             // >>> GENERATED:END buff_debug <<<
             call WG_MountMessage(p, s)
             // 死亡之指自检：最近一次施法的落点信息（排查"闪电位置不对"用）
@@ -2529,22 +2534,53 @@ function WG_AvatarActive takes unit u returns boolean
     return LoadTimerHandle(wg_avatarTable, GetHandleId(u), 0) != null
 endfunction
 
+function WG_AvatarApplySimple takes unit u, integer key returns nothing
+    local item it = LoadItemHandle(wg_avatarTable, key, 10)
+    local real baseCooldown = LoadReal(wg_avatarTable, key, 3)
+    local real attackCooldown
+    local real originalSpeed = LoadReal(wg_avatarTable, key, 51)
+    call BlzSetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE, WG_AVATAR_DIVINE_DEFENSE)
+    call BlzSetUnitWeaponIntegerField(u, UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE, 0, WG_AVATAR_CHAOS_ATTACK)
+    if baseCooldown > 0.0 then
+        set attackCooldown = baseCooldown / (1.0 + WG_AVATAR_ATTACK_SPEED_PCT)
+        if attackCooldown < 0.1 then
+            set attackCooldown = 0.1
+        endif
+        call BlzSetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_BASE_COOLDOWN, 0, attackCooldown)
+    endif
+    if originalSpeed > 0.0 then
+        call SetUnitMoveSpeed(u, originalSpeed * (1.0 + WG_AVATAR_MOVE_SPEED_PCT))
+    endif
+    if LoadInteger(wg_avatarTable, key, 13) > 0 and GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
+        call UnitRemoveAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
+    endif
+    if it != null then
+        call SetItemDroppable(it, false)
+    endif
+    set it = null
+endfunction
+
 function WG_AvatarSimpleExpires takes nothing returns nothing
     local timer t = GetExpiredTimer()
     local integer key = GetHandleId(t)
     local unit u = LoadUnitHandle(wg_avatarTable, key, 0)
     local item it = LoadItemHandle(wg_avatarTable, key, 10)
     local integer unitKey
-    local real originalScale
     local real originalSpeed
+    // AHav 原生 Buff 负责持续时间；只要它还在，就保持脚本补充的数值。
+    if u != null and GetUnitTypeId(u) != 0 and GetUnitAbilityLevel(u, WG_AVATAR_BUFF) > 0 then
+        // 原生 AHav 变身可能在施法事件之后重置单位字段，因此这里再次写入。
+        call WG_AvatarApplySimple(u, key)
+        call TimerStart(t, 0.25, false, function WG_AvatarSimpleExpires)
+        set t = null
+        set u = null
+        set it = null
+        return
+    endif
     if u != null and GetUnitTypeId(u) != 0 then
         call BlzSetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE, LoadInteger(wg_avatarTable, key, 1))
         call BlzSetUnitWeaponIntegerField(u, UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE, 0, LoadInteger(wg_avatarTable, key, 2))
         call BlzSetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_BASE_COOLDOWN, 0, LoadReal(wg_avatarTable, key, 3))
-        set originalScale = LoadReal(wg_avatarTable, key, 50)
-        if originalScale > 0.0 then
-            call SetUnitScale(u, originalScale, originalScale, originalScale)
-        endif
         set originalSpeed = LoadReal(wg_avatarTable, key, 51)
         if originalSpeed > 0.0 then
             call SetUnitMoveSpeed(u, originalSpeed)
@@ -2577,10 +2613,7 @@ function WG_OnAvatarSimple takes nothing returns nothing
     local real life
     local real cost
     local real baseCooldown
-    local real attackCooldown
-    local real originalScale
     local real originalSpeed
-    local real targetScale
     if GetSpellAbilityId() != WG_AVATAR_ABILITY or u == null or GetUnitTypeId(u) == 0 then
         set u = null
         return
@@ -2605,11 +2638,6 @@ function WG_OnAvatarSimple takes nothing returns nothing
     call SaveInteger(wg_avatarTable, key, 2, BlzGetUnitWeaponIntegerField(u, UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE, 0))
     set baseCooldown = BlzGetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_BASE_COOLDOWN, 0)
     call SaveReal(wg_avatarTable, key, 3, baseCooldown)
-    set originalScale = BlzGetUnitRealField(u, UNIT_RF_SCALING_VALUE)
-    if originalScale <= 0.0 then
-        set originalScale = 1.0
-    endif
-    call SaveReal(wg_avatarTable, key, 50, originalScale)
     set originalSpeed = GetUnitMoveSpeed(u)
     call SaveReal(wg_avatarTable, key, 51, originalSpeed)
     if GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
@@ -2619,21 +2647,7 @@ function WG_OnAvatarSimple takes nothing returns nothing
         call SaveInteger(wg_avatarTable, key, 13, 0)
     endif
     call SaveTimerHandle(wg_avatarTable, GetHandleId(u), 0, t)
-    call BlzSetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE, WG_AVATAR_DIVINE_DEFENSE)
-    call BlzSetUnitWeaponIntegerField(u, UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE, 0, WG_AVATAR_CHAOS_ATTACK)
-    if baseCooldown > 0.0 then
-        set attackCooldown = baseCooldown / (1.0 + WG_AVATAR_ATTACK_SPEED_PCT)
-        if attackCooldown < 0.1 then
-            set attackCooldown = 0.1
-        endif
-        call BlzSetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_BASE_COOLDOWN, 0, attackCooldown)
-    endif
-    set targetScale = originalScale * WG_AVATAR_MODEL_SCALE_MULT
-    call SetUnitScale(u, targetScale, targetScale, targetScale)
-    if originalSpeed > 0.0 then
-        call SetUnitMoveSpeed(u, originalSpeed * (1.0 + WG_AVATAR_MOVE_SPEED_PCT))
-    endif
-    call SetItemDroppable(it, false)
+    call WG_AvatarApplySimple(u, key)
     set life = GetUnitState(u, UNIT_STATE_LIFE)
     set cost = life * WG_AVATAR_LIFE_COST_PCT
     if cost >= life then
@@ -2642,8 +2656,7 @@ function WG_OnAvatarSimple takes nothing returns nothing
     if cost > 0.0 then
         call SetUnitState(u, UNIT_STATE_LIFE, life - cost)
     endif
-    call WG_Message(GetOwningPlayer(u), "天神下凡：3 倍体型 / 攻速与移动速度 +100%")
-    call TimerStart(t, WG_AVATAR_DURATION, false, function WG_AvatarSimpleExpires)
+    call TimerStart(t, 0.10, false, function WG_AvatarSimpleExpires)
     set t = null
     set u = null
     set it = null
@@ -2664,9 +2677,6 @@ endfunction
 function WG_AvatarRestore takes unit u, integer key returns nothing
     local item it = LoadItemHandle(wg_avatarTable, key, 10)
     if u != null and GetUnitTypeId(u) != 0 then
-        if GetUnitAbilityLevel(u, WG_AVATAR_MAGIC_IMMUNITY) > 0 and LoadInteger(wg_avatarTable, key, 14) == 0 then
-            call UnitRemoveAbility(u, WG_AVATAR_MAGIC_IMMUNITY)
-        endif
         call BlzSetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE, LoadInteger(wg_avatarTable, key, 1))
         call BlzSetUnitWeaponIntegerField(u, UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE, 0, LoadInteger(wg_avatarTable, key, 2))
         call WG_AvatarSetRange(u, LoadReal(wg_avatarTable, key, 3))
@@ -2738,10 +2748,6 @@ function WG_AvatarApply takes nothing returns nothing
         return
     endif
     call BlzSetUnitIntegerField(u, UNIT_IF_DEFENSE_TYPE, WG_AVATAR_DIVINE_DEFENSE)
-    if GetUnitAbilityLevel(u, WG_AVATAR_MAGIC_IMMUNITY) == 0 then
-        call UnitAddAbility(u, WG_AVATAR_MAGIC_IMMUNITY)
-        call UnitMakeAbilityPermanent(u, true, WG_AVATAR_MAGIC_IMMUNITY)
-    endif
     // Keep the original weapon slot, attack command and UI panel. Only the
     // existing weapon is temporarily converted to a ranged chaos attack.
     call BlzSetUnitWeaponIntegerField(u, UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE, 0, WG_AVATAR_CHAOS_ATTACK)
@@ -2856,9 +2862,6 @@ function WG_AvatarNativeExpires takes nothing returns nothing
     local item it = LoadItemHandle(wg_avatarTable, key, 10)
     local integer unitKey
     if u != null and GetUnitTypeId(u) != 0 then
-        if GetUnitAbilityLevel(u, WG_AVATAR_MAGIC_IMMUNITY) > 0 and LoadInteger(wg_avatarTable, key, 14) == 0 then
-            call UnitRemoveAbility(u, WG_AVATAR_MAGIC_IMMUNITY)
-        endif
         if LoadInteger(wg_avatarTable, key, 13) > 0 and it != null and WG_UnitCarriesItem(u, it) then
             call UnitAddAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
             call UnitMakeAbilityPermanent(u, true, WG_AVATAR_WING_MODEL_ABILITY)
@@ -2966,11 +2969,6 @@ function WG_OnAvatarLegacy takes nothing returns nothing
     set key = GetHandleId(t)
     call SaveUnitHandle(wg_avatarTable, key, 0, u)
     call SaveInteger(wg_avatarTable, key, 1, oldDefense)
-    if GetUnitAbilityLevel(u, WG_AVATAR_MAGIC_IMMUNITY) > 0 then
-        call SaveInteger(wg_avatarTable, key, 14, 1)
-    else
-        call SaveInteger(wg_avatarTable, key, 14, 0)
-    endif
     call SaveInteger(wg_avatarTable, key, 2, oldAttackType)
     call SaveInteger(wg_avatarTable, key, 16, oldAttackType2)
     call SaveReal(wg_avatarTable, key, 3, oldRange)
@@ -3023,20 +3021,11 @@ function WG_OnAvatarLegacy takes nothing returns nothing
         call SaveItemHandle(wg_avatarTable, key, 10, it)
     endif
     if GetUnitTypeId(u) == 'Edem' or GetUnitTypeId(u) == 'H0D2' then
-        if GetUnitAbilityLevel(u, WG_AVATAR_MAGIC_IMMUNITY) > 0 then
-            call SaveInteger(wg_avatarTable, key, 14, 1)
-        else
-            call SaveInteger(wg_avatarTable, key, 14, 0)
-        endif
         if GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
             call SaveInteger(wg_avatarTable, key, 13, 1)
             call UnitRemoveAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
         else
             call SaveInteger(wg_avatarTable, key, 13, 0)
-        endif
-        if GetUnitAbilityLevel(u, WG_AVATAR_MAGIC_IMMUNITY) == 0 then
-            call UnitAddAbility(u, WG_AVATAR_MAGIC_IMMUNITY)
-            call UnitMakeAbilityPermanent(u, true, WG_AVATAR_MAGIC_IMMUNITY)
         endif
         set life = GetUnitState(u, UNIT_STATE_LIFE)
         set cost = life * WG_AVATAR_LIFE_COST_PCT

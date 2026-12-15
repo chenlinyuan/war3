@@ -450,40 +450,44 @@ def build(out_path):
             mod("Hmt3", 0, 1, 3, 1),
         ],
         tip="群体传送(|cffffcc00T|r)",
-        ubertip="将自身与周围 %d 范围内的最多 24 个友军单位"
-                "传送到目标友军单位或建筑旁。|n冷却 15 秒，不消耗魔法。"
+        ubertip="将自身与周围 %d 范围内的|n"
+                "最多 24 个友军单位传送到|n"
+                "目标友军单位或建筑旁。|n"
+                "冷却 15 秒，不消耗魔法。"
                 % C["aura_radius"],
     ))
     avatarDuration = float(C.get("act_avatar_duration", 30.0))
     avatarCooldown = float(C.get("act_avatar_cd", 120.0))
     avatarMana = int(C.get("act_avatar_mana", 100))
     avatarLifeCost = float(C.get("act_avatar_life_cost_pct", 0.20))
+    avatarDefenseBonus = float(C.get("act_avatar_defense_bonus", 0.0))
+    avatarHpBonus = float(C.get("act_avatar_hp_bonus", 0.0))
+    avatarDamageBonus = float(C.get("act_avatar_damage_bonus", 0.0))
+    avatarMagicReduction = float(C.get("act_avatar_magic_reduction", 0.0))
     avatarAttackSpeedPct = int(
         float(C.get("act_avatar_attack_speed_pct", 1.00)) * 100
     )
     avatarMoveSpeedPct = int(
         float(C.get("act_avatar_move_speed_pct", 1.00)) * 100
     )
-    avatarModelScale = float(C.get("act_avatar_model_scale_mult", 3.0))
-    # Avatar is script-driven.  AHav is the native Vampiric Aura and therefore
-    # applies an unintended passive while equipped; ANcl is the inert active
-    # shell used for the other scripted item abilities.
+    # AHav 固定使用原生 BHav；自定义 Avatar Buff 即使以 BHav 为底也不会挂上。
+    avatarBuff = "BHav"
+    # 原生 AHav 负责模型变身、血条锚点、魔法免疫和 Buff 倒计时。
+    # Hav1~Hav4 分别是护甲、生命、攻击、法术减伤加成；脚本只补充
+    # 神圣护甲、混乱攻击、攻速和移动速度。
     entries.append(ability_entry(
-        WING_ACT_AVATAR, "ANcl", "\u5929\u795e\u4e0b\u51e1", BTN_AVATAR,
+        WING_ACT_AVATAR, "AHav", "\u5929\u795e\u4e0b\u51e1", BTN_AVATAR,
         extra_mods=[
             mod("ahky", 3, 0, 0, "B"),
-            mod("aord", 3, 0, 0, "avatar"),
-            mod("aani", 3, 0, 0, "stand"),
-            mod("Ncl1", 2, 1, 1, 0.0),
-            mod("Ncl2", 0, 1, 2, 0),
-            mod("Ncl3", 0, 1, 3, 1),
-            mod("Ncl4", 2, 1, 4, 0.0),
-            mod("Ncl5", 0, 1, 5, 0),
-            mod("Ncl6", 3, 1, 6, "avatar"),
             mod("adur", 2, 1, 0, avatarDuration),
             mod("ahdu", 2, 1, 0, avatarDuration),
             mod("acdn", 2, 1, 0, avatarCooldown),
             mod("amcs", 0, 1, 0, avatarMana),
+            mod("abuf", 3, 1, 0, avatarBuff),
+            mod("Hav1", 2, 1, 1, avatarDefenseBonus),
+            mod("Hav2", 2, 1, 2, avatarHpBonus),
+            mod("Hav3", 2, 1, 3, avatarDamageBonus),
+            mod("Hav4", 2, 1, 4, avatarMagicReduction),
             mod("acat", 3, 0, 0, ""),
             mod("aeat", 3, 0, 0, ""),
             mod("atat", 3, 0, 0, ""),
@@ -491,10 +495,13 @@ def build(out_path):
             mod("aefl", 3, 0, 0, ""),
         ],
         tip="\u5929\u795e\u4e0b\u51e1(|cffffcc00B|r)",
-        ubertip="献祭 %d%% 当前生命，%d 秒内获得魔法免疫、神圣护甲、混乱攻击，"
-                "模型放大为原来的 %g 倍，攻速 +%d%%、移动速度 +%d%%。|n冷却 %d 秒。" % (
+        ubertip="献祭 %d%% 当前生命，|n"
+                "%d 秒内进入天神下凡形态：|n"
+                "魔法免疫、神圣护甲、混乱攻击；|n"
+                "攻击速度 +%d%%，移动速度 +%d%%。|n"
+                "冷却 %d 秒。" % (
                     int(avatarLifeCost * 100),
-                    int(avatarDuration), avatarModelScale,
+                    int(avatarDuration),
                     avatarAttackSpeedPct, avatarMoveSpeedPct,
                     int(avatarCooldown)),
     ))
@@ -529,9 +536,14 @@ def build(out_path):
             mod("amcs", 0, 1, 0, C["ash_mana"]),
         ],
         tip="灰烬雷暴(|cffffcc00S|r)",
-        ubertip="在目标区域召来多重灰烬雷暴：%g 内的敌人受到 %d+最高属性*%g 混沌伤害、"
-                "减速 8 秒，自身回复 %d+最高属性*%g 生命；1 秒后自动接二阶"
-                "（火箭 %d 次 × %d+最高属性*%g）。|n冷却 %d 秒、耗魔 %d。" % (
+        ubertip="在目标区域召来多重灰烬雷暴：|n"
+                "%g 范围内的敌人受到|n"
+                "%d+最高属性*%g 混沌伤害，|n"
+                "并减速 8 秒；|n"
+                "自身回复 %d+最高属性*%g 生命。|n"
+                "1 秒后自动接二阶：|n"
+                "火箭 %d 次 × %d+最高属性*%g。|n"
+                "冷却 %d 秒、耗魔 %d。" % (
                     C["ash_radius"], int(C["ash_damage"]), C["ash_stat_mult"],
                     int(C["ash_heal"]), C["ash_heal_stat_mult"],
                     int(C["ash_wave_count"]), int(C["ash_wave_damage"]), C["ash_wave_stat_mult"],
@@ -602,8 +614,10 @@ def build(out_path):
             mod("atar", 3, 1, 0, "ground,enemies,air"),
         ],
         tip="献祭(|cffffcc00被动|r)",
-        ubertip="500 码内的敌人每 0.5 秒受到最高属性×0.5 的魔法伤害"
-                "（不吃魔法免疫、不打建筑，伤害由装备脚本结算）。",
+        ubertip="500 码内的敌人每 0.5 秒|n"
+                "受到最高属性×0.5 的魔法伤害。|n"
+                "（不吃魔法免疫、不打建筑；|n"
+                "伤害由装备脚本结算）",
     ))
     # 阿克蒙德之手的「重击」：概率触发额外伤害 + 眩晕（放物品的技能列表里，被动生效）。
     #   基对象 AHbh = 山丘之王-重击；字段与数值照抄燃烧之怒里的物品版重击
@@ -668,7 +682,8 @@ def build(out_path):
         finger_mods.append(mod("amcs", 0, i, 0, mana))
         finger_mods.append(mod("atp1", 3, i, 0, "死亡之指"))
         finger_mods.append(mod("aub1", 3, i, 0,
-                               "对英雄造成 智力×%g 的混沌伤害，非英雄单位翻倍（×%g）；"
+                               "对英雄造成 智力×%g 的混沌伤害；|n"
+                               "对非英雄单位造成 智力×%g 的混沌伤害。|n"
                                "无视护甲与魔法免疫。"
                                % (C["finger_dmg_hero_mult"],
                                   C["finger_dmg_other_mult"])))

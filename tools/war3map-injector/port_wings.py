@@ -139,6 +139,7 @@ def prepare_item_browser(
     cfg,
     src_path=None,
     *,
+    extra_object_items=None,
     item_catalog=None,
     include_alas_extras=True,
     include_skills=True,
@@ -211,6 +212,31 @@ def prepare_item_browser(
     # 1) 本系统自己注入的东西（地图里扫不到）-> <work>/_itemids_extra.txt
     if include_alas_extras:
         run([PY, os.path.join(HERE, "gen_ib_extras.py"), work_dir], env=env)
+    if extra_object_items:
+        extra_path = os.path.join(work_dir, "_itemids_extra.txt")
+        rows = []
+        if os.path.isfile(extra_path):
+            with open(extra_path, encoding="utf-8") as handle:
+                rows = [
+                    line.rstrip("\n")
+                    for line in handle
+                    if line.strip()
+                ]
+        seen = {
+            tuple(line.split("\t", 2))
+            for line in rows
+            if len(line.split("\t", 2)) == 3
+        }
+        for ident, name in extra_object_items:
+            row_parts = ("C", ident, str(name).strip())
+            if not row_parts[2] or row_parts in seen:
+                continue
+            row = "C\t%s\t%s" % (ident, name)
+            rows.append(row)
+            seen.add(row_parts)
+        with open(extra_path, "w", encoding="utf-8") as handle:
+            if rows:
+                handle.write("\n".join(rows) + "\n")
     # 1b) **单位表**（`addunit` / `listunit` 用）：游戏标准单位清单，与目标图无关。
     #     ⚠ 这里以前没做 —— 战役移植那条"默认没有单位表"的记录就是这个原因。
     #     已经有现成的就用现成的（没有才现场从游戏数据里生成）。

@@ -15,16 +15,411 @@ DEFAULT_RECIPE_FILE = ROOT / "synthesis" / "lost_temple_recipes.json"
 
 STONE_ITEM_ID = "I10F"
 STONE_ABILITY_ID = "A1D1"
-UNLOCK_MARKER_ID = "T4C1"
+WORKSHOP_CORE_ITEM_ID = "I1FA"
+WORKSHOP_MENU_OPEN_ABILITY_ID = "A1FA"
+WORKSHOP_PLANNER_UNIT_ID = "hBF0"
+WORKSHOP_BASE_UNIT_ID = "nfrm"
+WORKSHOP_UNIT_IDS = (
+    "hBFA",
+    "hBFB",
+    "hBFC",
+    "hBFD",
+    "hBFE",
+    "hBF9",
+    "hBFF",
+)
+WORKSHOP_GALLERY_ITEM_IDS = (
+    "I1FB",
+    "I1FC",
+    "I1FD",
+    "I1FE",
+)
+PROGRESSION_FORMULA_OUTPUTS = (
+    "cnob",
+    "ram3",
+    "bgst",
+    "belv",
+    "ciri",
+    "rat9",
+    "ratc",
+    "rde3",
+    "rde4",
+    "ratf",
+)
+ARTIFACT_FORMULA_OUTPUTS = (
+    "ckng",
+    "hval",
+    "hcun",
+    "mcou",
+    "rhth",
+    "pmna",
+)
+FORMULA_DISPLAY_SPECS = {
+    "cnob": (
+        "I200",
+        "贵族头环",
+        r"ReplaceableTextures\CommandButtons\BTNCirclet.blp",
+    ),
+    "ram3": (
+        "I201",
+        "大法师之戒",
+        r"ReplaceableTextures\CommandButtons\BTNRingJadeFalcon.blp",
+    ),
+    "bgst": (
+        "I202",
+        "巨人力量腰带",
+        r"ReplaceableTextures\CommandButtons\BTNBelt.blp",
+    ),
+    "belv": (
+        "I203",
+        "奎尔萨拉斯之靴",
+        r"ReplaceableTextures\CommandButtons\BTNBoots.blp",
+    ),
+    "ciri": (
+        "I204",
+        "法师长袍",
+        r"ReplaceableTextures\CommandButtons\BTNRobeOfTheMagi.blp",
+    ),
+    "rat9": (
+        "I205",
+        "攻击之爪+8",
+        r"ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp",
+    ),
+    "ratc": (
+        "I206",
+        "攻击之爪+12",
+        r"ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp",
+    ),
+    "rde3": (
+        "I207",
+        "防护之戒+4",
+        r"ReplaceableTextures\CommandButtons\BTNRingGreen.blp",
+    ),
+    "rde4": (
+        "I208",
+        "防护之戒+5",
+        r"ReplaceableTextures\CommandButtons\BTNRingGreen.blp",
+    ),
+    "ckng": (
+        "I209",
+        "列王之冠",
+        r"ReplaceableTextures\CommandButtons\BTNHelmutPurple.blp",
+    ),
+    "hval": (
+        "I20A",
+        "勇气头盔",
+        r"ReplaceableTextures\CommandButtons\BTNHelmOfValor.blp",
+    ),
+    "hcun": (
+        "I20B",
+        "灵巧头巾",
+        r"ReplaceableTextures\CommandButtons\BTNHoodOfCunning.blp",
+    ),
+    "mcou": (
+        "I20C",
+        "勇气勋章",
+        r"ReplaceableTextures\CommandButtons\BTNMedalionOfCourage.blp",
+    ),
+    "ratf": (
+        "I20D",
+        "攻击之爪+15",
+        r"ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp",
+    ),
+    "rhth": (
+        "I20E",
+        "卡德加的生命宝石",
+        r"ReplaceableTextures\CommandButtons\BTNPeriapt1.blp",
+    ),
+    "pmna": (
+        "I20F",
+        "法力垂饰",
+        r"ReplaceableTextures\CommandButtons\BTNPendantOfMana.blp",
+    ),
+}
+WORKSHOP_PROGRESSION_DISPLAY_IDS = tuple(
+    FORMULA_DISPLAY_SPECS[output_id][0]
+    for output_id in PROGRESSION_FORMULA_OUTPUTS
+)
+WORKSHOP_ARTIFACT_DISPLAY_IDS = tuple(
+    FORMULA_DISPLAY_SPECS[output_id][0]
+    for output_id in ARTIFACT_FORMULA_OUTPUTS
+) + WORKSHOP_GALLERY_ITEM_IDS
+WORKSHOP_DISPLAY_ITEM_IDS = (
+    WORKSHOP_PROGRESSION_DISPLAY_IDS
+    + WORKSHOP_ARTIFACT_DISPLAY_IDS
+)
+WING_OUTPUT_SPECS = (
+    ("I100", "堕落天使之翼", "fallen"),
+    ("I101", "炽天使之翼", "seraph"),
+    ("I102", "恶魔之翼", "demon"),
+    ("I104", "星魂之力", "star"),
+)
+MATERIAL_NAMES = {
+    "rnsp": "优越之戒",
+    "cnob": "贵族头环",
+    "ram3": "大法师之戒",
+    "rst1": "食人魔力量护手+3",
+    "rag1": "敏捷便鞋+3",
+    "rin1": "智力斗篷+3",
+    "rat6": "攻击之爪+4",
+    "rat9": "攻击之爪+8",
+    "ratc": "攻击之爪+12",
+    "rde2": "防护之戒+3",
+    "rde3": "防护之戒+4",
+    "rde4": "防护之戒+5",
+    "prvt": "活力护身符",
+    "penr": "能量垂饰",
+    "bgst": "巨人力量腰带",
+    "belv": "奎尔萨拉斯之靴",
+    "ciri": "法师长袍",
+    "hcun": "灵巧头巾",
+    "sbch": "天灾骨风铃",
+    "odef": "黑暗宝珠",
+    "spsh": "法盾护符",
+    "evtl": "闪避护符",
+    "mcou": "勇气勋章",
+    "rhth": "卡德加的生命宝石",
+    "pmna": "法力垂饰",
+    "kpin": "卡德加的洞察烟斗",
+    "stel": "传送法杖",
+    "hval": "勇气头盔",
+    "ratf": "攻击之爪+15",
+    "war2": "战歌军鼓",
+    "ajen": "远古坚韧杖鼓",
+    "gcel": "急速手套",
+    "ckng": "列王之冠",
+    "clfm": "烈焰披风",
+    "bspd": "速度之靴",
+    "lgdh": "军团末日号角",
+    "lhst": "暴风雄狮号角",
+}
+STANDARD_ITEM_CATALOGS = {
+    "reforged": (
+        ROOT / "tools" / "alas-offline" / "assets"
+        / "game_item_catalog.tsv"
+    ),
+    "classic": (
+        ROOT / "tools" / "alas-offline" / "assets"
+        / "game_item_catalog_classic.tsv"
+    ),
+}
+DISPLAY_NAME_OVERRIDES = {
+    "bgst": "巨人力量腰带",
+    "belv": "奎尔萨拉斯之靴",
+    "ciri": "法师长袍",
+    "ckng": "列王之冠",
+}
+
+
+def load_standard_item_names(
+    target_client: str = "reforged",
+) -> dict[str, str]:
+    client = str(target_client).strip().lower()
+    _require(
+        client in STANDARD_ITEM_CATALOGS,
+        "unknown standard item catalog client: " + client,
+    )
+    path = STANDARD_ITEM_CATALOGS[client]
+    _require(
+        path.is_file(),
+        "standard item catalog is missing: " + str(path),
+    )
+    names: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[1].strip() and parts[2].strip():
+            names[parts[1].strip()] = parts[2].strip()
+    return names
+
+
+def display_item_name(
+    output_id: str,
+    standard_item_names: dict[str, str] | None = None,
+) -> str:
+    override = DISPLAY_NAME_OVERRIDES.get(output_id)
+    if override is not None:
+        return override
+    if standard_item_names is not None:
+        original = standard_item_names.get(output_id)
+        if original:
+            return original
+    if output_id in FORMULA_DISPLAY_SPECS:
+        return FORMULA_DISPLAY_SPECS[output_id][1]
+    return next(
+        name
+        for ident, name, _icon_key in WING_OUTPUT_SPECS
+        if ident == output_id
+    )
+
+
+@dataclass(frozen=True)
+class ShopSpec:
+    key: str
+    unit_id: str
+    name: str
+    purchase_items: tuple[str, ...]
+    display_items: tuple[str, ...]
+    description: str
+    model: str
+    icon: str
+    model_scale: float = 1.0
+
+    @property
+    def items(self) -> tuple[str, ...]:
+        return self.purchase_items + self.display_items
+
+    @property
+    def is_formula_store(self) -> bool:
+        return bool(self.display_items)
+
+    @property
+    def is_artifact_formula_store(self) -> bool:
+        return self.key == "artifact_formula"
+
+# Purchase items use an explicit shop order so the command card stays
+# visually packed without gaps in the middle.
+WORKSHOP_SHOP_SPECS = (
+    ShopSpec(
+        "levels_1_2",
+        WORKSHOP_UNIT_IDS[0],
+        "初级物品工坊",
+        (
+            "clsd",
+            "rag1",
+            "rin1",
+            "rnsp",
+            "rst1",
+            "gcel",
+            "gemt",
+            "rat6",
+            "rde2",
+            "stel",
+        ),
+        (),
+        "出售一、二级基础物品。",
+        r"Buildings\Human\ArcaneVault\ArcaneVault.mdx",
+        r"ReplaceableTextures\CommandButtons\BTNArcaneVault.blp",
+        0.75,
+    ),
+    ShopSpec(
+        "level_3",
+        WORKSHOP_UNIT_IDS[1],
+        "中级物品工坊",
+        (
+            "bspd",
+            "evtl",
+            "penr",
+            "prvt",
+            "rlif",
+            "ocor",
+            "ofir",
+            "oli2",
+            "oven",
+            "tret",
+        ),
+        (),
+        "出售三级物品、元素宝珠与重修之书。",
+        r"Buildings\Orc\VoodooLounge\VoodooLounge.mdx",
+        r"ReplaceableTextures\CommandButtons\BTNVoodooLounge.blp",
+        0.75,
+    ),
+    ShopSpec(
+        "level_4",
+        WORKSHOP_UNIT_IDS[2],
+        "高级物品工坊",
+        (
+            "afac",
+            "brac",
+            "dsum",
+            "lhst",
+            "rwiz",
+            "sbch",
+        ),
+        (),
+        "出售四级物品。",
+        r"Buildings\Undead\TombOfRelics\TombOfRelics.mdx",
+        r"ReplaceableTextures\CommandButtons\BTNTombOfRelics.blp",
+        0.75,
+    ),
+    ShopSpec(
+        "levels_5_6",
+        WORKSHOP_UNIT_IDS[3],
+        "特级物品工坊",
+        (
+            "ajen",
+            "clfm",
+            "kpin",
+            "lgdh",
+            "war2",
+            "odef",
+            "spsh",
+            "ssil",
+        ),
+        (),
+        "出售五、六级物品。",
+        r"Buildings\NightElf\AncientOfWonder\AncientOfWonder.mdx",
+        (
+            r"ReplaceableTextures\CommandButtons"
+            r"\BTNAncientOfWonders.blp"
+        ),
+        0.75,
+    ),
+    ShopSpec(
+        "levels_7_8_tomes",
+        WORKSHOP_UNIT_IDS[4],
+        "终极物品工坊",
+        (
+            "desc",
+            "infs",
+            "ofro",
+            "modt",
+            "tkno",
+            "tstr",
+            "tdex",
+            "tint",
+        ),
+        (),
+        "出售七、八级物品与基础属性书。",
+        r"Buildings\Other\Frostmourne\Frostmourne.mdx",
+        r"ReplaceableTextures\CommandButtons\BTNFrostmourne.blp",
+    ),
+    ShopSpec(
+        "progression_formula",
+        WORKSHOP_UNIT_IDS[5],
+        "装备进阶配方店",
+        (STONE_ITEM_ID,),
+        WORKSHOP_PROGRESSION_DISPLAY_IDS,
+        "出售秘石并展示进阶配方。",
+        r"Buildings\Other\Merchant\Merchant.mdx",
+        r"ReplaceableTextures\CommandButtons\BTNMerchant.blp",
+        0.75,
+    ),
+    ShopSpec(
+        "artifact_formula",
+        WORKSHOP_UNIT_IDS[6],
+        "神器合成商店",
+        (STONE_ITEM_ID,),
+        WORKSHOP_ARTIFACT_DISPLAY_IDS,
+        "出售秘石并展示神器配方。",
+        r"Buildings\Other\HornOfCenarius\HornOfCenarius.mdx",
+        r"ReplaceableTextures\CommandButtons\BTNHornOfCenarius.blp",
+    ),
+)
+
 MAX_INPUT_ITEMS = 5
 MAX_INGREDIENTS = 5
 MAX_RECIPES = 64
+MAX_SHOP_ITEMS = 11
+WORKSHOP_PATHING_TEXTURE = r"PathTextures\8x8SimpleSolid.tga"
+WORKSHOP_PREVENT_PLACEMENT = "unbuildable"
+WORKSHOP_COLLISION_SIZE = 72.0
 SCOPE = "lost_temple"
 ID_RE = re.compile(r"^[0-9A-Za-z]{4}$")
 FORBIDDEN_INPUT_IDS = {
     STONE_ITEM_ID,
-    UNLOCK_MARKER_ID,
     "B30B",
+    WORKSHOP_CORE_ITEM_ID,
+    *WORKSHOP_DISPLAY_ITEM_IDS,
 }
 MESSAGE_LITERALS = {
     "SYN_MSG_NO_RECIPES": (
@@ -42,6 +437,9 @@ MESSAGE_LITERALS = {
     ),
     "SYN_MSG_NO_MATCH": (
         "|cffffcc00[秘石]|r 没有可用配方。"
+    ),
+    "SYN_MSG_MENU_OPENED": (
+        "|cff66ccff[工坊建造]|r 已选中工坊规划师；选择建造按钮即可进入原版放置模式。"
     ),
 }
 
@@ -262,6 +660,265 @@ def validate_acyclic(recipes: list[Recipe]) -> None:
         visit(node)
 
 
+def artifact_recipes(recipes: list[Recipe]) -> list[Recipe]:
+    by_output = {
+        recipe.output_id: recipe
+        for recipe in recipes
+        if recipe.enabled and recipe.unique_output
+    }
+    ordered: list[Recipe] = []
+    for output_id, display_name, _icon_key in WING_OUTPUT_SPECS:
+        recipe = by_output.get(output_id)
+        _require(
+            recipe is not None,
+            "missing unique artifact recipe for " + output_id,
+        )
+        assert recipe is not None
+        _require(
+            len(recipe.inputs) == 5 and recipe.input_total == 5,
+            "%s (%s) must use exactly five final materials"
+            % (display_name, output_id),
+        )
+        missing_names = [
+            ingredient.item_id
+            for ingredient in recipe.inputs
+            if ingredient.item_id not in MATERIAL_NAMES
+        ]
+        _require(
+            not missing_names,
+            "missing display names for workshop materials: "
+            + ", ".join(missing_names),
+        )
+        ordered.append(recipe)
+
+    active_outputs = {
+        recipe.output_id
+        for recipe in recipes
+        if recipe.enabled
+    }
+    expected_formula_outputs = {
+        *PROGRESSION_FORMULA_OUTPUTS,
+        *ARTIFACT_FORMULA_OUTPUTS,
+        *(output_id for output_id, _name, _icon in WING_OUTPUT_SPECS),
+    }
+    _require(
+        active_outputs == expected_formula_outputs,
+        "active recipe outputs must match the formula display catalog",
+    )
+    purchased_items = {
+        item_id
+        for spec in WORKSHOP_SHOP_SPECS
+        for item_id in spec.purchase_items
+    }
+    overlap = purchased_items & active_outputs
+    _require(
+        not overlap,
+        "items with active recipes cannot also be sold: "
+        + ", ".join(sorted(overlap)),
+    )
+    for spec in WORKSHOP_SHOP_SPECS:
+        _require(
+            len(spec.items) <= MAX_SHOP_ITEMS,
+            "%s has too many shop items: %d > %d"
+            % (spec.name, len(spec.items), MAX_SHOP_ITEMS),
+        )
+        _require(
+            len(spec.items) == len(set(spec.items)),
+            spec.name + " contains duplicate shop items",
+        )
+        _require(
+            not (
+                set(spec.purchase_items)
+                & set(WORKSHOP_DISPLAY_ITEM_IDS)
+            ),
+            spec.name + " sells a formula display item",
+        )
+    displayed_items = {
+        item_id
+        for spec in WORKSHOP_SHOP_SPECS
+        for item_id in spec.display_items
+    }
+    _require(
+        displayed_items == set(WORKSHOP_DISPLAY_ITEM_IDS),
+        "formula shops must display every generated formula item",
+    )
+    return ordered
+
+
+def render_formula_quest_description(
+    recipes: list[Recipe],
+    standard_item_names: dict[str, str] | None = None,
+) -> str:
+    active = artifact_recipes(recipes)
+    lines = [
+        "|cffff8c00四翼合成公式|r",
+        "在物品工坊购买秘石与各阶根基物品，",
+        "使用秘石继续合成中间装备。",
+        "",
+    ]
+    for recipe in active:
+        display = next(
+            name
+            for ident, name, _icon_key in WING_OUTPUT_SPECS
+            if ident == recipe.output_id
+        )
+        materials = _formula_material_line(
+            recipe,
+            standard_item_names,
+        )
+        lines.extend([
+            "|cff66ccff%s|r" % display,
+            materials,
+            "",
+        ])
+    lines.append(
+        "将秘石和对应五件材料放入英雄标准六格，点击秘石合成。"
+    )
+    return "|n".join(lines)
+
+
+def _formula_material_name(
+    item_id: str,
+    standard_item_names: dict[str, str] | None = None,
+) -> str:
+    override = DISPLAY_NAME_OVERRIDES.get(item_id)
+    if override is not None:
+        return override
+    if standard_item_names is not None:
+        original = standard_item_names.get(item_id)
+        if original:
+            return original
+    return MATERIAL_NAMES[item_id]
+
+
+def _formula_material_line(
+    recipe: Recipe,
+    standard_item_names: dict[str, str] | None = None,
+) -> str:
+    return " + ".join(
+        "%s×%d"
+        % (
+            _formula_material_name(
+                item.item_id,
+                standard_item_names,
+            ),
+            item.count,
+        )
+        for item in recipe.inputs
+    )
+
+
+def render_display_item_tooltip(
+    recipes: list[Recipe],
+    output_id: str,
+    standard_item_names: dict[str, str] | None = None,
+) -> str:
+    by_output: dict[str, Recipe] = {}
+    for recipe in recipes:
+        if recipe.enabled:
+            by_output.setdefault(recipe.output_id, recipe)
+    recipe = by_output[output_id]
+    return "%s|n|n%s" % (
+        display_item_name(output_id, standard_item_names),
+        _formula_material_line(recipe, standard_item_names),
+    )
+
+
+def patch_shop_item_stock(item_path: Path) -> None:
+    import sys
+
+    doctor = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
+    if str(doctor) not in sys.path:
+        sys.path.insert(0, str(doctor))
+    from doctor.data import objects as DOBJ
+
+    raw = item_path.read_bytes()
+    version, entries, consumed = DOBJ.read_objects_bytes(
+        raw,
+        False,
+        fname=item_path.name,
+        with_end=True,
+    )
+    _require(
+        consumed == len(raw),
+        "item object data has trailing bytes",
+    )
+
+    def set_mod(mods: list[tuple], field_id: str, value: int) -> None:
+        for index, mod in enumerate(mods):
+            if mod[0] == field_id:
+                mods[index] = (
+                    field_id,
+                    0,
+                    0,
+                    0,
+                    value,
+                )
+                return
+        mods.append((field_id, 0, 0, 0, value))
+
+    def apply(entry: list[object], policy: tuple[int, int, int]) -> None:
+        mods = entry[3]
+        assert isinstance(mods, list)
+        maximum, initial, regen = policy
+        for field_id, value in (
+            ("isto", maximum),
+            ("isit", initial),
+            ("istr", regen),
+            ("isst", 0),
+        ):
+            set_mod(mods, field_id, value)
+
+    entry_by_id: dict[str, list[object]] = {}
+    for entry in entries:
+        table, old, new, _mods = entry
+        old_id = str(old).replace("\0", "")
+        new_id = str(new).replace("\0", "")
+        if new_id:
+            entry_by_id[new_id] = entry
+        elif old_id:
+            entry_by_id.setdefault(old_id, entry)
+
+    normal_policy = (1, 1, 1)
+    display_policy = (0, 0, 0)
+    for ident in WORKSHOP_DISPLAY_ITEM_IDS:
+        entry = entry_by_id.get(ident)
+        _require(
+            entry is not None,
+            "missing generated display item: " + ident,
+        )
+        assert entry is not None
+        apply(entry, display_policy)
+    purchased_items = tuple(
+        dict.fromkeys(
+            item_id
+            for spec in WORKSHOP_SHOP_SPECS
+            for item_id in spec.purchase_items
+        )
+    )
+    _require(
+        not (set(purchased_items) & set(WORKSHOP_DISPLAY_ITEM_IDS)),
+        "formula display items cannot also be purchasable",
+    )
+    for ident in purchased_items:
+        entry = entry_by_id.get(ident)
+        if entry is None:
+            entry = [0, ident, "\0\0\0\0", []]
+            entries.append(entry)
+            entry_by_id[ident] = entry
+        apply(entry, normal_policy)
+    item_path.write_bytes(
+        DOBJ.write_objects_bytes(
+            version,
+            [
+                (entry[0], entry[1], entry[2], entry[3])
+                for entry in entries
+            ],
+            False,
+        )
+    )
+
+
 def validate_against_game(
     recipes: list[Recipe],
     *,
@@ -337,6 +994,28 @@ def validate_against_game(
             str(output.get("class")) in allowed_output_classes,
             "%s has a disallowed output class" % recipe.output_id,
         )
+    allowed_shop_classes = {
+        "Permanent",
+        "Miscellaneous",
+        "Artifact",
+        "PowerUp",
+        "Purchasable",
+        "Charged",
+    }
+    for spec in WORKSHOP_SHOP_SPECS:
+        for item_id in spec.purchase_items:
+            if item_id == STONE_ITEM_ID:
+                continue
+            row = table.get(item_id)
+            _require(
+                row is not None,
+                "%s sells missing item: %s" % (spec.name, item_id),
+            )
+            _require(
+                str(row.get("class")) in allowed_shop_classes,
+                "%s has invalid shop item class: %s"
+                % (item_id, row.get("class")),
+            )
 
 
 def jass_string(value: str) -> str:
@@ -397,6 +1076,7 @@ def patch_talent_script(
     *,
     enabled: bool,
     recipes: list[Recipe] | None = None,
+    standard_item_names: dict[str, str] | None = None,
 ) -> None:
     globals_path = script_dir / "g.j"
     globals_text = globals_path.read_text(encoding="utf-8")
@@ -411,6 +1091,8 @@ def patch_talent_script(
             "talent global TT_ITEM_SYNTHESIS anchor is not unique"
         )
     if enabled:
+        if standard_item_names is None:
+            standard_item_names = load_standard_item_names()
         for name, value in MESSAGE_LITERALS.items():
             updated, count = re.subn(
                 r'(?m)^string %s = ".*"$' % re.escape(name),
@@ -421,6 +1103,32 @@ def patch_talent_script(
                 raise ValueError(
                     "talent synthesis message anchor is not unique: "
                     + name
+                )
+        formula_values = {
+            "SYN_FORMULA_TITLE": "四翼合成公式",
+            "SYN_FORMULA_DESCRIPTION": (
+                render_formula_quest_description(
+                    recipes or [],
+                    standard_item_names,
+                )
+            ),
+            "SYN_FORMULA_ICON": (
+                r"ReplaceableTextures\CommandButtons\BTNManual2.blp"
+            ),
+        }
+        for name, value in formula_values.items():
+            replacement = "string %s = %s" % (
+                name,
+                jass_string(value),
+            )
+            updated, count = re.subn(
+                r'(?m)^string %s = ".*"$' % re.escape(name),
+                lambda _match, line=replacement: line,
+                updated,
+            )
+            if count != 1:
+                raise ValueError(
+                    "talent formula anchor is not unique: " + name
                 )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
 

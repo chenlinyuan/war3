@@ -74,11 +74,14 @@ ROBOT_FRENZY_ABILITY_ID = "A1B4"
 ROBOT_OVERTIME_ABILITY_BASE_ID = "Ablo"
 OVERTIME_CAST_RANGE = 600.0
 OVERTIME_ABILITY_DESCRIPTION = (
-    "鼓舞友方采集单位：攻击速度 +50%，移动速度 +20%；"
-    "目标在 60 秒内返还资源时额外获得 50% 金币或木材。"
+    "鼓舞友方采集单位：攻击速度 +50%，|n"
+    "移动速度 +20%；|n"
+    "目标在 60 秒内返还资源时，|n"
+    "额外获得 50% 金币或木材。"
 )
 OVERTIME_BUFF_DESCRIPTION = (
-    "正在奋斗：攻击速度 +50%，移动速度 +20%；"
+    "正在奋斗：攻击速度 +50%，|n"
+    "移动速度 +20%；|n"
     "返还金币或木材时额外获得 50% 资源。"
 )
 ROBOT_REPAIR_ABILITY_ID = "A1B5"
@@ -990,7 +993,8 @@ def build_object_files(
             mod("atp1", "工程部署", level=1),
             mod(
                 "aub1",
-                "打开原生建造菜单，建造"
+                "打开原生建造菜单。|n"
+                "可建造："
                 + "、".join(row[2] for row in TOWER_DEFINITIONS)
                 + "。",
                 level=1,
@@ -1029,10 +1033,10 @@ def build_object_files(
             mod("utip", "建造 Alpha 工程枢纽"),
             mod(
                 "utub",
-                "Alpha 工程终端部署的初始工程节点。"
-                "|n可研究 Delta 与 Alpha 防御科技，"
-                "以及射程和射速科技。"
-                "|n完成 Alpha 科技并获得卓越终端授权后，"
+                "Alpha 工程终端部署的初始工程节点。|n"
+                "可研究 Delta 与 Alpha 防御科技，|n"
+                "以及射程和射速科技。|n"
+                "完成 Alpha 科技并获得卓越终端授权后，|n"
                 "可升级为卓越工程枢纽。",
             ),
             mod("uico", HUB_ICON),
@@ -1158,7 +1162,7 @@ def build_object_files(
             mod("atp1", "死亡侦测", level=1),
             mod(
                 "aub1",
-                "获得 1800 夜间视野，"
+                "获得 1800 夜间视野，|n"
                 "并侦测 900 范围内的隐形单位。",
                 level=1,
             ),
@@ -1186,7 +1190,8 @@ def build_object_files(
             mod("atp1", "火焰攻击", level=1),
             mod(
                 "aub1",
-                "攻击会以活体烈焰焚烧目标，连续命中会叠加额外伤害，"
+                "攻击会以活体烈焰焚烧目标，|n"
+                "连续命中会叠加额外伤害，|n"
                 "目标死亡时还会引燃周围敌人。",
                 level=1,
             ),
@@ -1215,7 +1220,7 @@ def build_object_files(
             mod_data[4] = "黑暗箭"
         elif str(mod_data[0]) == "aub1":
             mod_data[4] = (
-                "攻击附加黑暗箭伤害。"
+                "攻击附加黑暗箭伤害。|n"
                 "被命中的非英雄有机单位死亡后会变成骷髅。"
             )
     fire_burn_level_abilities = [fire_burn_ability]
@@ -1236,7 +1241,7 @@ def build_object_files(
                 mod_data[4] = "黑暗箭"
             elif str(mod_data[0]) == "aub1":
                 mod_data[4] = (
-                    "攻击附加黑暗箭伤害。"
+                    "攻击附加黑暗箭伤害。|n"
                     "被命中的非英雄有机单位死亡后会变成骷髅。"
                 )
 
@@ -1320,9 +1325,10 @@ def build_object_files(
             mod("atp1", "部署 Alpha 工程机器人", level=1),
             mod(
                 "aub1",
-                "召唤一台 Alpha 工程机器人。机器人可以建造工程枢纽"
-                "与五座工程防御塔，可修理、采集黄金与木材，"
-                "并自动施放加班。持续 120 秒。",
+                "召唤一台 Alpha 工程机器人，持续 120 秒。|n"
+                "机器人可以建造工程枢纽与五座工程防御塔，|n"
+                "可修理、采集黄金与木材，|n"
+                "并自动施放奋斗。",
                 level=1,
             ),
             mod("Osf1", ROBOT_UNIT_ID, level=1),
@@ -1345,9 +1351,11 @@ def build_object_files(
     for mod_data in robot_summon_ability["mods"]:
         if str(mod_data[0]) == "aub1":
             mod_data[4] = (
-                "召唤 Alpha 工程机器人，持续 120 秒，每名玩家最多 1 台。"
-                "每次携带 20 黄金或木材，采金耗时 0.75 秒，伐木伤害 2。"
-                "机器人可以建造工程枢纽与五座工程防御塔，并可修理、采集和自动施放奋斗。"
+                "召唤 Alpha 工程机器人，持续 120 秒。|n"
+                "每名玩家最多 1 台；每次携带 20 黄金或木材。|n"
+                "采金耗时 0.75 秒，伐木伤害 2。|n"
+                "可建造工程枢纽与五座工程防御塔，|n"
+                "也可修理、采集并自动施放奋斗。"
             )
     robot_overtime_buff = entry(
         "Bfzy",
@@ -1435,7 +1443,7 @@ def build_object_files(
             mod("atp1", "工程采集", level=1),
             mod(
                 "aub1",
-                "采集黄金或木材，每次携带 20 资源；"
+                "采集黄金或木材，每次携带 20 资源；|n"
                 "采金耗时 0.75 秒，伐木效率提高。",
                 level=1,
             ),
@@ -1470,7 +1478,7 @@ def build_object_files(
             "anam": "卓越工程采集",
             "atp1": "卓越工程采集",
             "aub1": (
-                "采集黄金或木材，每次携带 30 资源；"
+                "采集黄金或木材，每次携带 30 资源；|n"
                 "采金耗时 0.5 秒，伐木伤害为 3。"
             ),
             "adur": 0.5,
@@ -1487,7 +1495,7 @@ def build_object_files(
             mod("atp1", "奋斗采集", level=1),
             mod(
                 "aub1",
-                "在奋斗状态下采集黄金或木材，"
+                "在奋斗状态下采集黄金或木材。|n"
                 "伐木伤害、木材携带量和黄金携带量提高 100%。",
                 level=1,
             ),
@@ -1523,7 +1531,8 @@ def build_object_files(
             mod("atp1", "奋斗采集木材", level=1),
             mod(
                 "aub1",
-                "在奋斗状态下采集木材，伐木伤害和木材携带量提高 100%。",
+                "在奋斗状态下采集木材。|n"
+                "伐木伤害和木材携带量提高 100%。",
                 level=1,
             ),
             mod(
@@ -1557,7 +1566,7 @@ def build_object_files(
             mod("atp1", "工程奋斗采集", level=1),
             mod(
                 "aub1",
-                "Alpha 工程机器人在奋斗状态下采集，"
+                "Alpha 工程机器人在奋斗状态下采集。|n"
                 "伐木伤害、木材携带量和黄金携带量提高 100%。",
                 level=1,
             ),
@@ -1593,7 +1602,7 @@ def build_object_files(
             mod("atp1", "卓越工程奋斗采集", level=1),
             mod(
                 "aub1",
-                "卓越工程机器人在奋斗状态下采集，"
+                "卓越工程机器人在奋斗状态下采集。|n"
                 "伐木伤害、木材携带量和黄金携带量提高 100%。",
                 level=1,
             ),
@@ -1629,8 +1638,9 @@ def build_object_files(
             mod("atp1", "天怒弹幕", level=1),
             mod(
                 "aub1",
-                "攻击空中目标时造成范围伤害。"
-                "主目标全额伤害，近距离空中单位受到约 50% 额外伤害。",
+                "攻击空中目标时造成范围伤害。|n"
+                "主目标承受全额伤害；|n"
+                "近距离空中单位额外承受约 50% 伤害。",
                 level=1,
             ),
             mod("aare", 75.0, kind=O.T_UNREAL, level=1),
@@ -1659,9 +1669,10 @@ def build_object_files(
             mod("atp1", "地怒破片", level=1),
             mod(
                 "aub1",
-                "可攻击地面单位、建筑与树木。"
-                "攻击地面和建筑时造成范围伤害。"
-                "主目标全额伤害，近距离地面单位受到约 50% 额外伤害。",
+                "可攻击地面单位、建筑与树木。|n"
+                "攻击地面单位和建筑时造成范围伤害。|n"
+                "主目标承受全额伤害；|n"
+                "近距离地面单位额外承受约 50% 伤害。",
                 level=1,
             ),
             mod("aare", 100.0, kind=O.T_UNREAL, level=1),

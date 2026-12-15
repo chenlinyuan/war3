@@ -54,6 +54,7 @@ class TalentBundle:
     chapter_levels: dict[str, int]
     scripts: dict[int, Path]
     chapter_scripts: dict[str, Path]
+    unit_object: Path | None = None
 
     def level_for(self, chapter: str | None = None) -> int:
         if chapter is None:
@@ -271,6 +272,10 @@ def _generated_ids(
             item_synthesis,
         )
     }
+    items.update(
+        str(entry["new"])
+        for entry in TALENT.build_unit_entries(item_synthesis)
+    )
     buffs = {
         str(entry["new"])
         for entry in TALENT.breakthrough_buff_entries(
@@ -735,6 +740,7 @@ def _render_script(
     melee_hero_talents: bool,
     talent_tree: str,
     item_synthesis: bool = False,
+    standard_item_names: dict[str, str] | None = None,
 ) -> Path:
     target = work / "scripts" / (
         "level-%d-%s-syn%d"
@@ -781,6 +787,7 @@ def _render_script(
         target,
         enabled=item_synthesis,
         recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
+        standard_item_names=standard_item_names,
     )
     return target
 
@@ -793,6 +800,7 @@ def _render_chapter_script(
     melee_hero_talents: bool,
     talent_tree: str,
     item_synthesis: bool = False,
+    standard_item_names: dict[str, str] | None = None,
 ) -> Path:
     target = work / "scripts" / (
         "chapter-%02d-%s-syn%d"
@@ -812,6 +820,7 @@ def _render_chapter_script(
             melee_hero_talents,
             talent_tree,
             item_synthesis,
+            standard_item_names,
         ),
         target,
     )
@@ -837,6 +846,7 @@ def prepare_bundle(
     melee_hero_talents: bool = False,
     talent_tree: str = TALENT_TREE_CLASSIC,
     item_synthesis: bool | None = None,
+    target_client: str = "reforged",
 ) -> TalentBundle:
     if talent_tree not in TALENT_TREE_CHOICES:
         raise ValueError(
@@ -850,6 +860,11 @@ def prepare_bundle(
             source.suffix.lower() != ".w3n"
             and SYNTHESIS.is_lost_temple_source(source)
         )
+    standard_item_names = (
+        SYNTHESIS.load_standard_item_names(target_client)
+        if item_synthesis
+        else None
+    )
     work.mkdir(parents=True, exist_ok=True)
     if source.suffix.lower() == ".w3n":
         expected_chapters = (
@@ -926,6 +941,11 @@ def prepare_bundle(
     ability_object = work / "talent.w3a"
     item_object = work / "talent.w3t"
     buff_object = work / "talent.w3h"
+    unit_object = (
+        work / "talent.w3u"
+        if item_synthesis
+        else None
+    )
     TALENT.write_talent_objects(
         ability_object,
         item_object,
@@ -936,6 +956,8 @@ def prepare_bundle(
         inciting_aura_buff_id,
         excellent_inciting_aura_buff_id,
         item_synthesis,
+        unit_path=unit_object,
+        standard_item_names=standard_item_names,
     )
     unique_levels = sorted(set(levels.values()))
     scripts = {
@@ -946,6 +968,7 @@ def prepare_bundle(
             melee_hero_talents,
             talent_tree,
             item_synthesis,
+            standard_item_names,
         )
         for level_cap in unique_levels
     }
@@ -960,6 +983,7 @@ def prepare_bundle(
                 melee_hero_talents,
                 talent_tree,
                 item_synthesis,
+                standard_item_names,
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
@@ -975,6 +999,7 @@ def prepare_bundle(
         chapter_levels=levels,
         scripts=scripts,
         chapter_scripts=chapter_scripts,
+        unit_object=unit_object,
     )
 
 
@@ -1429,8 +1454,13 @@ def _verify_archive(
     if item_synthesis:
         if (
             SYNTHESIS.STONE_ABILITY_ID not in abilities
-            or SYNTHESIS.UNLOCK_MARKER_ID not in abilities
+            or SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID not in abilities
             or SYNTHESIS.STONE_ITEM_ID not in items
+            or SYNTHESIS.WORKSHOP_CORE_ITEM_ID not in items
+            or any(
+                item_id not in items
+                for item_id in SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS
+            )
         ):
             raise ValueError(
                 display_name + " is missing item synthesis objects"
@@ -1444,10 +1474,43 @@ def _verify_archive(
             or synthesis_fields.get("icid")
             != SYNTHESIS.STONE_ABILITY_ID
             or synthesis_fields.get("iusa") != 1
+            or synthesis_fields.get("iuse") != 0
+            or synthesis_fields.get("iper") != 0
+            or synthesis_fields.get("idro") != 1
+            or synthesis_fields.get("ihtp") != 75
         ):
             raise ValueError(
                 display_name + " has an invalid synthesis stone"
             )
+        core_fields = _field_map(
+            items[SYNTHESIS.WORKSHOP_CORE_ITEM_ID][1]
+        )
+        if (
+            core_fields.get("iuse") != 0
+            or core_fields.get("idro") != 1
+            or core_fields.get("ihtp") != 75
+        ):
+            raise ValueError(
+                display_name + " has an invalid workshop core"
+            )
+        for display_id in SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS:
+            display_fields = _field_map(items[display_id][1])
+            if (
+                display_fields.get("iabi") != ""
+                or display_fields.get("iusa") != 0
+                or display_fields.get("iuse") != 0
+                or display_fields.get("idro") != 0
+                or display_fields.get("icla") != "Miscellaneous"
+                or display_fields.get("isto") != 0
+                or display_fields.get("isit") != 0
+                or display_fields.get("istr") != 0
+                or display_fields.get("isst") != 0
+            ):
+                raise ValueError(
+                    display_name
+                    + " has an invalid formula display item: "
+                    + display_id
+                )
     if melee_hero_talents:
         for index in range(TALENT.HERO_POOL_SIZE):
             talent = TALENT.demon_hunter_talent_id(index)

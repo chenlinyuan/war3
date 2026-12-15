@@ -169,24 +169,20 @@ def build(out_path):
     avatar_move_speed = int(
         float(_C.get("act_avatar_move_speed_pct", 1.00)) * 100
     )
-    avatar_model_scale = float(
-        _C.get("act_avatar_model_scale_mult", 3.0)
-    )
-
     # 堕落天使之翼：生存与吸血。
     fallen_tip = (
         WING_HEADER_ARTIFACT
         + "移动速度 +100|n"
         + wing_passive("闪避 30%。|n")
         + wing_passive(
-            f"邪恶光环：{aura_radius} 范围内友军移动速度 +20%、"
+            f"邪恶光环：{aura_radius} 范围内友军移动速度 +20%、|n"
             "每秒回复 30 生命。|n"
         )
         + wing_passive(
             f"吸血光环：{aura_radius} 范围内友军普通攻击吸血 +40%。|n"
         )
         + wing_active(
-            f"主动·暗影庇护：{int(_C['act_invul_dur'])} 秒内免疫所有伤害；"
+            f"主动·暗影庇护：{int(_C['act_invul_dur'])} 秒内免疫所有伤害；|n"
             f"冷却 {int(_C['act_invul_cd'])} 秒。"
         )
         + "|n|n"
@@ -195,10 +191,13 @@ def build(out_path):
     fallen_desc = (
         "移动速度 +100。|n"
         + wing_passive("闪避 30%。|n")
-        + wing_passive("邪恶光环：友军移动速度 +20%，每秒回复 30 生命。|n")
+        + wing_passive(
+            "邪恶光环：友军移动速度 +20%。|n"
+            "每秒回复 30 生命。|n"
+        )
         + wing_passive("吸血光环：友军普通攻击吸血 +40%。|n")
         + wing_active(
-            f"主动·暗影庇护：{int(_C['act_invul_dur'])} 秒内免疫伤害；"
+            f"主动·暗影庇护：{int(_C['act_invul_dur'])} 秒内免疫伤害；|n"
             f"冷却 {int(_C['act_invul_cd'])} 秒。"
         )
     )
@@ -224,7 +223,7 @@ def build(out_path):
             f"治疗光环：{aura_radius} 范围内友军每秒回复最大生命 3%。|n"
         )
         + wing_active(
-            f"主动·群体传送：自身与 {aura_radius} 范围内最多 24 个友军"
+            f"主动·群体传送：自身与 {aura_radius} 范围内最多 24 个友军|n"
             "传送到目标友军或建筑旁；冷却 15 秒，不耗魔。"
         )
         + "|n|n"
@@ -239,7 +238,8 @@ def build(out_path):
         + wing_passive("辉煌光环：友军魔法恢复 +300%。|n")
         + wing_passive("治疗光环：友军每秒回复最大生命 3%。|n")
         + wing_active(
-            "主动·群体传送：自身与附近最多 24 个友军传送到目标友军或建筑旁；"
+            "主动·群体传送：自身与附近最多 24 个友军|n"
+            "传送到目标友军或建筑旁；"
             "冷却 15 秒，不耗魔。"
         )
     )
@@ -256,17 +256,18 @@ def build(out_path):
         + "移动速度 +100|n"
         + wing_passive("致命一击：35% 概率造成 3 倍伤害。|n")
         + wing_passive(
-            f"命令光环：{aura_radius} 范围内友军攻击力 +50%，"
+            f"命令光环：{aura_radius} 范围内友军攻击力 +50%。|n"
             "近战与远程均生效。|n"
         )
         + wing_passive(
             f"耐久光环：{aura_radius} 范围内友军攻击速度 +40%。|n"
         )
         + wing_active(
-            f"主动·天神下凡：献祭 {avatar_life_cost}% 当前生命；"
-            f"{avatar_duration} 秒内魔法免疫、神圣护甲、混乱攻击，"
-            f"模型放大为原来的 {avatar_model_scale:g} 倍，攻速 +{avatar_attack_speed}%、"
-            f"移动速度 +{avatar_move_speed}%；"
+            f"主动·天神下凡：献祭 {avatar_life_cost}% 当前生命；|n"
+            f"{avatar_duration} 秒内进入天神下凡形态：|n"
+            "魔法免疫、神圣护甲、混乱攻击；|n"
+            f"攻击速度 +{avatar_attack_speed}%，"
+            f"移动速度 +{avatar_move_speed}%；|n"
             f"冷却 {avatar_cooldown} 秒、耗魔 {avatar_mana}。"
         )
         + "|n|n"
@@ -278,9 +279,10 @@ def build(out_path):
         + wing_passive("命令光环：友军攻击力 +50%。|n")
         + wing_passive("耐久光环：友军攻击速度 +40%。|n")
         + wing_active(
-            f"主动·天神下凡：献祭 {avatar_life_cost}% 当前生命；"
-            f"{avatar_duration} 秒内魔法免疫、神圣护甲、混乱攻击，"
-            f"模型放大为原来的 {avatar_model_scale:g} 倍，攻速 +{avatar_attack_speed}%、"
+            f"主动·天神下凡：献祭 {avatar_life_cost}% 当前生命；|n"
+            f"{avatar_duration} 秒内进入天神下凡形态：|n"
+            "魔法免疫、神圣护甲、混乱攻击；|n"
+            f"攻击速度 +{avatar_attack_speed}%，"
             f"移动速度 +{avatar_move_speed}%。"
         )
     )
@@ -297,17 +299,17 @@ def build(out_path):
         WING_HEADER_ARTIFACT
         + "移动速度：最大|n"
         + wing_passive(
-            "献祭：500 范围内敌人每 0.5 秒受到最高属性×0.5 魔法伤害。|n"
+            "献祭：500 范围内敌人每 0.5 秒|n"
+            "受到最高属性×0.5 魔法伤害。|n"
         )
         + wing_active(
-            f"主动·灰烬雷暴：对 {int(_C['ash_radius'])} 范围内敌人造成 "
-            f"{int(_C['ash_damage'])}+最高属性×{_C['ash_stat_mult']:g} 魔法伤害"
-            f"并减速 8 秒，自身回复 {int(_C['ash_heal'])}+"
+            f"主动·灰烬雷暴：对 {int(_C['ash_radius'])} 范围内敌人造成|n"
+            f"{int(_C['ash_damage'])}+最高属性×{_C['ash_stat_mult']:g} 魔法伤害，|n"
+            "并减速 8 秒；|n"
+            f"自身回复 {int(_C['ash_heal'])}+"
             f"最高属性×{_C['ash_heal_stat_mult']:g} 生命。|n"
-        )
-        + wing_active(
-            f"1 秒后追加 {int(_C['ash_wave_count'])} 段落雷，"
-            f"每段 {int(_C['ash_wave_damage'])}+最高属性；"
+            f"1 秒后追加 {int(_C['ash_wave_count'])} 段落雷，|n"
+            f"每段 {int(_C['ash_wave_damage'])}+最高属性；|n"
             f"冷却 {int(_C['ash_cd'])} 秒，耗魔 {int(_C['ash_mana'])}。"
         )
         + "|n|n"
@@ -315,9 +317,13 @@ def build(out_path):
     )
     star_desc = (
         "移动速度：最大。|n"
-        + wing_passive("献祭：敌人每 0.5 秒受到最高属性×0.5 魔法伤害。|n")
+        + wing_passive(
+            "献祭：敌人每 0.5 秒|n"
+            "受到最高属性×0.5 魔法伤害。|n"
+        )
         + wing_active(
-            "主动·灰烬雷暴：范围伤害并减速，随后追加 3 段落雷；"
+            "主动·灰烬雷暴：范围伤害并减速，|n"
+            "随后追加 3 段落雷；|n"
             f"冷却 {int(_C['ash_cd'])} 秒，耗魔 {int(_C['ash_mana'])}。"
         )
     )

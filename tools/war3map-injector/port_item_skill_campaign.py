@@ -140,32 +140,33 @@ WARGLAIVE_ITEM_TOOLTIP = (
     "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
     "|cff5ddf26" + WGL.JUDGMENT_NAME + "\uff1a"
     + WGL.JUDGMENT_DESCRIPTION + "|r|n"
-    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709"
-    " 2% \u51e0\u7387\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002"
-    "|r|n"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a|n"
+    "\u57fa\u7840\u653b\u51fb\u6709 2% \u51e0\u7387"
+    "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
     "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
     "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r|n|n"
     "|cffffcc00\u8fd9\u662f\u5361\u591a\u96f7\u5f3a\u5927\u800c\u53ef\u6016"
-    "\u7684\u6076\u9b54\u730e\u624b\u7684\u6807\u5fd7\u6027\u6b66\u5668\u3002"
-    "\u5203\u950b\u7ecf\u8fc7\u90aa\u80fd\u953b\u9020\uff0c\u81f3\u4eca"
-    "\u4ecd\u71c3\u70e7\u7740\u6c38\u4e0d\u7184\u706d\u7684\u90aa\u7130\u3002"
-    "|r"
+    "\u7684\u6076\u9b54\u730e\u624b\u7684\u6807\u5fd7\u6027\u6b66\u5668\u3002|n"
+    "\u5203\u950b\u7ecf\u8fc7\u90aa\u80fd\u953b\u9020\uff0c|n"
+    "\u81f3\u4eca\u4ecd\u71c3\u70e7\u7740\u6c38\u4e0d\u7184\u706d\u7684\u90aa\u7130\u3002|r"
 )
 WARGLAIVE_ITEM_DESCRIPTION = (
     "\u654f\u6377 +15\u3002|n"
     "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
     "|cff5ddf26" + WGL.JUDGMENT_NAME + "\uff1a"
     + WGL.JUDGMENT_DESCRIPTION + "|r|n"
-    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709"
-    " 2% \u6982\u7387\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002"
-    "|r|n"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a|n"
+    "\u57fa\u7840\u653b\u51fb\u6709 2% \u6982\u7387"
+    "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
     "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
     "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r"
 )
 WARGLAIVE_CHARGE_DESCRIPTION = (
-    "向目标方向雷霆冲锋，对沿途命中的敌人造成 3×敏捷 的伤害。|n"
+    "向目标方向雷霆冲锋，|n"
+    "对沿途命中的敌人造成 3×敏捷 的伤害。|n"
     "冲锋距离：100 + 敏捷×10，最高 2000。|n"
-    "每命中 1 个不同敌人，攻击力 +15，最多 20 层，持续 7 秒。"
+    "每命中 1 个不同敌人，攻击力 +15，|n"
+    "最多 20 层，持续 7 秒。"
 )
 
 FROSTMOURNE_ACTIVE_ICON = (
@@ -177,27 +178,42 @@ FROSTMOURNE_ITEM_TOOLTIP = (
     "+30 攻击力|n"
     "+50% 攻击速度|n"
     "+100% 魔法恢复|n"
-    "|cff5ddf26霜冻新星：普通攻击有 30% 概率触发，"
-    "对 250 范围内敌人造成 100 点伤害，"
+    "|cff5ddf26霜冻新星：普通攻击有 30% 概率触发。|n"
+    "对 250 范围内敌人造成 100 点伤害。|n"
     "主目标额外受到 50 点伤害并减速 4 秒。|r|n"
-    "|cff5ddf26噬魂：击杀敌人有 5% 概率永久 +1 力量，击杀英雄时为 50%。|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有 5% 概率永久 +1 力量。|n"
+    "击杀英雄时为 50%。|r|n"
     "|cff66ccff装备后获得技能：冰封践踏（D）。|r|n|n"
-    "|cffffcc00巫妖王的低语凝成寒霜。凡被剑锋吞噬的灵魂，"
+    "|cffffcc00巫妖王的低语凝成寒霜。|n"
+    "凡被剑锋吞噬的灵魂，|n"
     "都将在永恒的冰狱中继续哀嚎。|r"
 )
 FROSTMOURNE_ITEM_DESCRIPTION = (
-    "攻击力 +30，攻击速度 +50%，魔法恢复 +100%。|n"
-    "|cff5ddf26霜冻新星：普通攻击有 30% 概率造成范围伤害与减速。|r|n"
-    "|cff5ddf26噬魂：击杀敌人有 5% 概率永久 +1 力量，击杀英雄时为 50%。|r|n"
+    "攻击力 +30。|n"
+    "攻击速度 +50%。|n"
+    "魔法恢复 +100%。|n"
+    "|cff5ddf26霜冻新星：普通攻击有 30% 概率触发。|n"
+    "对 250 范围内敌人造成 100 点伤害。|n"
+    "主目标额外受到 50 点伤害并减速 4 秒。|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有 5% 概率永久 +1 力量。|n"
+    "击杀英雄时为 50%。|r|n"
     "|cff66ccff装备后获得技能：冰封践踏（D）。|r"
 )
 FROSTMOURNE_ACTIVE_TOOLTIP = (
     "消耗当前生命 20%（不会致死）。|n"
-    "对 750 范围内敌人造成 100 + 4×力量 的伤害，越靠近中心效果越强。|n"
-    "核心 0～300：冰冻 6 秒，同时附加冰缓 60%，共持续 9 秒，伤害 100%。|n"
-    "中环 300～550：冰冻 4 秒，同时附加冰缓 40%，共持续 6 秒，伤害 70%。|n"
-    "外环 550～750：冰冻 2 秒，同时附加冰缓 20%，共持续 3 秒，伤害 40%。|n"
-    "建筑只承受冰冻。空中单位不冰冻，但仍受伤害和减速。|n"
+    "对 750 范围内敌人造成 100 + 4×力量 的伤害，|n"
+    "越靠近中心效果越强。|n"
+    "核心 0～300：冰冻 6 秒。|n"
+    "同时附加冰缓 60%，共持续 9 秒。|n"
+    "伤害 100%。|n"
+    "中环 300～550：冰冻 4 秒。|n"
+    "同时附加冰缓 40%，共持续 6 秒。|n"
+    "伤害 70%。|n"
+    "外环 550～750：冰冻 2 秒。|n"
+    "同时附加冰缓 20%，共持续 3 秒。|n"
+    "伤害 40%。|n"
+    "建筑只承受冰冻。|n"
+    "空中单位不冰冻，但仍受伤害和减速。|n"
     "魔法免疫单位会被冻结，但不会受到伤害。"
 )
 
@@ -764,7 +780,10 @@ def prepare_jass_item_scripts(
 
 
 def build_tables(
-    work: Path, campaign: Path, wing_sources: dict[str, Path]
+    work: Path,
+    campaign: Path,
+    wing_sources: dict[str, Path],
+    extra_object_sources: dict[str, list[Path]] | None = None,
 ) -> tuple[int, int]:
     try:
         items = casc_item_rows()
@@ -852,6 +871,24 @@ def build_tables(
     custom_item_aliases.update(
         (ident, clean_name(name)) for ident, name in ITEM_NAMES.items()
     )
+
+    # Extra single-map object files (talent/synthesis/workshop objects) are
+    # merged after the browser table is normally built. Scan them here so
+    # names such as "神器工坊部署核心" are addressable by the existing
+    # additem command in the resulting map.
+    for extension, paths in (extra_object_sources or {}).items():
+        if extension not in ("w3a", "w3t"):
+            continue
+        for path in paths:
+            for ident, name in object_names(path, extension).items():
+                if not name:
+                    continue
+                cleaned = clean_name(name)
+                if extension == "w3t":
+                    custom_items[ident] = cleaned
+                else:
+                    custom_skills[ident] = cleaned
+
     item_by_id = {ident: (flag, ident, name) for flag, ident, name in items}
     for ident, name in sorted(custom_items.items()):
         if ident in standard_items:

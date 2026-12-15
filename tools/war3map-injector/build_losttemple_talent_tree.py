@@ -162,8 +162,14 @@ ICON_BALANCED_ATTRIBUTE = (
 )
 ICON_MOVEMENT = r"ReplaceableTextures\CommandButtons\BTNBlink.dds"
 ICON_TALENT = r"ReplaceableTextures\CommandButtons\BTNTomeRed.blp"
-ICON_SYNTHESIS = (
-    r"ReplaceableTextures\CommandButtons\BTNEnchantedGemstone.blp"
+ICON_SECRET_STONE = (
+    r"ReplaceableTextures\CommandButtons\BTNPhilosophersStone.blp"
+)
+ICON_WORKSHOP_CORE = (
+    r"ReplaceableTextures\CommandButtons\BTNPeon.blp"
+)
+ICON_WORKSHOP_PLANNER = (
+    r"ReplaceableTextures\CommandButtons\BTNPeon.blp"
 )
 ICON_CLEAVE = (
     r"ReplaceableTextures\CommandButtons\BTNCleavingAttack.blp"
@@ -237,26 +243,31 @@ BACKPACK_NAME = "背包"
 BACKPACK_TOOLTIP = "点击打开背包，可存放额外物品。"
 BACKPACK_DESCRIPTION = "背包"
 SEALED_PENALTY_DESCRIPTION = (
-    "|cffff4444封印反噬：最大生命 -400，最大魔法 -200，全属性 -5。|r|n"
+    "|cffff4444封印反噬：最大生命 -400，|n"
+    "最大魔法 -200，全属性 -5。|r|n"
 )
 SEALED_HAND_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
     "智力 +5|n"
-    "|cff5ddf26弱化死亡之指：对英雄造成 智力×5 伤害；"
+    "|cff5ddf26弱化死亡之指：|n"
+    "对英雄造成 智力×5 伤害；|n"
     "对非英雄造成 智力×10 伤害。|r|n"
-    "|cff5ddf26弱化重击：攻击时有 4% 概率造成 300 点"
-    "额外伤害并眩晕。|r|n"
-    "|cff5ddf26夺魂：死亡之指击杀英雄时永久 +1 智力；|r|n"
-    "|cff5ddf26击杀等级≥8 或最大生命≥2000 的强敌时，"
+    "|cff5ddf26弱化重击：|n"
+    "攻击时有 4% 概率造成 300 点额外伤害并眩晕。|r|n"
+    "|cff5ddf26夺魂：死亡之指击杀英雄时永久 +1 智力。|r|n"
+    "|cff5ddf26击杀等级≥8，|n"
+    "或最大生命≥2000 的强敌时，|n"
     "有 5% 概率永久 +1 智力。|r|n"
     "|cff66ccff装备后获得技能：死亡之指（F）。|r"
 )
 SEALED_GLAIVE_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
     "敏捷 +10|n"
     "|cff5ddf26攻击速度 +30%。|r|n"
-    "|cff5ddf26封印裂波：普通攻击 15%，"
+    "|cff5ddf26封印裂波：普通攻击 15%，|n"
     "攻击英雄 30%，暴击 30%。|r|n"
-    "|cff5ddf26裂波对路径敌人造成 50 + 敏捷×50% 伤害。|r|n"
-    "|cff5ddf26邪魂淬炼：基础攻击有 2% 概率永久 +1 敏捷。|r|n"
+    "|cff5ddf26裂波对路径敌人造成 50 点基础伤害，|n"
+    "并额外造成敏捷×50% 的伤害。|r|n"
+    "|cff5ddf26邪魂淬炼：|n"
+    "基础攻击有 2% 概率永久 +1 敏捷。|r|n"
     "不提供雷霆冲锋。"
 )
 SEALED_FROST_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
@@ -264,9 +275,10 @@ SEALED_FROST_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
     "攻击速度 +25%|n"
     "魔法回复 +50%|n"
     "|cff5ddf26封印霜冻新星：普通攻击有 15% 概率触发；|r|n"
-    "|cff5ddf26对 250 范围敌人造成 50 + 力量×2 伤害"
+    "|cff5ddf26对 250 范围敌人造成 50 + 力量×2 伤害，|n"
     "并减速 4 秒。|r|n"
-    "|cff5ddf26噬魂：击杀普通敌人有 2% 概率永久 +1 力量；|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有 2% 概率|n"
+    "永久 +1 力量；|r|n"
     "|cff5ddf26击杀英雄时为 25%。|r|n"
     "不提供冰封践踏。"
 )
@@ -832,16 +844,15 @@ def inciting_totem_item_entry() -> dict[str, object]:
         "|cffaeaeae携带时强化周围友方建筑|r|n|n"
         "|cfff23333部署工程机器人|r|n"
         "召唤工程机器人，持续 120 秒。|n"
-        "机器人可以建造 Alpha 工程枢纽与工程防御塔，"
-        "并自动施放狂乱。|n|n"
+        "机器人可以建造 Alpha 工程枢纽与工程防御塔，|n"
+        "并自动施放奋斗。|n|n"
         "|cff66ccff煽动光环|r|n"
         "周围 900 范围内友方建筑攻击速度 +50%。|n|n"
         "|cff66ccff科技权限|r|n"
-        "解锁 Delta 与 Alpha 防御科技。"
-    )
-    tooltip += (
-        "\n|cff66ccff机器人规格|r\n"
-        "每名玩家最多 1 台；每次携带 20 黄金或木材，"
+        "解锁 Delta 与 Alpha 防御科技。|n|n"
+        "|cff66ccff机器人规格|r|n"
+        "每名玩家最多 1 台；|n"
+        "每次携带 20 黄金或木材，|n"
         "采金耗时 0.75 秒，伐木伤害 2，移动速度 270。"
     )
     return {
@@ -868,16 +879,16 @@ def excellent_inciting_totem_item_entry() -> dict[str, object]:
         "|cffaeaeae最终强化后的工程核心|r|n|n"
         "|cfff23333部署工程机器人|r|n"
         "召唤卓越工程机器人，持续 180 秒，冷却 20 秒。|n"
-        "机器人可以建造、修理、采集黄金与木材，并自动施放狂乱。|n|n"
+        "机器人可以建造、修理、采集黄金与木材，|n"
+        "并自动施放奋斗。|n|n"
         "|cff66ccff卓越煽动光环|r|n"
         "周围 900 范围内友方建筑攻击速度 +100%。|n|n"
         "|cff66ccff科技权限|r|n"
-        "解锁 Sigma、卓越与 Omega 防御科技。"
-    )
-    tooltip += (
-        "\n|cff66ccff机器人规格|r\n"
-        "每名玩家最多 2 台；首次召唤会清除已有 Alpha 机器人。"
-        "每次携带 30 黄金或木材，采金耗时 0.5 秒，"
+        "解锁 Sigma、卓越与 Omega 防御科技。|n|n"
+        "|cff66ccff机器人规格|r|n"
+        "每名玩家最多 2 台；|n"
+        "首次召唤会清除已有 Alpha 机器人。|n"
+        "每次携带 30 黄金或木材，采金耗时 0.5 秒，|n"
         "伐木伤害 3，移动速度 320。"
     )
     return {
@@ -903,19 +914,20 @@ def excellent_inciting_totem_item_entry() -> dict[str, object]:
     }
 
 
+SYNTHESIS_STONE_LORE = (
+    "天赋觉醒时骤然出现的奇异石头。|n"
+    "敲击石面，隐约可见“赫拉迪克方块”的古纹。"
+)
+
+
 def synthesis_ability_entry() -> dict[str, object]:
-    description = (
-        "\u5929\u8d4b\u89c9\u9192\u65f6\u9aa4\u7136\u51fa\u73b0\u7684"
-        "\u5947\u5f02\u77f3\u5934\u3002|n"
-        "\u6572\u51fb\u77f3\u9762\uff0c\u9690\u7ea6\u53ef\u89c1"
-        "\u201c\u8d6b\u62c9\u8fea\u514b\u65b9\u5757\u201d\u7684\u53e4\u7eb9\u3002"
-    )
+    description = SYNTHESIS_STONE_LORE
     return ability_entry(
         SYNTHESIS.STONE_ABILITY_ID,
         "ANcl",
         "\u79d8\u77f3",
         description,
-        icon=ICON_SYNTHESIS,
+        icon=ICON_SECRET_STONE,
         extra=[
             mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
             mod("Ncl2", 0, level=1, column=2),
@@ -930,22 +942,8 @@ def synthesis_ability_entry() -> dict[str, object]:
     )
 
 
-def synthesis_marker_entry() -> dict[str, object]:
-    return attribute_entry(
-        SYNTHESIS.UNLOCK_MARKER_ID,
-        "Synthesis Unlock",
-        ICON_SYNTHESIS,
-        (0, 0, 0),
-    )
-
-
 def synthesis_stone_item_entry() -> dict[str, object]:
-    tooltip = (
-        "\u5929\u8d4b\u89c9\u9192\u65f6\u9aa4\u7136\u51fa\u73b0\u7684"
-        "\u5947\u5f02\u77f3\u5934\u3002|n"
-        "\u6572\u51fb\u77f3\u9762\uff0c\u9690\u7ea6\u53ef\u89c1"
-        "\u201c\u8d6b\u62c9\u8fea\u514b\u65b9\u5757\u201d\u7684\u53e4\u7eb9\u3002"
-    )
+    tooltip = SYNTHESIS_STONE_LORE
     return {
         "old": "engs",
         "new": SYNTHESIS.STONE_ITEM_ID,
@@ -956,17 +954,237 @@ def synthesis_stone_item_entry() -> dict[str, object]:
             mod("ides", tooltip),
             mod("iabi", SYNTHESIS.STONE_ABILITY_ID),
             mod("icid", SYNTHESIS.STONE_ABILITY_ID),
-            mod("iico", ICON_SYNTHESIS),
+            mod("iico", ICON_SECRET_STONE),
             mod("icla", "Miscellaneous"),
             mod("ilev", 0),
             mod("igol", 0),
-            mod("ihtp", 1),
+            mod("ihtp", 75),
             mod("iusa", 1),
-            mod("idro", 0),
+            mod("iuse", 0),
+            mod("idro", 1),
+            mod("idrp", 0),
+            mod("iper", 0),
             mod("ipaw", 0),
+            mod("ipow", 0),
             mod("isel", 0),
         ],
     }
+
+
+def _workshop_icon(icon_key: str) -> str:
+    wing_config = importlib.import_module(WING_CONFIG)
+    return str(wing_config.ICONS[icon_key])
+
+
+def workshop_display_item_entries(
+    recipes: list[SYNTHESIS.Recipe] | None = None,
+    standard_item_names: dict[str, str] | None = None,
+) -> list[dict[str, object]]:
+    active = recipes or SYNTHESIS.load_recipes()
+    if standard_item_names is None:
+        standard_item_names = (
+            SYNTHESIS.load_standard_item_names("reforged")
+        )
+    entries: list[dict[str, object]] = []
+
+    def append_entry(
+        display_id: str,
+        output_id: str,
+        display_name: str,
+        icon: str,
+    ) -> None:
+        tooltip = SYNTHESIS.render_display_item_tooltip(
+            active,
+            output_id,
+            standard_item_names,
+        )
+        entries.append(
+            {
+                "old": "engs",
+                "new": display_id,
+                "mods": [
+                    mod("unam", display_name),
+                    mod("utip", display_name),
+                    mod("utub", tooltip),
+                    mod("ides", tooltip),
+                    mod("iabi", ""),
+                    mod("icid", ""),
+                    mod("iico", icon),
+                    mod("icla", "Miscellaneous"),
+                    mod("ilev", 0),
+                    mod("igol", 0),
+                    mod("ilum", 0),
+                    mod("ihtp", 1),
+                    mod("iusa", 0),
+                    mod("iuse", 0),
+                    mod("idro", 0),
+                    mod("idrp", 0),
+                    mod("iper", 0),
+                    mod("ipaw", 0),
+                    mod("ipow", 0),
+                    mod("isel", 0),
+                    mod("isto", 0, O.T_INT),
+                    mod("isit", 0, O.T_INT),
+                    mod("istr", 0, O.T_INT),
+                    mod("isst", 0, O.T_INT),
+                ],
+            }
+        )
+
+    for output_id in (
+        *SYNTHESIS.PROGRESSION_FORMULA_OUTPUTS,
+        *SYNTHESIS.ARTIFACT_FORMULA_OUTPUTS,
+    ):
+        display_id = SYNTHESIS.FORMULA_DISPLAY_SPECS[output_id][0]
+        display_name = SYNTHESIS.display_item_name(
+            output_id,
+            standard_item_names,
+        )
+        icon = SYNTHESIS.FORMULA_DISPLAY_SPECS[output_id][2]
+        append_entry(display_id, output_id, display_name, icon)
+    for (output_id, display_name, icon_key), display_id in zip(
+        SYNTHESIS.WING_OUTPUT_SPECS,
+        SYNTHESIS.WORKSHOP_GALLERY_ITEM_IDS,
+    ):
+        append_entry(
+            display_id,
+            output_id,
+            display_name,
+            _workshop_icon(icon_key),
+        )
+    return entries
+
+
+def workshop_menu_open_ability_entry() -> dict[str, object]:
+    return ability_entry(
+        SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
+        "ANcl",
+        "选择工坊规划师",
+        "选择本玩家的工坊规划师。|n没有时会在英雄身边创建一名。",
+        icon=ICON_WORKSHOP_CORE,
+        extra=[
+            mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
+            mod("Ncl2", 0, O.T_INT, level=1, column=2),
+            mod("Ncl3", 1, O.T_INT, level=1, column=3),
+            mod("Ncl4", 0.0, O.T_UNREAL, level=1, column=4),
+            mod("Ncl5", 0, O.T_INT, level=1, column=5),
+            mod("Ncl6", "workshopmenuopen", level=1, column=6),
+            mod("acdn", 1.0, O.T_UNREAL, level=1),
+            mod("amcs", 0, O.T_INT, level=1),
+            mod("acat", "", O.T_STRING),
+        ],
+    )
+
+
+def workshop_core_item_entry() -> dict[str, object]:
+    tooltip = (
+        "|cffff8c00永久物品|r|n"
+        "使用后不会消耗。|n|n"
+        "|cff66ccff选择工坊规划师|r|n"
+        "使用后选中本玩家的工坊规划师。|n"
+        "没有时会在英雄身边创建一名。|n"
+        "规划师拥有七座工坊的原版建造命令，|n"
+        "建造不限制数量。"
+    )
+    return {
+        "old": "engs",
+        "new": SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
+        "mods": [
+            mod("unam", "|cffff8c00神器工坊部署核心|r"),
+            mod("utip", "神器工坊部署核心"),
+            mod("utub", tooltip),
+            mod("ides", tooltip),
+            mod("iabi", SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID),
+            mod("icid", SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID),
+            mod("iico", ICON_WORKSHOP_CORE),
+            mod("icla", "Miscellaneous"),
+            mod("ilev", 0),
+            mod("igol", 0),
+            mod("ihtp", 75),
+            mod("iusa", 1),
+            mod("iuse", 0),
+            mod("idro", 1),
+            mod("idrp", 0),
+            mod("iper", 0),
+            mod("ipaw", 0),
+            mod("ipow", 0),
+            mod("isel", 0),
+        ],
+    }
+
+
+def workshop_unit_entries() -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    for spec in SYNTHESIS.WORKSHOP_SHOP_SPECS:
+        entries.append(
+            {
+                "old": SYNTHESIS.WORKSHOP_BASE_UNIT_ID,
+                "new": spec.unit_id,
+                "mods": [
+                    mod("unam", spec.name),
+                    mod("utip", spec.name),
+                    mod("utub", spec.description),
+                    mod("uico", spec.icon),
+                    mod("umdl", spec.model),
+                    mod("usca", spec.model_scale, O.T_REAL),
+                    mod("uabi", "Aneu,Apit"),
+                    mod("utyp", "Mechanical"),
+                    mod("urac", "human"),
+                    mod("usei", ",".join(spec.items)),
+                    mod(
+                        "upat",
+                        SYNTHESIS.WORKSHOP_PATHING_TEXTURE,
+                    ),
+                    mod(
+                        "ucol",
+                        SYNTHESIS.WORKSHOP_COLLISION_SIZE,
+                        O.T_UNREAL,
+                    ),
+                    mod("upar", ""),
+                    mod(
+                        "upap",
+                        SYNTHESIS.WORKSHOP_PREVENT_PLACEMENT,
+                    ),
+                    mod("ugol", 0, O.T_INT),
+                    mod("ulum", 0, O.T_INT),
+                    mod("ureq", ""),
+                    mod("urqc", 0, O.T_INT),
+                    mod("uupt", ""),
+                    mod("upgr", ""),
+                ],
+            }
+        )
+    entries.append(
+        {
+            "old": "hpea",
+            "new": SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,
+            "mods": [
+                mod("unam", "工坊规划师"),
+                mod("utip", "工坊规划师"),
+                mod(
+                    "utub",
+                    "选择原版建造命令放置物品工坊。|n"
+                    "可重复建造任意数量的工坊。",
+                ),
+                mod("uico", ICON_WORKSHOP_PLANNER),
+                mod("uabi", "Ahar,Ahrp,Avul"),
+                mod("utyp", "Peon"),
+                mod(
+                    "ubui",
+                    ",".join(SYNTHESIS.WORKSHOP_UNIT_IDS),
+                ),
+                mod("umvs", 522, O.T_INT),
+                mod("ufoo", 0, O.T_INT),
+                mod("ugol", 0, O.T_INT),
+                mod("ulum", 0, O.T_INT),
+                mod("ureq", ""),
+                mod("urqc", 0, O.T_INT),
+                mod("uupt", ""),
+                mod("upgr", ""),
+            ],
+        }
+    )
+    return entries
 
 
 def sealed_artifact_ability_entries() -> list[dict[str, object]]:
@@ -985,16 +1203,19 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         for _cooldown, _mana in finger_levels
     ]
     judgment_description = (
-        "普通攻击有 15% 概率触发；攻击英雄时 30%，暴击时 30%。"
-        "释放一道邪焰裂波，对路径上的所有敌人造成 50 点基础伤害，"
-        "并额外造成等同于敏捷 50% 的伤害。"
+        "普通攻击有 15% 概率触发；|n"
+        "攻击英雄时 30%，暴击时 30%。|n"
+        "释放一道邪焰裂波，对路径上的所有敌人|n"
+        "造成 50 点基础伤害，并额外造成|n"
+        "等同于敏捷 50% 的伤害。"
     )
     finger_icon = (
         r"ReplaceableTextures\CommandButtons"
         r"\BTNCorpseExplode.blp"
     )
     finger_tip = (
-        "对英雄造成 智力×5 点伤害，对非英雄单位造成 智力×10 点伤害。"
+        "对英雄造成 智力×5 点伤害，|n"
+        "对非英雄单位造成 智力×10 点伤害。"
     )
     finger_targets = (
         "air,ground,hero,nonhero,ancient,nonancient,"
@@ -1152,8 +1373,9 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             "AUfn",
             "封印霜冻新星",
             (
-                "普通攻击有 15% 概率释放霜冻新星，对 250 范围敌人"
-                "造成 50 + 2×力量 的伤害并减速 4 秒。"
+                "普通攻击有 15% 概率释放霜冻新星。|n"
+                "对 250 范围敌人造成 50 + 2×力量 伤害，|n"
+                "并减速 4 秒。"
             ),
             icon=ICON_FROST,
             extra=[
@@ -1176,7 +1398,8 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             "ANcl",
             "使用解封符",
             (
-                "点击后消耗，将一件封印神器原位替换为对应的完整神器。"
+                "点击后消耗，将一件封印神器|n"
+                "原位替换为对应的完整神器。|n"
                 "多件封印神器或已有其他神器时不会消耗。"
             ),
             icon=ICON_TALENT,
@@ -1332,7 +1555,7 @@ def artifact_contract_talent_entries() -> list[dict[str, object]]:
             "T504",
             "时之回响",
             ICON_COOLDOWN,
-            "施放主动技能后，该技能剩余冷却时间额外减少 5 秒。",
+            "施放主动技能后，|n该技能剩余冷却时间额外减少 5 秒。",
         ),
         marker_talent_entry(
             "T505",
@@ -1414,7 +1637,10 @@ def build_entries(
         book_entry(
             node_id(0, 2),
             "阴阳调和",
-            "最大生命 +100，最大魔法 +50，生命恢复 +4/秒，魔法恢复 +1.5/秒。",
+            (
+                "最大生命 +100，最大魔法 +50，|n"
+                "生命恢复 +4/秒，魔法恢复 +1.5/秒。"
+            ),
             [child_id(i) for i in range(4, 8)],
             icon=ICON_BALANCE,
         ),
@@ -1439,25 +1665,38 @@ def build_entries(
             node_id(2, 0),
             "力破千军",
             ICON_CLEAVE,
-            "仅近战普通攻击生效。对主目标周围 350 范围敌人造成本次伤害的 20%。",
+            (
+                "仅近战普通攻击生效。|n"
+                "对主目标周围 350 范围敌人|n"
+                "造成本次伤害的 20%。"
+            ),
         ),
         marker_talent_entry(
             node_id(2, 1),
             "破势追击",
             ICON_BREAKTHROUGH,
-            "连续攻击同一目标时，每层攻击速度 +7%，最多 5 层。"
-            "满 5 层后的下一次同目标攻击触发 250 范围战争践踏，"
-            "造成 90 点伤害并眩晕 1 秒，同时清空层数。"
-            "切换目标或停手 3 秒会断连。",
+            (
+                "连续攻击同一目标时，|n"
+                "每层攻击速度 +7%，最多 5 层。|n"
+                "满 5 层后的下一次同目标攻击|n"
+                "触发 250 范围战争践踏，|n"
+                "造成 90 点伤害并眩晕 1 秒，|n"
+                "同时清空层数。|n"
+                "切换目标或停手 3 秒会断连。"
+            ),
         ),
         marker_talent_entry(
             node_id(2, 2),
             "燃灰",
             ICON_INCINERATE,
-            "连续攻击同一目标时叠加燃灰，最多 5 层；"
-            "每次攻击追加层数×6 点伤害。"
-            "带燃灰效果的目标死亡时，对周围 250 范围造成 120 点伤害。"
-            "切换目标或停手 4 秒会断连。",
+            (
+                "连续攻击同一目标时叠加燃灰，|n"
+                "最多 5 层。|n"
+                "每次攻击追加层数×6 点伤害。|n"
+                "带燃灰效果的目标死亡时，|n"
+                "对周围 250 范围造成 120 点伤害。|n"
+                "切换目标或停手 4 秒会断连。"
+            ),
         ),
         ability_entry(
             node_id(3, 0),
@@ -1564,7 +1803,10 @@ def build_entries(
             child_id(10),
             "AIvx",
             "攻击吸血 +20%",
-            "普通攻击对主目标造成伤害时，恢复实际伤害的 20% 生命。",
+            (
+                "普通攻击对主目标造成伤害时，|n"
+                "恢复实际伤害的 20% 生命。"
+            ),
             icon=ICON_VAMPIRIC,
             extra=[mod("Ivam", 0.20, O.T_UNREAL, level=1, column=1)],
         ),
@@ -1634,11 +1876,13 @@ def build_entries(
                     updated_mods.append(
                         mod(
                             "aub1",
-                            "召唤卓越工程机器人，持续 180 秒，冷却 20 秒，"
-                            "每名玩家最多 2 台。"
-                            "首次召唤会清除已有 Alpha 机器人。"
-                            "每次携带 30 黄金或木材，采金耗时 0.5 秒，"
-                            "伐木伤害 3，移动速度 320。",
+                            (
+                                "召唤卓越工程机器人，持续 180 秒，冷却 20 秒。|n"
+                                "每名玩家最多 2 台；|n"
+                                "首次召唤会清除已有 Alpha 机器人。|n"
+                                "每次携带 30 黄金或木材，采金耗时 0.5 秒，|n"
+                                "伐木伤害 3，移动速度 320。"
+                            ),
                             level=1,
                         )
                     )
@@ -1662,8 +1906,8 @@ def build_entries(
         ])
     if item_synthesis:
         entries.extend([
-            synthesis_marker_entry(),
             synthesis_ability_entry(),
+            workshop_menu_open_ability_entry(),
         ])
     return entries
 
@@ -1802,6 +2046,7 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
 def build_item_entries(
     artifact_contract: bool = False,
     item_synthesis: bool = False,
+    standard_item_names: dict[str, str] | None = None,
 ) -> list[dict[str, object]]:
     entries = [
         backpack_entry(
@@ -1815,8 +2060,20 @@ def build_item_entries(
         entries.append(inciting_totem_item_entry())
         entries.append(excellent_inciting_totem_item_entry())
     if item_synthesis:
-        entries.append(synthesis_stone_item_entry())
+        entries.extend([
+            synthesis_stone_item_entry(),
+            workshop_core_item_entry(),
+            *workshop_display_item_entries(
+                standard_item_names=standard_item_names,
+            ),
+        ])
     return entries
+
+
+def build_unit_entries(
+    item_synthesis: bool = False,
+) -> list[dict[str, object]]:
+    return workshop_unit_entries() if item_synthesis else []
 
 
 def doctor_object(entry: dict[str, object]) -> tuple:
@@ -1838,6 +2095,8 @@ def write_talent_objects(
     inciting_aura_buff_id: str = INCITING_AURA_BUFF_ID,
     excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
     item_synthesis: bool = False,
+    unit_path: Path | None = None,
+    standard_item_names: dict[str, str] | None = None,
 ) -> None:
     data = DOBJ.write_objects_bytes(
         3,
@@ -1862,6 +2121,7 @@ def write_talent_objects(
             for entry in build_item_entries(
                 artifact_contract,
                 item_synthesis,
+                standard_item_names,
             )
         ],
         False,
@@ -1881,12 +2141,23 @@ def write_talent_objects(
         False,
     )
     buff_path.write_bytes(buff_data)
+    if unit_path is not None:
+        unit_data = DOBJ.write_objects_bytes(
+            2,
+            [
+                doctor_object(entry)
+                for entry in build_unit_entries(item_synthesis)
+            ],
+            False,
+        )
+        unit_path.write_bytes(unit_data)
 
 
 def prepare_artifact_contract_script(
     work: Path,
     *,
     item_synthesis: bool = False,
+    standard_item_names: dict[str, str] | None = None,
 ) -> Path:
     target = work / "talent-script"
     shutil.copytree(TALENT_SCRIPT, target)
@@ -1906,6 +2177,7 @@ def prepare_artifact_contract_script(
         target,
         enabled=item_synthesis,
         recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
+        standard_item_names=standard_item_names,
     )
     return target
 
@@ -1917,6 +2189,7 @@ def run_full_port(
     talent_ability: Path,
     talent_item: Path,
     talent_buff: Path,
+    talent_unit: Path,
     object_source: Path,
 ) -> None:
     talent_script = prepare_artifact_contract_script(
@@ -1950,6 +2223,8 @@ def run_full_port(
         "w3t=" + str(talent_item),
         "--extra-object",
         "w3h=" + str(talent_buff),
+        "--extra-object",
+        "w3u=" + str(talent_unit),
         "--new-backpack",
         "--new-backpack-panels",
         "inventory,equipment,stats,talents",
@@ -2003,6 +2278,22 @@ def verify(output: Path) -> None:
         for _table, old, new, mods in item_entries
         if new.replace("\0", "")
     }
+    _unit_version, unit_entries, _unit_consumed = (
+        DOBJ.read_objects_bytes(
+            unit_data,
+            False,
+            fname="war3map.w3u",
+            with_end=True,
+        )
+    )
+    units = {
+        new.replace("\0", ""): {
+            "old": old.replace("\0", ""),
+            "mods": mods,
+        }
+        for _table, old, new, mods in unit_entries
+        if new.replace("\0", "")
+    }
     _buff_version, buff_entries, _buff_consumed = (
         DOBJ.read_objects_bytes(
             buff,
@@ -2038,13 +2329,156 @@ def verify(output: Path) -> None:
         or synthesis_item_fields.get("icid")
         != SYNTHESIS.STONE_ABILITY_ID
         or synthesis_item_fields.get("iusa") != 1
-        or synthesis_item_fields.get("idro") != 0
+        or synthesis_item_fields.get("iuse") != 0
+        or synthesis_item_fields.get("iper") != 0
+        or synthesis_item_fields.get("idro") != 1
+        or synthesis_item_fields.get("idrp") != 0
+        or synthesis_item_fields.get("ihtp") != 75
+        or synthesis_item_fields.get("iico") != ICON_SECRET_STONE
+        or synthesis_item_fields.get("utub") != SYNTHESIS_STONE_LORE
+        or synthesis_item_fields.get("ides") != SYNTHESIS_STONE_LORE
     ):
         raise SystemExit("synthesis stone fields are incorrect")
     if SYNTHESIS.STONE_ABILITY_ID not in abilities:
         raise SystemExit("synthesis item ability is missing")
-    if SYNTHESIS.UNLOCK_MARKER_ID not in abilities:
-        raise SystemExit("synthesis unlock marker is missing")
+    workshop_core = items.get(SYNTHESIS.WORKSHOP_CORE_ITEM_ID)
+    if workshop_core is None or workshop_core["old"] != "engs":
+        raise SystemExit("workshop deployment core is missing")
+    workshop_core_fields = {
+        m[0]: (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        for m in workshop_core["mods"]
+    }
+    if (
+        workshop_core_fields.get("iabi")
+        != SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID
+        or workshop_core_fields.get("iusa") != 1
+        or workshop_core_fields.get("iuse") != 0
+        or workshop_core_fields.get("idro") != 1
+        or workshop_core_fields.get("idrp") != 0
+        or workshop_core_fields.get("iper") != 0
+        or workshop_core_fields.get("ihtp") != 75
+        or workshop_core_fields.get("iico") != ICON_WORKSHOP_CORE
+        or workshop_core_fields.get("ipow") != 0
+    ):
+        raise SystemExit("workshop deployment core fields are incorrect")
+    if SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID not in abilities:
+        raise SystemExit("workshop menu open ability is missing")
+    planner = units.get(SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID)
+    if planner is None or planner["old"] != "hpea":
+        raise SystemExit("workshop planner unit is missing")
+    planner_fields = {
+        m[0]: (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        for m in planner["mods"]
+    }
+    if (
+        planner_fields.get("ubui")
+        != ",".join(SYNTHESIS.WORKSHOP_UNIT_IDS)
+        or "Peon" not in str(planner_fields.get("utyp", "")).split(",")
+        or "Avul" not in str(planner_fields.get("uabi", "")).split(",")
+        or planner_fields.get("uico") != ICON_WORKSHOP_PLANNER
+    ):
+        raise SystemExit("workshop planner fields are incorrect")
+    for spec in SYNTHESIS.WORKSHOP_SHOP_SPECS:
+        shop = units.get(spec.unit_id)
+        expected_base = SYNTHESIS.WORKSHOP_BASE_UNIT_ID
+        if shop is None or shop["old"] != expected_base:
+            raise SystemExit("workshop unit is missing: " + spec.unit_id)
+        fields = {
+            m[0]: (
+                m[4].decode("utf-8", "replace")
+                if isinstance(m[4], bytes)
+                else m[4]
+            )
+            for m in shop["mods"]
+        }
+        if (
+            fields.get("usei") != ",".join(spec.items)
+            or fields.get("umdl") != spec.model
+            or fields.get("uico") != spec.icon
+            or fields.get("usca") != spec.model_scale
+            or str(fields.get("uabi", "")) != "Aneu,Apit"
+            or "Mechanical" not in str(fields.get("utyp", "")).split(",")
+            or "Avul" in str(fields.get("uabi", "")).split(",")
+            or fields.get("upat")
+            != SYNTHESIS.WORKSHOP_PATHING_TEXTURE
+            or fields.get("ucol")
+            != SYNTHESIS.WORKSHOP_COLLISION_SIZE
+            or fields.get("upar") != ""
+            or fields.get("upap")
+            != SYNTHESIS.WORKSHOP_PREVENT_PLACEMENT
+            or fields.get("utub") != spec.description
+        ):
+            raise SystemExit(
+                "workshop shop fields are incorrect: " + spec.unit_id
+            )
+        if "ussc" in fields:
+            raise SystemExit(
+                "workshop unit overrides Frostmourne selection scale: "
+                + spec.unit_id
+            )
+        for unit_stock in ("usit", "usma", "usrg", "usst"):
+            if unit_stock in fields:
+                raise SystemExit(
+                    "workshop unit overrides item stock: %s: %s"
+                    % (unit_stock, spec.unit_id)
+                )
+
+    display_catalog: dict[str, tuple[str, str]] = {}
+    for output_id in (
+        *SYNTHESIS.PROGRESSION_FORMULA_OUTPUTS,
+        *SYNTHESIS.ARTIFACT_FORMULA_OUTPUTS,
+    ):
+        display_id, display_name, _icon = (
+            SYNTHESIS.FORMULA_DISPLAY_SPECS[output_id]
+        )
+        display_catalog[display_id] = (output_id, display_name)
+    for (output_id, display_name, _icon_key), display_id in zip(
+        SYNTHESIS.WING_OUTPUT_SPECS,
+        SYNTHESIS.WORKSHOP_GALLERY_ITEM_IDS,
+    ):
+        display_catalog[display_id] = (output_id, display_name)
+    active_recipes = SYNTHESIS.load_recipes()
+    for display_id, (output_id, display_name) in display_catalog.items():
+        if display_id not in items:
+            raise SystemExit("display formula item missing: " + display_id)
+        display_fields = {
+            m[0]: (
+                m[4].decode("utf-8", "replace")
+                if isinstance(m[4], bytes)
+                else m[4]
+            )
+            for m in items[display_id]["mods"]
+        }
+        expected_tooltip = SYNTHESIS.render_display_item_tooltip(
+            active_recipes,
+            output_id,
+        )
+        if (
+            display_fields.get("iabi") != ""
+            or display_fields.get("iusa") != 0
+            or display_fields.get("iuse") != 0
+            or display_fields.get("idro") != 0
+            or display_fields.get("icla") != "Miscellaneous"
+            or display_fields.get("unam") != display_name
+            or display_fields.get("utip") != display_name
+            or display_fields.get("utub") != expected_tooltip
+            or display_fields.get("ides") != expected_tooltip
+            or display_fields.get("isto") != 0
+            or display_fields.get("isit") != 0
+            or display_fields.get("istr") != 0
+            or display_fields.get("isst") != 0
+        ):
+            raise SystemExit(
+                "display formula item fields are incorrect: " + display_id
+            )
     inciting_item = items.get(INCITING_TOTEM_ITEM_ID)
     if inciting_item is None or inciting_item["old"] != "eagt":
         raise SystemExit("inciting totem item is missing or has the wrong base")
@@ -2071,6 +2505,11 @@ def verify(output: Path) -> None:
         raise SystemExit("item synthesis runtime switch is not enabled")
     if b"set SYN_RECIPE_COUNT = 0" in script:
         raise SystemExit("item synthesis recipes were not compiled")
+    for marker in (b"function SYN_CreateFormulaQuest",):
+        if marker not in script:
+            raise SystemExit(
+                "workshop runtime marker missing: " + repr(marker)
+            )
     for index in range(HERO_POOL_SIZE):
         for _mode in (False,):
             talent = talent_pool_id(index)
@@ -2178,7 +2617,10 @@ def verify(output: Path) -> None:
         "T102": {
             "spb1": ",".join(child_id(i) for i in range(4, 8)),
             "atp1": "阴阳调和",
-            "aub1": "最大生命 +100，最大魔法 +50，生命恢复 +4/秒，魔法恢复 +1.5/秒。",
+            "aub1": (
+                "最大生命 +100，最大魔法 +50，|n"
+                "生命恢复 +4/秒，魔法恢复 +1.5/秒。"
+            ),
             "aart": ICON_BALANCE,
             "arar": ICON_BALANCE,
         },
@@ -2208,7 +2650,8 @@ def verify(output: Path) -> None:
             "aart": ICON_CLEAVE,
             "arar": ICON_CLEAVE,
             "aub1": (
-                "仅近战普通攻击生效。对主目标周围 350 范围敌人"
+                "仅近战普通攻击生效。|n"
+                "对主目标周围 350 范围敌人|n"
                 "造成本次伤害的 20%。"
             ),
         },
@@ -2218,9 +2661,12 @@ def verify(output: Path) -> None:
             "aart": ICON_BREAKTHROUGH,
             "arar": ICON_BREAKTHROUGH,
             "aub1": (
-                "连续攻击同一目标时，每层攻击速度 +7%，最多 5 层。"
-                "满 5 层后的下一次同目标攻击触发 250 范围战争践踏，"
-                "造成 90 点伤害并眩晕 1 秒，同时清空层数。"
+                "连续攻击同一目标时，|n"
+                "每层攻击速度 +7%，最多 5 层。|n"
+                "满 5 层后的下一次同目标攻击|n"
+                "触发 250 范围战争践踏，|n"
+                "造成 90 点伤害并眩晕 1 秒，|n"
+                "同时清空层数。|n"
                 "切换目标或停手 3 秒会断连。"
             ),
         },
@@ -2230,9 +2676,11 @@ def verify(output: Path) -> None:
             "aart": ICON_INCINERATE,
             "arar": ICON_INCINERATE,
             "aub1": (
-                "连续攻击同一目标时叠加燃灰，最多 5 层；"
-                "每次攻击追加层数×6 点伤害。"
-                "带燃灰效果的目标死亡时，对周围 250 范围造成 120 点伤害。"
+                "连续攻击同一目标时叠加燃灰，|n"
+                "最多 5 层。|n"
+                "每次攻击追加层数×6 点伤害。|n"
+                "带燃灰效果的目标死亡时，|n"
+                "对周围 250 范围造成 120 点伤害。|n"
                 "切换目标或停手 4 秒会断连。"
             ),
         },
@@ -2394,8 +2842,8 @@ def verify(output: Path) -> None:
                 )
             )
     avatar = abilities.get("W024")
-    if avatar is None or avatar[1] != "ANcl":
-        raise SystemExit("Demon Wings avatar must use inert ANcl")
+    if avatar is None or avatar[1] != "AHav":
+        raise SystemExit("Demon Wings avatar must use native AHav")
     avatar_fields = {}
     for m in avatar[2]:
         value = (
@@ -2405,10 +2853,15 @@ def verify(output: Path) -> None:
         )
         avatar_fields[m[0]] = value
         avatar_fields[(m[0], m[2])] = value
-    if avatar_fields.get(("Ncl2", 1)) != 0:
-        raise SystemExit("Demon Wings avatar must be a no-target active")
-    if "abuf" in avatar_fields or "Hav1" in avatar_fields:
-        raise SystemExit("Demon Wings avatar still contains Vampiric Aura data")
+    expected_avatar_buff = "BHav"
+    if avatar_fields.get("abuf") != expected_avatar_buff:
+        raise SystemExit("Demon Wings avatar buff mismatch")
+    for field in ("Hav1", "Hav2", "Hav3", "Hav4"):
+        if (field, 1) not in avatar_fields:
+            raise SystemExit("Demon Wings avatar missing " + field)
+    for field in ("Ncl1", "Ncl2", "Ncl6", "aord", "aani"):
+        if field in avatar_fields:
+            raise SystemExit("Demon Wings avatar still contains ANcl field " + field)
     expected_aura_buffs = {
         "W070": "BUau",
         "W071": "BUav",
@@ -2736,12 +3189,14 @@ def main() -> int:
     talent_ability = work / "talent.w3a"
     talent_item = work / "talent.w3t"
     talent_buff = work / "talent.w3h"
+    talent_unit = work / "talent.w3u"
     write_talent_objects(
         talent_ability,
         talent_item,
         talent_buff,
         artifact_contract=True,
         item_synthesis=True,
+        unit_path=talent_unit,
     )
     run_full_port(
         source,
@@ -2750,6 +3205,7 @@ def main() -> int:
         talent_ability,
         talent_item,
         talent_buff,
+        talent_unit,
         object_source,
     )
     verify(output)

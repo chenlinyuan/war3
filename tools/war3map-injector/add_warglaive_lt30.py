@@ -93,16 +93,15 @@ JUDGMENT_WAVE_NAME = "\u90aa\u7130\u88c2\u6ce2"
 JUDGMENT_DESCRIPTION = (
     "\u666e\u901a\u653b\u51fb\u6709 "
     + str(JUDGMENT_NORMAL_CHANCE)
-    + "% \u6982\u7387\u89e6\u53d1\uff1b\u653b\u51fb\u82f1\u96c4\u65f6 "
+    + "% \u6982\u7387\u89e6\u53d1\uff1b|n\u653b\u51fb\u82f1\u96c4\u65f6 "
     + str(JUDGMENT_HERO_CHANCE)
     + "%\uff0c\u66b4\u51fb\u65f6 "
     + str(JUDGMENT_CRITICAL_CHANCE)
-    + "%\u3002"
-    "\u91ca\u653e\u4e00\u9053"
-    "\u90aa\u7130\u88c2\u6ce2\uff0c\u5bf9\u8def\u5f84\u4e0a\u7684"
-    "\u6240\u6709\u654c\u4eba\u9020\u6210 100 \u70b9\u57fa\u7840\u4f24\u5bb3\uff0c"
-    "\u5e76\u989d\u5916\u9020\u6210\u7b49\u540c\u4e8e\u654f\u6377 100% "
-    "\u7684\u4f24\u5bb3\u3002"
+    + "%\u3002|n"
+    "\u91ca\u653e\u4e00\u9053\u90aa\u7130\u88c2\u6ce2\uff0c|n"
+    "\u5bf9\u8def\u5f84\u4e0a\u7684\u6240\u6709\u654c\u4eba"
+    "\u9020\u6210 100 \u70b9\u57fa\u7840\u4f24\u5bb3\uff0c|n"
+    "\u5e76\u989d\u5916\u9020\u6210\u7b49\u540c\u4e8e\u654f\u6377 100% \u7684\u4f24\u5bb3\u3002"
 )
 ITEM_TOOLTIP = (
     "|cffff8c00\u795e\u5668|r|n|n"
@@ -110,7 +109,8 @@ ITEM_TOOLTIP = (
     "|cff5ddf26" + ATTACK_SPEED_DESCRIPTION + "|r|n"
     "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
     + "|r|n"
-    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709 2% \u51e0\u7387"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a|n"
+    "\u57fa\u7840\u653b\u51fb\u6709 2% \u51e0\u7387"
     "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
     "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r"
 )
@@ -119,8 +119,9 @@ ITEM_DESCRIPTION = (
     "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
     "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
     + "|r|n"
-    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a\u57fa\u7840\u653b\u51fb\u6709"
-    " 2% \u6982\u7387\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
+    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a|n"
+    "\u57fa\u7840\u653b\u51fb\u6709 2% \u6982\u7387"
+    "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
     "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
     "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r"
 )
@@ -132,9 +133,11 @@ CHARGE_DISABLED_ICON_PATH = (
     r"ReplaceableTextures\CommandButtonsDisabled\DISBTNGarrekCharge.blp"
 )
 CHARGE_DESCRIPTION = (
-    "向目标方向雷霆冲锋，对沿途命中的敌人造成 3×敏捷 的伤害。|n"
+    "向目标方向雷霆冲锋，|n"
+    "对沿途命中的敌人造成 3×敏捷 的伤害。|n"
     "冲锋距离：100 + 敏捷×10，最高 2000。|n"
-    "每命中 1 个不同敌人，攻击力 +15，最多 20 层，持续 7 秒。"
+    "每命中 1 个不同敌人，攻击力 +15，|n"
+    "最多 20 层，持续 7 秒。"
 )
 STACK_STATUS_TEXT = (
     "受到埃辛诺斯战刃的雷霆冲锋影响：|n"

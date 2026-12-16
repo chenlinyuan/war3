@@ -519,6 +519,29 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             list(expected_visuals),
         )
         self.assertEqual(
+            [spec.collision_size for spec in specs],
+            [50.0, 50.0, 144.0, 50.0, 50.0, 50.0],
+        )
+        self.assertEqual(
+            [spec.model_scale for spec in specs],
+            [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        )
+        self.assertEqual(
+            [spec.max_hp for spec in specs],
+            [485, 500, 450, 150000, 150000, 150000],
+        )
+        self.assertEqual(
+            [spec.pathing_texture for spec in specs],
+            [
+                r"PathTextures\12x12Simple.tga",
+                r"PathTextures\12x12Simple.tga",
+                r"PathTextures\12x12Simple.tga",
+                r"PathTextures\4x4SimpleSolid.tga",
+                r"PathTextures\12x12Simple.tga",
+                r"PathTextures\4x4SimpleSolid.tga",
+            ],
+        )
+        self.assertEqual(
             [spec.description for spec in specs],
             [
                 "出售一、二级基础物品。",
@@ -654,12 +677,16 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
                 spec.model_scale,
             )
             self.assertEqual(
+                fields_map["uhpm"],
+                spec.max_hp,
+            )
+            self.assertEqual(
                 fields_map["upat"],
-                SYNTHESIS.WORKSHOP_PATHING_TEXTURE,
+                spec.pathing_texture,
             )
             self.assertEqual(
                 fields_map["ucol"],
-                SYNTHESIS.WORKSHOP_COLLISION_SIZE,
+                spec.collision_size,
             )
             self.assertEqual(fields_map["upar"], "")
             self.assertEqual(

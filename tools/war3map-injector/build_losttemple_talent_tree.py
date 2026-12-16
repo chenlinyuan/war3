@@ -1138,17 +1138,18 @@ def workshop_unit_entries() -> list[dict[str, object]]:
                     mod("uico", spec.icon),
                     mod("umdl", spec.model),
                     mod("usca", spec.model_scale, O.T_REAL),
+                    mod("uhpm", spec.max_hp, O.T_INT),
                     mod("uabi", "Aneu,Apit"),
                     mod("utyp", "Mechanical"),
                     mod("urac", "human"),
                     mod("usei", ",".join(spec.items)),
                     mod(
                         "upat",
-                        SYNTHESIS.WORKSHOP_PATHING_TEXTURE,
+                        spec.pathing_texture,
                     ),
                     mod(
                         "ucol",
-                        SYNTHESIS.WORKSHOP_COLLISION_SIZE,
+                        spec.collision_size,
                         O.T_UNREAL,
                     ),
                     mod("upar", ""),
@@ -2428,13 +2429,14 @@ def verify(output: Path) -> None:
             or fields.get("umdl") != spec.model
             or fields.get("uico") != spec.icon
             or fields.get("usca") != spec.model_scale
+            or fields.get("uhpm") != spec.max_hp
             or str(fields.get("uabi", "")) != "Aneu,Apit"
             or "Mechanical" not in str(fields.get("utyp", "")).split(",")
             or "Avul" in str(fields.get("uabi", "")).split(",")
             or fields.get("upat")
-            != SYNTHESIS.WORKSHOP_PATHING_TEXTURE
+            != spec.pathing_texture
             or fields.get("ucol")
-            != SYNTHESIS.WORKSHOP_COLLISION_SIZE
+            != spec.collision_size
             or fields.get("upar") != ""
             or fields.get("upap")
             != SYNTHESIS.WORKSHOP_PREVENT_PLACEMENT

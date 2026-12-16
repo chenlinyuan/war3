@@ -263,7 +263,10 @@ class ShopSpec:
     description: str
     model: str
     icon: str
+    pathing_texture: str
+    max_hp: int
     model_scale: float = 1.0
+    collision_size: float = 50.0
 
     @property
     def items(self) -> tuple[str, ...]:
@@ -300,7 +303,10 @@ WORKSHOP_SHOP_SPECS = (
         "出售一、二级基础物品。",
         r"Buildings\Human\ArcaneVault\ArcaneVault.mdx",
         r"ReplaceableTextures\CommandButtons\BTNArcaneVault.blp",
-        0.75,
+        pathing_texture=r"PathTextures\12x12Simple.tga",
+        max_hp=485,
+        model_scale=1.0,
+        collision_size=50.0,
     ),
     ShopSpec(
         "level_3",
@@ -323,7 +329,10 @@ WORKSHOP_SHOP_SPECS = (
         "出售三级物品与六种宝珠。",
         r"Buildings\Orc\VoodooLounge\VoodooLounge.mdx",
         r"ReplaceableTextures\CommandButtons\BTNVoodooLounge.blp",
-        0.75,
+        pathing_texture=r"PathTextures\12x12Simple.tga",
+        max_hp=500,
+        model_scale=1.0,
+        collision_size=50.0,
     ),
     ShopSpec(
         "levels_4_5",
@@ -349,7 +358,10 @@ WORKSHOP_SHOP_SPECS = (
             r"ReplaceableTextures\CommandButtons"
             r"\BTNAncientOfWonders.blp"
         ),
-        0.75,
+        pathing_texture=r"PathTextures\12x12Simple.tga",
+        max_hp=450,
+        model_scale=1.0,
+        collision_size=144.0,
     ),
     ShopSpec(
         "levels_6_8_tomes",
@@ -372,6 +384,10 @@ WORKSHOP_SHOP_SPECS = (
         "出售六至八级物品与各类书籍。",
         r"Buildings\Other\Frostmourne\Frostmourne.mdx",
         r"ReplaceableTextures\CommandButtons\BTNFrostmourne.blp",
+        pathing_texture=r"PathTextures\4x4SimpleSolid.tga",
+        max_hp=150000,
+        model_scale=1.0,
+        collision_size=50.0,
     ),
     ShopSpec(
         "progression_formula",
@@ -382,7 +398,10 @@ WORKSHOP_SHOP_SPECS = (
         "出售秘石并展示进阶配方。",
         r"Buildings\Other\Merchant\Merchant.mdx",
         r"ReplaceableTextures\CommandButtons\BTNMerchant.blp",
-        0.75,
+        pathing_texture=r"PathTextures\12x12Simple.tga",
+        max_hp=150000,
+        model_scale=1.0,
+        collision_size=50.0,
     ),
     ShopSpec(
         "artifact_formula",
@@ -393,6 +412,10 @@ WORKSHOP_SHOP_SPECS = (
         "出售秘石并展示神器配方。",
         r"Buildings\Other\HornOfCenarius\HornOfCenarius.mdx",
         r"ReplaceableTextures\CommandButtons\BTNHornOfCenarius.blp",
+        pathing_texture=r"PathTextures\4x4SimpleSolid.tga",
+        max_hp=150000,
+        model_scale=1.0,
+        collision_size=50.0,
     ),
 )
 
@@ -400,9 +423,7 @@ MAX_INPUT_ITEMS = 5
 MAX_INGREDIENTS = 5
 MAX_RECIPES = 64
 MAX_SHOP_ITEMS = 11
-WORKSHOP_PATHING_TEXTURE = r"PathTextures\8x8SimpleSolid.tga"
 WORKSHOP_PREVENT_PLACEMENT = "unbuildable"
-WORKSHOP_COLLISION_SIZE = 72.0
 SCOPE = "lost_temple"
 ID_RE = re.compile(r"^[0-9A-Za-z]{4}$")
 FORBIDDEN_INPUT_IDS = {

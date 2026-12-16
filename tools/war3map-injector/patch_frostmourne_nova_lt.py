@@ -25,36 +25,15 @@ NOVA_BASE = "AUfn"
 NOVA_ICON = r"ReplaceableTextures\CommandButtons\BTNFrostNova.blp"
 REMOVED_SOUL_IDS = {"A%d" % value for value in range(130, 142)}
 
-ITEM_UBERTIP = (
-    "|cffff8c00神器|r|n|n"
-    "攻击力 +30。|n"
-    "攻击速度 +50%。|n"
-    "魔法恢复 +100%。|n"
-    "|cff5ddf26霜冻新星：普通攻击有 30% 概率触发。|n"
-    "对 250 范围内敌人造成 100 点伤害。|n"
-    "主目标额外受到 50 点伤害并减速 4 秒。|r|n"
-    "|cff5ddf26噬魂：击杀普通敌人有 5% 概率永久 +1 力量。|n"
-    "击杀英雄时为 50%。|r|n"
-    "|cff66ccff装备后获得技能：冰封践踏（D）。|r|n|n"
-    "巫妖王的低语。一柄吞噬灵魂的长剑。"
-)
-ITEM_DESCRIPTION = (
-    "攻击力 +30。|n"
-    "攻击速度 +50%。|n"
-    "魔法恢复 +100%。|n"
-    "|cff5ddf26霜冻新星：普通攻击有 30% 概率触发。|n"
-    "对 250 范围内敌人造成 100 点伤害。|n"
-    "主目标额外受到 50 点伤害并减速 4 秒。|r|n"
-    "|cff5ddf26噬魂：击杀普通敌人有 5% 概率永久 +1 力量。|n"
-    "击杀英雄时为 50%。|r|n"
-    "|cff66ccff装备后获得技能：冰封践踏（D）。|r|n|n"
-    "巫妖王的低语。一柄吞噬灵魂的长剑。"
-)
+FROSTMOURNE_ITEM_FIELDS = {
+    mod[0]: mod[4] for mod in FROST_OBJECT.item_entry()["mods"]
+}
+ITEM_UBERTIP = FROSTMOURNE_ITEM_FIELDS["utub"]
+ITEM_DESCRIPTION = ITEM_UBERTIP
 ACTIVE_TOOLTIP = (
-    "对 550 范围内地面与空中敌人，|n"
-    "造成 100 + 4×力量 的伤害。|n"
-    "普通单位冰冻 5 秒，英雄冰冻 3 秒。|n"
-    "|cff9d5cff消耗当前生命 20%，不会致死。|r"
+    "对550范围内地面与空中敌人，造成100+4×力量的伤害。"
+    "普通单位冰冻5秒，英雄冰冻3秒。"
+    "|cff9d5cff消耗当前生命20%，不会致死。|r"
 )
 
 

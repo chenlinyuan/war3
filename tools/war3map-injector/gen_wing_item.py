@@ -158,8 +158,6 @@ def build(out_path):
     #   数值全部从 CFG.COMMON 读取，避免技能数据改了而物品说明没跟上。
     aura_radius = int(_C["aura_radius"])
     avatar_duration = int(_C.get("act_avatar_duration", 30.0))
-    avatar_cooldown = int(_C.get("act_avatar_cd", 120.0))
-    avatar_mana = int(_C.get("act_avatar_mana", 100))
     avatar_life_cost = int(
         float(_C.get("act_avatar_life_cost_pct", 0.20)) * 100
     )
@@ -172,35 +170,22 @@ def build(out_path):
     # 堕落天使之翼：生存与吸血。
     fallen_tip = (
         WING_HEADER_ARTIFACT
-        + "移动速度 +100|n"
-        + wing_passive("闪避 30%。|n")
+        + "移动速度+100。|n"
+        + wing_passive("闪避30%。|n")
         + wing_passive(
-            f"邪恶光环：{aura_radius} 范围内友军移动速度 +20%、|n"
-            "每秒回复 30 生命。|n"
+            f"邪恶光环：{aura_radius}范围内友军移动速度+20%，"
+            "每秒回复30生命。|n"
         )
         + wing_passive(
-            f"吸血光环：{aura_radius} 范围内友军普通攻击吸血 +40%。|n"
+            f"吸血光环：{aura_radius}范围内友军普通攻击吸血+40%。|n"
         )
         + wing_active(
-            f"主动·暗影庇护：{int(_C['act_invul_dur'])} 秒内免疫所有伤害；|n"
-            f"冷却 {int(_C['act_invul_cd'])} 秒。"
+            f"主动·暗影庇护：{int(_C['act_invul_dur'])}秒内免疫所有伤害。"
         )
         + "|n|n"
         + wing_lore("fallen")
     )
-    fallen_desc = (
-        "移动速度 +100。|n"
-        + wing_passive("闪避 30%。|n")
-        + wing_passive(
-            "邪恶光环：友军移动速度 +20%。|n"
-            "每秒回复 30 生命。|n"
-        )
-        + wing_passive("吸血光环：友军普通攻击吸血 +40%。|n")
-        + wing_active(
-            f"主动·暗影庇护：{int(_C['act_invul_dur'])} 秒内免疫伤害；|n"
-            f"冷却 {int(_C['act_invul_cd'])} 秒。"
-        )
-    )
+    fallen_desc = fallen_tip
     entries.append(item_entry(
         WING_ITEM_FALLEN,
         "|cffCC33FF堕落天使之翼|r", "堕落天使之翼",
@@ -211,41 +196,29 @@ def build(out_path):
     # 炽天使之翼：团队辅助与重生。
     seraph_tip = (
         WING_HEADER_ARTIFACT
-        + "移动速度 +100|n"
+        + "移动速度+100。|n"
         + wing_passive(
-            f"重生：阵亡 {int(_C['rebirth_delay'])} 秒后自动复活；"
-            f"冷却 {int(_C['rebirth_cd'])} 秒。|n"
+            f"重生：阵亡{int(_C['rebirth_delay'])}秒后自动复活，"
+            f"冷却{int(_C['rebirth_cd'])}秒。|n"
         )
         + wing_passive(
-            f"辉煌光环：{aura_radius} 范围内友军魔法恢复 +300%。|n"
+            f"辉煌光环：{aura_radius}范围内友军魔法恢复+300%。|n"
         )
         + wing_passive(
-            f"治疗光环：{aura_radius} 范围内友军每秒回复最大生命 3%。|n"
+            f"治疗光环：{aura_radius}范围内友军每秒回复最大生命3%。|n"
         )
         + wing_active(
-            f"主动·群体传送：自身与 {aura_radius} 范围内最多 24 个友军|n"
-            "传送到目标友军或建筑旁；冷却 15 秒，不耗魔。"
+            f"主动·群体传送：自身与{aura_radius}范围内最多24个友军"
+            "传送到目标友军或建筑旁。"
         )
         + "|n|n"
         + wing_lore("seraph")
     )
-    seraph_desc = (
-        "移动速度 +100。|n"
-        + wing_passive(
-            f"重生：阵亡 {int(_C['rebirth_delay'])} 秒后自动复活；"
-            f"冷却 {int(_C['rebirth_cd'])} 秒。|n"
-        )
-        + wing_passive("辉煌光环：友军魔法恢复 +300%。|n")
-        + wing_passive("治疗光环：友军每秒回复最大生命 3%。|n")
-        + wing_active(
-            "主动·群体传送：自身与附近最多 24 个友军|n"
-            "传送到目标友军或建筑旁；"
-            "冷却 15 秒，不耗魔。"
-        )
-    )
+    seraph_desc = seraph_tip
     entries.append(item_entry(
         WING_ITEM_SERAPH,
-        "|cffFFFF00天|cffFFAA55使|cffFF55AA之|cffFF00FF翼|r", "炽天使之翼",
+        "|cffFFFF00炽天使之翼|r",
+        "炽天使之翼",
         seraph_tip, seraph_desc,
         ICON_SERAPH, WING_ABILS_SERAPH, usable=True, hotkey="T", cooldown_id="wgs1",
         ground=ground_of("seraph"),
@@ -253,39 +226,26 @@ def build(out_path):
     # 恶魔之翼：输出与机动。
     demon_tip = (
         WING_HEADER_ARTIFACT
-        + "移动速度 +100|n"
-        + wing_passive("致命一击：35% 概率造成 3 倍伤害。|n")
+        + "移动速度+100。|n"
+        + wing_passive("致命一击：35%概率造成3倍伤害。|n")
         + wing_passive(
-            f"命令光环：{aura_radius} 范围内友军攻击力 +50%。|n"
+            f"命令光环：{aura_radius}范围内友军攻击力+50%，"
             "近战与远程均生效。|n"
         )
         + wing_passive(
-            f"耐久光环：{aura_radius} 范围内友军攻击速度 +40%。|n"
+            f"耐久光环：{aura_radius}范围内友军攻击速度+40%。|n"
         )
         + wing_active(
-            f"主动·天神下凡：献祭 {avatar_life_cost}% 当前生命；|n"
-            f"{avatar_duration} 秒内进入天神下凡形态：|n"
-            "魔法免疫、神圣护甲、混乱攻击；|n"
-            f"攻击速度 +{avatar_attack_speed}%，"
-            f"移动速度 +{avatar_move_speed}%；|n"
-            f"冷却 {avatar_cooldown} 秒、耗魔 {avatar_mana}。"
+            f"主动·天神下凡：献祭{avatar_life_cost}%当前生命，"
+            f"{avatar_duration}秒内进入天神下凡形态："
+            "魔法免疫、神圣护甲、混乱攻击，"
+            f"攻击速度+{avatar_attack_speed}%，"
+            f"移动速度+{avatar_move_speed}%。"
         )
         + "|n|n"
         + wing_lore("demon")
     )
-    demon_desc = (
-        "移动速度 +100。|n"
-        + wing_passive("致命一击：35% 概率造成 3 倍伤害。|n")
-        + wing_passive("命令光环：友军攻击力 +50%。|n")
-        + wing_passive("耐久光环：友军攻击速度 +40%。|n")
-        + wing_active(
-            f"主动·天神下凡：献祭 {avatar_life_cost}% 当前生命；|n"
-            f"{avatar_duration} 秒内进入天神下凡形态：|n"
-            "魔法免疫、神圣护甲、混乱攻击；|n"
-            f"攻击速度 +{avatar_attack_speed}%，"
-            f"移动速度 +{avatar_move_speed}%。"
-        )
-    )
+    demon_desc = demon_tip
     entries.append(item_entry(
         WING_ITEM_DEMON,
         "|cff3E3E3E恶|cff696969魔|cff959595之|cffC0C0C0翼|r", "恶魔之翼",
@@ -294,39 +254,32 @@ def build(out_path):
         ground=ground_of("demon"), drop_on_death=False,
     ))
     # 星魂之力：最大移速、献祭与灰烬雷暴。
-    #   物品浮窗高度有限，主动效果压成两行短句；数值全部从 COMMON 读取。
+    ash_wave_stat_mult = float(_C["ash_wave_stat_mult"])
+    ash_wave_stat = (
+        "最高属性"
+        if abs(ash_wave_stat_mult - 1.0) < 0.0001
+        else f"最高属性×{ash_wave_stat_mult:g}"
+    )
     star_tip = (
         WING_HEADER_ARTIFACT
-        + "移动速度：最大|n"
+        + "移动速度：最大。|n"
         + wing_passive(
-            "献祭：500 范围内敌人每 0.5 秒|n"
-            "受到最高属性×0.5 魔法伤害。|n"
+            f"献祭：{int(_C['ash_radius'])}范围内敌人每0.5秒"
+            "受到最高属性×0.5魔法伤害。|n"
         )
         + wing_active(
-            f"主动·灰烬雷暴：对 {int(_C['ash_radius'])} 范围内敌人造成|n"
-            f"{int(_C['ash_damage'])}+最高属性×{_C['ash_stat_mult']:g} 魔法伤害，|n"
-            "并减速 8 秒；|n"
-            f"自身回复 {int(_C['ash_heal'])}+"
-            f"最高属性×{_C['ash_heal_stat_mult']:g} 生命。|n"
-            f"1 秒后追加 {int(_C['ash_wave_count'])} 段落雷，|n"
-            f"每段 {int(_C['ash_wave_damage'])}+最高属性；|n"
-            f"冷却 {int(_C['ash_cd'])} 秒，耗魔 {int(_C['ash_mana'])}。"
+            f"主动·灰烬雷暴：对{int(_C['ash_radius'])}范围内敌人造成"
+            f"{int(_C['ash_damage'])}+最高属性×{_C['ash_stat_mult']:g}"
+            "魔法伤害，并减速8秒；自身回复"
+            f"{int(_C['ash_heal'])}+最高属性×"
+            f"{_C['ash_heal_stat_mult']:g}生命；1秒后追加"
+            f"{int(_C['ash_wave_count'])}段落雷，每段"
+            f"{int(_C['ash_wave_damage'])}+{ash_wave_stat}。"
         )
         + "|n|n"
         + wing_lore("star")
     )
-    star_desc = (
-        "移动速度：最大。|n"
-        + wing_passive(
-            "献祭：敌人每 0.5 秒|n"
-            "受到最高属性×0.5 魔法伤害。|n"
-        )
-        + wing_active(
-            "主动·灰烬雷暴：范围伤害并减速，|n"
-            "随后追加 3 段落雷；|n"
-            f"冷却 {int(_C['ash_cd'])} 秒，耗魔 {int(_C['ash_mana'])}。"
-        )
-    )
+    star_desc = star_tip
     entries.append(item_entry(
         WING_ITEM_STAR,
         "|cff66CCFF星魂之力|r", "星魂之力",

@@ -85,46 +85,35 @@ ITEM_ABILITY_LIST = ",".join(
 
 ITEM_NAME = "\u57c3\u8f9b\u8bfa\u65af\u6218\u5203"
 ATTACK_SPEED_BONUS = 1.0
-ATTACK_SPEED_DESCRIPTION = (
-    "\u653b\u51fb\u901f\u5ea6 +100%\u3002"
-)
+ATTACK_SPEED_DESCRIPTION = "攻击速度+100%。"
 JUDGMENT_NAME = "\u90aa\u5203\u88c1\u51b3"
 JUDGMENT_WAVE_NAME = "\u90aa\u7130\u88c2\u6ce2"
+JUDGMENT_AGI_MULT = 1.0
 JUDGMENT_DESCRIPTION = (
-    "\u666e\u901a\u653b\u51fb\u6709 "
-    + str(JUDGMENT_NORMAL_CHANCE)
-    + "% \u6982\u7387\u89e6\u53d1\uff1b|n\u653b\u51fb\u82f1\u96c4\u65f6 "
-    + str(JUDGMENT_HERO_CHANCE)
-    + "%\uff0c\u66b4\u51fb\u65f6 "
-    + str(JUDGMENT_CRITICAL_CHANCE)
-    + "%\u3002|n"
-    "\u91ca\u653e\u4e00\u9053\u90aa\u7130\u88c2\u6ce2\uff0c|n"
-    "\u5bf9\u8def\u5f84\u4e0a\u7684\u6240\u6709\u654c\u4eba"
-    "\u9020\u6210 100 \u70b9\u57fa\u7840\u4f24\u5bb3\uff0c|n"
-    "\u5e76\u989d\u5916\u9020\u6210\u7b49\u540c\u4e8e\u654f\u6377 100% \u7684\u4f24\u5bb3\u3002"
+    "普通攻击有%d%%概率触发，攻击英雄时为%d%%，暴击时为%d%%；"
+    "释放一道邪焰裂波，对路径上的所有敌人造成%d点基础伤害，"
+    "并额外造成等同于敏捷%d%%的伤害。" % (
+        JUDGMENT_NORMAL_CHANCE,
+        JUDGMENT_HERO_CHANCE,
+        JUDGMENT_CRITICAL_CHANCE,
+        int(JUDGMENT_BASE_DAMAGE),
+        int(JUDGMENT_AGI_MULT * 100),
+    )
 )
 ITEM_TOOLTIP = (
     "|cffff8c00\u795e\u5668|r|n|n"
-    "+15 \u654f\u6377|n"
-    "|cff5ddf26" + ATTACK_SPEED_DESCRIPTION + "|r|n"
-    "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
+    + (
+        "+15敏捷，攻击速度+%d%%。|n"
+        % int(ATTACK_SPEED_BONUS * 100)
+    )
+    + "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
     + "|r|n"
-    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a|n"
-    "\u57fa\u7840\u653b\u51fb\u6709 2% \u51e0\u7387"
-    "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
-    "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r"
+    + "|cff5ddf26邪魂淬炼：基础攻击有2%概率永久提升1点敏捷。|r|n"
+    + "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r|n|n"
+    + "|cffffcc00这是卡多雷强大而可怕的恶魔猎手的标志性武器。"
+    "刃锋经过邪能锻造，至今仍燃烧着永不熄灭的邪焰。|r"
 )
-ITEM_DESCRIPTION = (
-    "\u654f\u6377 +15\u3002|n"
-    "\u653b\u51fb\u901f\u5ea6 +100%\u3002|n"
-    "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
-    + "|r|n"
-    "|cff5ddf26\u90aa\u9b42\u6dec\u70bc\uff1a|n"
-    "\u57fa\u7840\u653b\u51fb\u6709 2% \u6982\u7387"
-    "\u6c38\u4e45\u63d0\u5347 1 \u70b9\u654f\u6377\u3002|r|n"
-    "|cff66ccff\u88c5\u5907\u540e\u83b7\u5f97\u6280\u80fd\uff1a"
-    "\u96f7\u9706\u51b2\u950b\uff08C\uff09\u3002|r"
-)
+ITEM_DESCRIPTION = ITEM_TOOLTIP
 CHARGE_NAME = "雷霆冲锋"
 CHARGE_ICON_PATH = (
     r"ReplaceableTextures\CommandButtons\BTNGarrekCharge.blp"
@@ -133,15 +122,13 @@ CHARGE_DISABLED_ICON_PATH = (
     r"ReplaceableTextures\CommandButtonsDisabled\DISBTNGarrekCharge.blp"
 )
 CHARGE_DESCRIPTION = (
-    "向目标方向雷霆冲锋，|n"
-    "对沿途命中的敌人造成 3×敏捷 的伤害。|n"
-    "冲锋距离：100 + 敏捷×10，最高 2000。|n"
-    "每命中 1 个不同敌人，攻击力 +15，|n"
-    "最多 20 层，持续 7 秒。"
+    "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害。"
+    "冲锋距离：100+敏捷×10，最高2000。"
+    "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 )
 STACK_STATUS_TEXT = (
-    "受到埃辛诺斯战刃的雷霆冲锋影响：|n"
-    "每命中 1 个不同敌人，攻击力 +15，最多 20 层，持续 7 秒。"
+    "受到埃辛诺斯战刃的雷霆冲锋影响："
+    "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 )
 
 

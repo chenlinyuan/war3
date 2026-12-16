@@ -445,10 +445,10 @@ def require_frost_control(
         tooltip = tooltip.decode("utf-8", "replace")
     tooltip = str(tooltip)
     required = (
-        "核心 0～300",
-        "中环 300～550",
-        "外环 550～750",
-        "同时附加冰缓 60%，共持续 9 秒",
+        "核心0～300",
+        "中环300～550",
+        "外环550～750",
+        "同时附加冰缓60%，共持续9秒",
         "空中单位不冰冻，但仍受伤害和减速",
     )
     missing = [token for token in required if token not in tooltip]

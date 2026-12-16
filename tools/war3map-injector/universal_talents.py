@@ -1079,6 +1079,9 @@ def _verify_script(
         "TT_GrantEarnedPoints",
         "TT_ClearTalentMilestones",
         "TT_ResetTalents",
+        "TT_OnTalentRetrainUse",
+        "TT_TALENT_RETRAIN_ITEM_ID",
+        "event=TALENT_RETRAIN_USE",
         "TT_RegisterHeroCore",
         "TT_EnsureHeroNow",
         "TT_ScanSelectedHeroes",
@@ -1454,8 +1457,10 @@ def _verify_archive(
     if item_synthesis:
         if (
             SYNTHESIS.STONE_ABILITY_ID not in abilities
+            or SYNTHESIS.TALENT_RETRAIN_ABILITY_ID not in abilities
             or SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID not in abilities
             or SYNTHESIS.STONE_ITEM_ID not in items
+            or SYNTHESIS.TALENT_RETRAIN_ITEM_ID not in items
             or SYNTHESIS.WORKSHOP_CORE_ITEM_ID not in items
             or any(
                 item_id not in items
@@ -1481,6 +1486,23 @@ def _verify_archive(
         ):
             raise ValueError(
                 display_name + " has an invalid synthesis stone"
+            )
+        talent_retrain_fields = _field_map(
+            items[SYNTHESIS.TALENT_RETRAIN_ITEM_ID][1]
+        )
+        if (
+            talent_retrain_fields.get("iabi")
+            != SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+            or talent_retrain_fields.get("icid")
+            != SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+            or talent_retrain_fields.get("iusa") != 1
+            or talent_retrain_fields.get("iuse") != 0
+            or talent_retrain_fields.get("idro") != 1
+            or talent_retrain_fields.get("idrp") != 0
+            or abilities[SYNTHESIS.TALENT_RETRAIN_ABILITY_ID][0] != "ANcl"
+        ):
+            raise ValueError(
+                display_name + " has an invalid talent retraining book"
             )
         core_fields = _field_map(
             items[SYNTHESIS.WORKSHOP_CORE_ITEM_ID][1]

@@ -72,7 +72,7 @@
         { "id": "rat6", "count": 2 }
       ],
       "output": { "id": "rat9", "count": 1 },
-      "label": "攻击之爪+4×2 → 攻击之爪+8"
+      "label": "攻击之爪+4×2→攻击之爪+8"
     },
     {
       "id": "attack_8_to_12",
@@ -82,7 +82,7 @@
         { "id": "rat9", "count": 2 }
       ],
       "output": { "id": "ratc", "count": 1 },
-      "label": "攻击之爪+8×2 → 攻击之爪+12"
+      "label": "攻击之爪+8×2→攻击之爪+12"
     },
     {
       "id": "attack_12_to_15",
@@ -92,7 +92,7 @@
         { "id": "ratc", "count": 2 }
       ],
       "output": { "id": "ratf", "count": 1 },
-      "label": "攻击之爪+12×2 → 攻击之爪+15"
+      "label": "攻击之爪+12×2→攻击之爪+15"
     },
     {
       "id": "armor_3_to_4",

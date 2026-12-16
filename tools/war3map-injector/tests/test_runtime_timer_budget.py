@@ -92,7 +92,7 @@ class RuntimeTimerBudgetTest(unittest.TestCase):
             "tools/war3map-injector/gen_wing_item.py",
         ):
             generated_text = (ROOT / relative).read_text(encoding="utf-8")
-            self.assertIn("500", generated_text)
+            self.assertIn("ash_radius", generated_text)
             self.assertNotIn("献祭：300", generated_text)
             self.assertNotIn("300 码内", generated_text)
 

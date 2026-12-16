@@ -6,7 +6,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import unicodedata
 import unittest
 from pathlib import Path
 
@@ -28,21 +27,47 @@ import objparse  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
 
 
-MAX_LINE_WIDTH = 48
 COLOR_OPEN = re.compile(r"\|c[0-9a-fA-F]{8}")
 DESCRIPTION_FIELDS = {"aub1", "utub", "ides", "fube"}
+NUMERIC_SPACE_BEFORE = re.compile(
+    r"(?<=[\u3400-\u9fff%）)])[ \t]+(?=[+\-×]?\d)"
+)
+NUMERIC_SPACE_AFTER = re.compile(
+    r"(?<=\d)[ \t]+(?=[\u3400-\u9fff])"
+    r"|(?<=%)[ \t]+(?=[\u3400-\u9fff])"
+)
+NUMERIC_OPERATOR_SPACE = re.compile(
+    r"(?<=\d)[ \t]+(?=[+\-×])|(?<=[+\-×])[ \t]+(?=\d)"
+)
 
 
-def display_width(text: str) -> int:
-    text = COLOR_OPEN.sub("", text).replace("|r", "").replace("|n", "")
-    return sum(
-        2 if unicodedata.east_asian_width(char) in "WF" else 1
-        for char in text
-    )
+def entry_fields(entry: dict) -> dict[str, object]:
+    return {mod_data[0]: mod_data[4] for mod_data in entry["mods"]}
+
+
+def visible_text(text: str) -> str:
+    return COLOR_OPEN.sub("", text).replace("|r", "")
 
 
 class ObjectCopyLayoutTests(unittest.TestCase):
-    def assert_explicit_layout(self, label: str, text: str) -> None:
+    def assert_no_numeric_wrap_spaces(self, label: str, text: str) -> None:
+        self.assertNotRegex(
+            text,
+            NUMERIC_SPACE_BEFORE,
+            f"{label}: space before a number can wrap the number",
+        )
+        self.assertNotRegex(
+            text,
+            NUMERIC_SPACE_AFTER,
+            f"{label}: space after a number can wrap the unit text",
+        )
+        self.assertNotRegex(
+            text,
+            NUMERIC_OPERATOR_SPACE,
+            f"{label}: space around a numeric operator can wrap the number",
+        )
+
+    def assert_copy_layout(self, label: str, text: str) -> None:
         self.assertNotIn("\r", text, label)
         self.assertNotIn("\n", text, label)
         self.assertNotIn("|n|n|n", text, label)
@@ -51,14 +76,6 @@ class ObjectCopyLayoutTests(unittest.TestCase):
             text.count("|r"),
             f"{label}: unbalanced colour tags",
         )
-        for line in text.split("|n"):
-            if not line:
-                continue
-            self.assertLessEqual(
-                display_width(line),
-                MAX_LINE_WIDTH,
-                f"{label}: line is too long for the Reforged tooltip: {line}",
-            )
 
     def assert_entry_layouts(self, label: str, entries: list[dict]) -> None:
         for entry in entries:
@@ -69,12 +86,12 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                     field_id in DESCRIPTION_FIELDS
                     and isinstance(value, str)
                 ):
-                    self.assert_explicit_layout(
+                    self.assert_copy_layout(
                         f"{label}.{ident}.{field_id}",
                         value,
                     )
 
-    def test_talent_and_contract_copy_uses_explicit_lines(self) -> None:
+    def test_talent_and_contract_copy_has_valid_war3_layout(self) -> None:
         for label, entries in (
             ("classic abilities", TALENT.build_entries()),
             (
@@ -89,7 +106,7 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         ):
             self.assert_entry_layouts(label, entries)
 
-    def test_generated_wings_and_buffs_use_explicit_lines(self) -> None:
+    def test_generated_wings_and_buffs_have_valid_war3_layout(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             ability_path = work / "wing.w3a"
@@ -138,8 +155,89 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                     str(path)
                 )
                 self.assert_entry_layouts(label, entries)
+                if label == "wing buff":
+                    for entry in entries:
+                        for mod_data in entry["mods"]:
+                            if mod_data[0] == "fube":
+                                self.assert_no_numeric_wrap_spaces(
+                                    f"{label}.{entry['new']}.fube",
+                                    mod_data[4],
+                                )
 
-    def test_hand_copy_uses_maximum_life_and_explicit_lines(self) -> None:
+    def test_four_wing_copy_has_one_continuous_effect_per_paragraph(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            ability_path = work / "wing.w3a"
+            item_path = work / "wing.w3t"
+            env = os.environ.copy()
+            env["WINGS_CONFIG"] = "wings_config_forsaken_301"
+            for script, output in (
+                ("gen_wing.py", ability_path),
+                ("gen_wing_item.py", item_path),
+            ):
+                subprocess.run(
+                    [sys.executable, str(INJECTOR / script), str(output)],
+                    check=True,
+                    capture_output=True,
+                    env=env,
+                )
+            _version, _original, item_entries = objparse.read_file(
+                str(item_path)
+            )
+            _version, _original, ability_entries = objparse.read_file(
+                str(ability_path)
+            )
+
+        items = {entry["new"]: entry_fields(entry) for entry in item_entries}
+        abilities = {
+            entry["new"]: entry_fields(entry)
+            for entry in ability_entries
+        }
+        for ident in ("I100", "I101", "I102", "I104"):
+            self.assertEqual(items[ident]["utub"], items[ident]["ides"])
+            self.assert_copy_layout(ident, str(items[ident]["utub"]))
+            self.assert_no_numeric_wrap_spaces(
+                ident, str(items[ident]["utub"])
+            )
+            self.assertNotIn("，|n", str(items[ident]["utub"]))
+            self.assertNotIn("；|n", str(items[ident]["utub"]))
+
+        self.assertEqual(
+            visible_text(str(items["I101"]["unam"])),
+            "炽天使之翼",
+        )
+        self.assertIn(
+            "主动·暗影庇护：6秒内免疫所有伤害。",
+            items["I100"]["utub"],
+        )
+        self.assertIn(
+            "主动·群体传送：自身与700范围内最多24个友军"
+            "传送到目标友军或建筑旁。",
+            items["I101"]["utub"],
+        )
+        self.assertIn(
+            "主动·天神下凡：献祭20%当前生命，"
+            "30秒内进入天神下凡形态：魔法免疫、神圣护甲、混乱攻击，"
+            "攻击速度+100%，移动速度+100%。",
+            items["I102"]["utub"],
+        )
+        self.assertIn(
+            "主动·灰烬雷暴：对500范围内敌人造成200+最高属性×4"
+            "魔法伤害，并减速8秒；自身回复200+最高属性×4生命；"
+            "1秒后追加3段落雷，每段200+最高属性。",
+            items["I104"]["utub"],
+        )
+        for ident in ("I100", "I102", "I104"):
+            self.assertNotIn("冷却", str(items[ident]["utub"]))
+            self.assertNotIn("耗魔", str(items[ident]["utub"]))
+        for ident in ("W022", "W023", "W024", "W089"):
+            tip = str(abilities[ident]["aub1"])
+            self.assertNotIn("|n", tip, ident)
+            self.assert_no_numeric_wrap_spaces(ident, tip)
+            for token in ("冷却", "耗魔", "魔法消耗", "不消耗魔法"):
+                self.assertNotIn(token, tip, ident)
+
+    def test_hand_copy_matches_config_mechanics_and_uses_one_description(self) -> None:
         config_names = (
             "wings_config_offline_template",
             "wings_config_arthas_lich",
@@ -162,6 +260,9 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                 _version, _original, entries = hand_data.read_entries(
                     str(item_path)
                 )
+                _version, _original, ability_entries = hand_data.read_entries(
+                    str(ability_path)
+                )
 
             item = next(
                 entry
@@ -172,13 +273,18 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                 field_id: value
                 for field_id, _kind, _level, _column, value in item[2]
             }
+            self.assertEqual(fields["utub"], fields["ides"])
             for field_id in ("utub", "ides"):
                 text = fields[field_id]
-                self.assert_explicit_layout(
+                self.assert_copy_layout(
                     f"{config_name}.{field_id}",
                     text,
                 )
-                self.assertIn("最大生命值不低于 300", text)
+                self.assert_no_numeric_wrap_spaces(
+                    f"{config_name}.{field_id}",
+                    text,
+                )
+                self.assertIn("最大生命值不低于300", text)
                 self.assertNotRegex(
                     text,
                     r"(?<!最大)生命≥",
@@ -189,8 +295,159 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                     text,
                     f"{config_name}.{field_id}",
                 )
+                self.assertNotIn("，|n", text)
+            if config_name == "wings_config_offline_template":
+                self.assertIn("30点智力", fields["utub"])
+                self.assertIn(
+                    "重击：攻击时20%概率造成600点额外伤害并眩晕。",
+                    fields["utub"],
+                )
+            else:
+                self.assertIn("100%攻击速度", fields["utub"])
+                self.assertIn(
+                    "重击：攻击时8%概率造成600点额外伤害并眩晕。",
+                    fields["utub"],
+                )
+            speed_entry = next(
+                entry
+                for entry in ability_entries
+                if entry[1] == config.HAND["speed"]
+            )
+            expected_speed_base = (
+                "AIi1"
+                if config_name == "wings_config_offline_template"
+                else "AIsx"
+            )
+            self.assertEqual(speed_entry[0], expected_speed_base)
 
-    def test_artifact_and_weapon_copy_uses_explicit_lines(self) -> None:
+    def test_artifact_contract_and_workshop_copy_is_concise(self) -> None:
+        abilities = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_entries(
+                artifact_contract=True,
+                item_synthesis=True,
+            )
+        }
+        items = {
+            str(entry["new"]): entry_fields(entry)
+            for entry in TALENT.build_item_entries(
+                artifact_contract=True,
+                item_synthesis=True,
+            )
+        }
+
+        for ident in TALENT.SEALED_ARTIFACT_IDS:
+            self.assertEqual(items[ident]["utub"], items[ident]["ides"])
+            text = str(items[ident]["utub"])
+            self.assert_no_numeric_wrap_spaces(ident, text)
+            self.assertNotIn("弱化", text)
+            self.assertNotIn("不提供", text)
+            self.assertNotIn("封印神器|r|n|n", text)
+            self.assertNotIn("，|n", text)
+            self.assertNotIn("；|n", text)
+
+        self.assertIn(
+            "死亡之指：对英雄造成智力×5伤害；"
+            "对非英雄造成智力×10伤害。",
+            items["I107"]["utub"],
+        )
+        self.assertIn(
+            "裂波：普通攻击有15%概率触发，攻击英雄时为30%，"
+            "暴击时为30%；对路径上的敌人造成50点基础伤害，"
+            "并额外造成敏捷×50%的伤害。",
+            items["I108"]["utub"],
+        )
+        self.assertIn(
+            "霜冻新星：普通攻击有15%概率触发，"
+            "对250范围内敌人造成50+力量×2伤害，并减速4秒。",
+            items["I109"]["utub"],
+        )
+        for ident in (
+            "A18C", "A180", "A18A", "A185",
+            TALENT.CONTRACT_SEALED_LIFE_ID,
+            TALENT.CONTRACT_SEALED_MANA_ID,
+            TALENT.CONTRACT_SEALED_ALL_STATS_ID,
+            TALENT.CONTRACT_SEALED_PENALTY_BOOK_ID,
+        ):
+            fields = entry_fields(abilities[ident])
+            for field_id in ("atp1", "aub1"):
+                if field_id in fields:
+                    self.assert_no_numeric_wrap_spaces(
+                        f"{ident}.{field_id}",
+                        str(fields[field_id]),
+                    )
+
+        unseal = items["I10A"]
+        self.assertEqual(unseal["unam"], "|cffffcc00符文石|r")
+        self.assertEqual(unseal["utip"], "符文石")
+        self.assertEqual(unseal["iico"], TALENT.ICON_RUNE)
+        self.assertEqual(
+            unseal["utub"],
+            "点击后将一件封印神器原位替换为完整神器；",
+        )
+        self.assertEqual(unseal["utub"], unseal["ides"])
+        unseal_ability = entry_fields(abilities["A18B"])
+        self.assertEqual(unseal_ability["atp1"], "使用符文石")
+        self.assertEqual(unseal_ability["aart"], TALENT.ICON_RUNE)
+        self.assertEqual(
+            unseal_ability["aub1"],
+            "点击后将一件封印神器原位替换为完整神器；",
+        )
+        self.assertIn(
+            "获得一次性符文石",
+            entry_fields(abilities["T503"])["aub1"],
+        )
+        self.assertNotIn(
+            "解封符",
+            entry_fields(abilities["T503"])["aub1"],
+        )
+
+        alpha = items[TALENT.INCITING_TOTEM_ITEM_ID]
+        excellent = items[TALENT.EXCELLENT_INCITING_TOTEM_ITEM_ID]
+        for fields in (alpha, excellent):
+            self.assertEqual(fields["utub"], fields["ides"])
+            self.assert_no_numeric_wrap_spaces(
+                TALENT.INCITING_TOTEM_ITEM_ID,
+                str(fields["utub"]),
+            )
+            self.assertIn("自动施放“奋斗”", str(fields["utub"]))
+            self.assertNotIn("自动施放奋斗", str(fields["utub"]))
+            self.assertNotIn("，|n", str(fields["utub"]))
+        self.assertIn(
+            "部署工程机器人：召唤工程机器人，持续120秒。"
+            "机器人可以建造 Alpha 工程枢纽与工程防御塔，"
+            "并自动施放“奋斗”。",
+            alpha["utub"],
+        )
+        self.assertIn(
+            "部署工程机器人：召唤卓越工程机器人，持续180秒，"
+            "冷却20秒。机器人可以建造、修理、采集黄金与木材，"
+            "并自动施放“奋斗”。",
+            excellent["utub"],
+        )
+        summon = entry_fields(
+            abilities[TALENT.EXCELLENT_INCITING_SUMMON_ABILITY_ID]
+        )
+        self.assertNotIn("|n", str(summon["aub1"]))
+        self.assert_no_numeric_wrap_spaces("A1BA", str(summon["aub1"]))
+
+        core = items[TALENT.SYNTHESIS.WORKSHOP_CORE_ITEM_ID]
+        self.assertEqual(core["utub"], core["ides"])
+        self.assertEqual(
+            core["utub"],
+            "使用后选中本玩家的工坊规划师，没有时会在英雄身边创建一名。"
+            "规划师可使用原版建造命令建造六座工坊，数量不限。",
+        )
+        for token in ("永久物品", "一次性物品", "使用后不会消耗"):
+            self.assertNotIn(token, str(core["utub"]))
+        self.assertEqual(
+            entry_fields(
+                abilities[TALENT.SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID]
+            )["aub1"],
+            core["utub"],
+        )
+
+    def test_artifact_and_weapon_copy_has_valid_war3_layout(self) -> None:
         for label, text in (
             ("warglaive judgment", WGL.JUDGMENT_DESCRIPTION),
             ("warglaive tooltip", WGL.ITEM_TOOLTIP),
@@ -218,7 +475,8 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                 ITEM.FROSTMOURNE_ACTIVE_TOOLTIP,
             ),
         ):
-            self.assert_explicit_layout(label, text)
+            self.assert_copy_layout(label, text)
+            self.assert_no_numeric_wrap_spaces(label, text)
 
         for label, entry in (
             ("lt frostmourne item", FROST_OBJECT.item_entry()),
@@ -226,12 +484,50 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         ):
             for mod_data in entry["mods"]:
                 if mod_data[0] in DESCRIPTION_FIELDS:
-                    self.assert_explicit_layout(
+                    self.assert_copy_layout(
+                        f"{label}.{mod_data[0]}",
+                        mod_data[4],
+                    )
+                    self.assert_no_numeric_wrap_spaces(
                         f"{label}.{mod_data[0]}",
                         mod_data[4],
                     )
 
-    def test_engineering_copy_uses_explicit_lines_and_current_terms(self) -> None:
+        self.assertEqual(WGL.ITEM_TOOLTIP, WGL.ITEM_DESCRIPTION)
+        self.assertEqual(
+            ITEM.WARGLAIVE_ITEM_TOOLTIP,
+            ITEM.WARGLAIVE_ITEM_DESCRIPTION,
+        )
+        self.assertIn(
+            "普通攻击有30%概率触发，攻击英雄时为45%，暴击时为45%；"
+            "释放一道邪焰裂波，对路径上的所有敌人造成100点基础伤害，"
+            "并额外造成等同于敏捷100%的伤害。",
+            WGL.ITEM_TOOLTIP,
+        )
+        self.assertNotIn("|n", WGL.JUDGMENT_DESCRIPTION)
+        self.assertNotIn("|n", WGL.CHARGE_DESCRIPTION)
+        self.assertNotIn("|n", ITEM.WARGLAIVE_CHARGE_DESCRIPTION)
+
+        self.assertEqual(
+            ITEM.FROSTMOURNE_ITEM_TOOLTIP,
+            ITEM.FROSTMOURNE_ITEM_DESCRIPTION,
+        )
+        self.assertIn(
+            "霜冻新星：普通攻击有30%概率触发，"
+            "对250范围内敌人造成100点伤害，"
+            "主目标额外受到50点伤害并减速4秒。",
+            ITEM.FROSTMOURNE_ITEM_TOOLTIP,
+        )
+        self.assertNotIn("|n", ITEM.FROSTMOURNE_ACTIVE_TOOLTIP)
+        for token in ("冷却", "耗魔", "魔法消耗"):
+            self.assertNotIn(token, ITEM.FROSTMOURNE_ACTIVE_TOOLTIP)
+        frost_item = {
+            mod_data[0]: mod_data[4]
+            for mod_data in FROST_OBJECT.item_entry()["mods"]
+        }
+        self.assertEqual(frost_item["utub"], frost_item["ides"])
+
+    def test_engineering_copy_has_valid_war3_layout_and_current_terms(self) -> None:
         for label, text in (
             (
                 "engineering overtime ability",
@@ -242,7 +538,8 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                 ENGINEERING.OVERTIME_BUFF_DESCRIPTION,
             ),
         ):
-            self.assert_explicit_layout(label, text)
+            self.assert_copy_layout(label, text)
+            self.assert_no_numeric_wrap_spaces(label, text)
 
         source = (
             OFFLINE / "build_engineering_terminal.py"

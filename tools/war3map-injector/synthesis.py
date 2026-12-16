@@ -15,6 +15,8 @@ DEFAULT_RECIPE_FILE = ROOT / "synthesis" / "lost_temple_recipes.json"
 
 STONE_ITEM_ID = "I10F"
 STONE_ABILITY_ID = "A1D1"
+TALENT_RETRAIN_ITEM_ID = "I210"
+TALENT_RETRAIN_ABILITY_ID = "A1D2"
 WORKSHOP_CORE_ITEM_ID = "I1FA"
 WORKSHOP_MENU_OPEN_ABILITY_ID = "A1FA"
 WORKSHOP_PLANNER_UNIT_ID = "hBF0"
@@ -22,7 +24,6 @@ WORKSHOP_BASE_UNIT_ID = "nfrm"
 WORKSHOP_UNIT_IDS = (
     "hBFA",
     "hBFB",
-    "hBFC",
     "hBFD",
     "hBFE",
     "hBF9",
@@ -314,17 +315,18 @@ WORKSHOP_SHOP_SPECS = (
             "ocor",
             "ofir",
             "oli2",
+            "ofro",
             "oven",
-            "tret",
+            "odef",
         ),
         (),
-        "出售三级物品、元素宝珠与重修之书。",
+        "出售三级物品与六种宝珠。",
         r"Buildings\Orc\VoodooLounge\VoodooLounge.mdx",
         r"ReplaceableTextures\CommandButtons\BTNVoodooLounge.blp",
         0.75,
     ),
     ShopSpec(
-        "level_4",
+        "levels_4_5",
         WORKSHOP_UNIT_IDS[2],
         "高级物品工坊",
         (
@@ -334,29 +336,14 @@ WORKSHOP_SHOP_SPECS = (
             "lhst",
             "rwiz",
             "sbch",
-        ),
-        (),
-        "出售四级物品。",
-        r"Buildings\Undead\TombOfRelics\TombOfRelics.mdx",
-        r"ReplaceableTextures\CommandButtons\BTNTombOfRelics.blp",
-        0.75,
-    ),
-    ShopSpec(
-        "levels_5_6",
-        WORKSHOP_UNIT_IDS[3],
-        "特级物品工坊",
-        (
             "ajen",
             "clfm",
             "kpin",
             "lgdh",
             "war2",
-            "odef",
-            "spsh",
-            "ssil",
         ),
         (),
-        "出售五、六级物品。",
+        "出售四、五级物品。",
         r"Buildings\NightElf\AncientOfWonder\AncientOfWonder.mdx",
         (
             r"ReplaceableTextures\CommandButtons"
@@ -365,27 +352,30 @@ WORKSHOP_SHOP_SPECS = (
         0.75,
     ),
     ShopSpec(
-        "levels_7_8_tomes",
-        WORKSHOP_UNIT_IDS[4],
+        "levels_6_8_tomes",
+        WORKSHOP_UNIT_IDS[3],
         "终极物品工坊",
         (
+            "spsh",
+            "ssil",
             "desc",
             "infs",
-            "ofro",
             "modt",
-            "tkno",
             "tstr",
             "tdex",
             "tint",
+            TALENT_RETRAIN_ITEM_ID,
+            "tkno",
+            "tret",
         ),
         (),
-        "出售七、八级物品与基础属性书。",
+        "出售六至八级物品与各类书籍。",
         r"Buildings\Other\Frostmourne\Frostmourne.mdx",
         r"ReplaceableTextures\CommandButtons\BTNFrostmourne.blp",
     ),
     ShopSpec(
         "progression_formula",
-        WORKSHOP_UNIT_IDS[5],
+        WORKSHOP_UNIT_IDS[4],
         "装备进阶配方店",
         (STONE_ITEM_ID,),
         WORKSHOP_PROGRESSION_DISPLAY_IDS,
@@ -396,7 +386,7 @@ WORKSHOP_SHOP_SPECS = (
     ),
     ShopSpec(
         "artifact_formula",
-        WORKSHOP_UNIT_IDS[6],
+        WORKSHOP_UNIT_IDS[5],
         "神器合成商店",
         (STONE_ITEM_ID,),
         WORKSHOP_ARTIFACT_DISPLAY_IDS,
@@ -417,6 +407,7 @@ SCOPE = "lost_temple"
 ID_RE = re.compile(r"^[0-9A-Za-z]{4}$")
 FORBIDDEN_INPUT_IDS = {
     STONE_ITEM_ID,
+    TALENT_RETRAIN_ITEM_ID,
     "B30B",
     WORKSHOP_CORE_ITEM_ID,
     *WORKSHOP_DISPLAY_ITEM_IDS,
@@ -795,15 +786,12 @@ def _formula_material_line(
     recipe: Recipe,
     standard_item_names: dict[str, str] | None = None,
 ) -> str:
-    return " + ".join(
-        "%s×%d"
-        % (
-            _formula_material_name(
-                item.item_id,
-                standard_item_names,
-            ),
-            item.count,
+    return "+".join(
+        _formula_material_name(
+            item.item_id,
+            standard_item_names,
         )
+        + ("" if item.count == 1 else "×%d" % item.count)
         for item in recipe.inputs
     )
 
@@ -818,10 +806,11 @@ def render_display_item_tooltip(
         if recipe.enabled:
             by_output.setdefault(recipe.output_id, recipe)
     recipe = by_output[output_id]
-    return "%s|n|n%s" % (
-        display_item_name(output_id, standard_item_names),
-        _formula_material_line(recipe, standard_item_names),
-    )
+    display_name = display_item_name(output_id, standard_item_names)
+    materials = _formula_material_line(recipe, standard_item_names)
+    if output_id in {"rat9", "ratc", "ratf"}:
+        return "%s→%s" % (materials, display_name)
+    return "%s|n|n%s" % (display_name, materials)
 
 
 def patch_shop_item_stock(item_path: Path) -> None:
@@ -1004,7 +993,10 @@ def validate_against_game(
     }
     for spec in WORKSHOP_SHOP_SPECS:
         for item_id in spec.purchase_items:
-            if item_id == STONE_ITEM_ID:
+            if item_id in {
+                STONE_ITEM_ID,
+                TALENT_RETRAIN_ITEM_ID,
+            }:
                 continue
             row = table.get(item_id)
             _require(

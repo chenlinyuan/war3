@@ -16,9 +16,31 @@ Buff 字段: fnam=名称 fnsf=后缀 ftip=提示 fube=扩展提示 fart=图标
 import struct
 import sys
 import os
+import re
 
 BASE_BUFF = "BEar"   # 强击光环 buff
 NEW_BUFF = "B000"
+
+
+def compact_numeric_spacing(text):
+    """Remove ASCII spaces that Reforged may turn into number-starting lines."""
+    text = re.sub(
+        r"(?<=[\u3400-\u9fff%）)])[ \t]+(?=[+\-×]?\d)",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"(?<=[0-9])[ \t]+(?=[\u3400-\u9fff])"
+        r"|(?<=%)[ \t]+(?=[\u3400-\u9fff])",
+        "",
+        text,
+    )
+    text = re.sub(
+        r"(?<=\d)[ \t]+(?=[+\-×])|(?<=[+\-×])[ \t]+(?=\d)",
+        "",
+        text,
+    )
+    return text
 
 
 def mod(mid, t, v):
@@ -89,7 +111,7 @@ def buff_mods(name, tip, ubertip, icon):
     return [
         mod("fnam", 3, name),
         mod("ftip", 3, tip),
-        mod("fube", 3, ubertip),
+        mod("fube", 3, compact_numeric_spacing(ubertip)),
         mod("fart", 3, icon),
     ]
 

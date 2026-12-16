@@ -223,14 +223,14 @@ def build(out_path):
 
     # === 基础加速 (三件共有; 物品技能) ===
     entries.append(ability_entry(
-        WING_SPEED, "AIms", "[翅膀]移动速度 +100", BTN_BOOTS,
+        WING_SPEED, "AIms", "[翅膀]移动速度+100", BTN_BOOTS,
         extra_mods=[mod("Imvb", 0, 1, 1, C["wing_speed_bonus"])],
     ))
     # 「试穿」用的加速 (只有 +90，和真翅膀区分开)
     if getattr(CFG, "TEST_WINGS", None):
         entries.append(ability_entry(
             CFG.ABIL["wing_speed_test"], "AIms",
-            "[试穿]移动速度 +%d" % int(C.get("wing_speed_test_bonus", 90)), BTN_BOOTS,
+            "[试穿]移动速度+%d" % int(C.get("wing_speed_test_bonus", 90)), BTN_BOOTS,
             extra_mods=[mod("Imvb", 0, 1, 1, C["wing_speed_test_bonus"])],
         ))
 
@@ -238,7 +238,7 @@ def build(out_path):
     # (用物品版 AIa* 放进魔法书不生效, 必须用单位版 AUau/AUav/AEev/AHab/Aoar/AOre/ACac/AOae/AOcr)
     # 邪恶光环: Uau1 = 移动速度%, Uau2 = 每秒回血
     entries.append(ability_entry(
-        WING_AURA_UNHOLY, "AUau", "[光环]邪恶: 移速+20% 回血+30", BTN_REGEN,
+        WING_AURA_UNHOLY, "AUau", "[光环]邪恶:移速+20%，回血+30", BTN_REGEN,
         extra_mods=[
             mod("Uau1", 2, 1, 1, C["aura_unholy_speed"]),
             mod("Uau2", 2, 1, 2, C["aura_unholy_regen"]),
@@ -262,19 +262,19 @@ def build(out_path):
         vamp_mods.append(mod("atar", 3, 1, 0, C["aura_targets"]))
     entries.append(ability_entry(
         WING_AURA_VAMP, "AIav" if vamp_is_item else "AUav",
-        "[光环]吸血 +40%", BTN_DRAGON_R,
+        "[光环]吸血+40%", BTN_DRAGON_R,
         extra_mods=vamp_mods,
         item_ability=vamp_is_item,
     ))
     # 闪避: Eev1 = 闪避概率
     entries.append(ability_entry(
-        WING_EVASION, "AEev", "闪避 30%", BTN_BRACER,
+        WING_EVASION, "AEev", "闪避30%", BTN_BRACER,
         extra_mods=[mod("Eev1", 2, 1, 1, C["evasion"])],
         item_ability=False,
     ))
     # 辉煌光环: Hab1 = 魔法恢复倍数
     entries.append(ability_entry(
-        WING_AURA_BRILL, "AHab", "[光环]魔法恢复 +300%", BTN_MANA,
+        WING_AURA_BRILL, "AHab", "[光环]魔法恢复+300%", BTN_MANA,
         extra_mods=[
             mod("Hab1", 2, 1, 1, C["aura_brill"]),
             mod("aare", 2, 1, 0, C["aura_radius"]),
@@ -291,7 +291,7 @@ def build(out_path):
     #      两个技能都写在魔法书 W081 里(书里的光环已实测会挂 buff)。
     #   ⚠ 数值单位已实测确认: AUau 的 Uau2 是**点/秒**(不是百分比) —— 所以回血不能用它。
     entries.append(ability_entry(
-        WING_AURA_HEAL, "Aoar", "[光环]每秒回复最大生命 3%", BTN_REGEN,
+        WING_AURA_HEAL, "Aoar", "[光环]每秒回复最大生命3%", BTN_REGEN,
         extra_mods=[
             mod("Oar1", 2, 1, 1, C["aura_heal_pct"]),
             # Oar2 = "按最大生命的百分比" 开关, 原版 Aoar 就是 1 —— 显式写出来,
@@ -334,12 +334,14 @@ def build(out_path):
             mod("acdn", 2, 1, 0, C["rebirth_cd"]),
         ],
         tip="重生",
-        ubertip="阵亡 %d 秒后自动复活。|n冷却 %d 秒。" % (C["rebirth_delay"], C["rebirth_cd"]),
+        ubertip="阵亡%d秒后自动复活；冷却%d秒。" % (
+            C["rebirth_delay"], C["rebirth_cd"]
+        ),
         item_ability=False,
     ))
     # 命令光环 (原版就有): Cac1 = 攻击力%; Ear2/Ear3 = 近战/远程开关
     entries.append(ability_entry(
-        WING_AURA_COMMAND, "ACac", "[光环]命令: 攻击力 +50%", BTN_BRACER,
+        WING_AURA_COMMAND, "ACac", "[光环]命令:攻击力+50%", BTN_BRACER,
         extra_mods=[
             mod("Cac1", 2, 1, 1, C["aura_command"]),
             mod("Ear2", 0, 1, 2, 1),
@@ -351,7 +353,7 @@ def build(out_path):
     ))
     # 耐久光环: Oae2 = 攻击速度%(Oae1 移动速度% 留 0, 免得与"基础加速"重复)
     entries.append(ability_entry(
-        WING_AURA_ENDUR, "AOae", "[光环]攻击速度 +40%", BTN_BOOTS,
+        WING_AURA_ENDUR, "AOae", "[光环]攻击速度+40%", BTN_BOOTS,
         extra_mods=[
             mod("Oae1", 2, 1, 1, C["aura_endur_speed"]),
             mod("Oae2", 2, 1, 2, C["aura_endur_attack"]),
@@ -368,7 +370,7 @@ def build(out_path):
     #      (暴击压根没触发, 自然也看不到暴击的"！")。倍率 Ocr2 是普通数字
     #      (原版 2 = ×2), 所以 3.0 是对的。
     entries.append(ability_entry(
-        WING_CRIT, "AOcr", "致命一击 35% x3", BTN_DRAGON_K,
+        WING_CRIT, "AOcr", "致命一击35%x3", BTN_DRAGON_K,
         extra_mods=[
             mod("Ocr1", 2, 1, 1, C["crit_chance"]),
             mod("Ocr2", 2, 1, 2, C["crit_multiplier"]),
@@ -430,7 +432,7 @@ def build(out_path):
             mod("acdn", 2, 1, 0, C["act_invul_cd"]),
         ],
         tip="暗影庇护(|cffffcc00D|r)",
-        ubertip="%d 秒内免疫所有伤害。|n冷却 %d 秒。" % (C["act_invul_dur"], C["act_invul_cd"]),
+        ubertip="%d秒内免疫所有伤害。" % C["act_invul_dur"],
     ))
     # 群体传送直接复刻澄海 3C 的传送权杖 AImt 配置。
     entries.append(ability_entry(
@@ -450,11 +452,10 @@ def build(out_path):
             mod("Hmt3", 0, 1, 3, 1),
         ],
         tip="群体传送(|cffffcc00T|r)",
-        ubertip="将自身与周围 %d 范围内的|n"
-                "最多 24 个友军单位传送到|n"
-                "目标友军单位或建筑旁。|n"
-                "冷却 15 秒，不消耗魔法。"
-                % C["aura_radius"],
+        ubertip=(
+            "将自身与%d范围内最多24个友军传送到"
+            "目标友军或建筑旁。" % C["aura_radius"]
+        ),
     ))
     avatarDuration = float(C.get("act_avatar_duration", 30.0))
     avatarCooldown = float(C.get("act_avatar_cd", 120.0))
@@ -495,15 +496,16 @@ def build(out_path):
             mod("aefl", 3, 0, 0, ""),
         ],
         tip="\u5929\u795e\u4e0b\u51e1(|cffffcc00B|r)",
-        ubertip="献祭 %d%% 当前生命，|n"
-                "%d 秒内进入天神下凡形态：|n"
-                "魔法免疫、神圣护甲、混乱攻击；|n"
-                "攻击速度 +%d%%，移动速度 +%d%%。|n"
-                "冷却 %d 秒。" % (
-                    int(avatarLifeCost * 100),
-                    int(avatarDuration),
-                    avatarAttackSpeedPct, avatarMoveSpeedPct,
-                    int(avatarCooldown)),
+        ubertip=(
+            "献祭%d%%当前生命，%d秒内进入天神下凡形态："
+            "魔法免疫、神圣护甲、混乱攻击，"
+            "攻击速度+%d%%，移动速度+%d%%。" % (
+                int(avatarLifeCost * 100),
+                int(avatarDuration),
+                avatarAttackSpeedPct,
+                avatarMoveSpeedPct,
+            )
+        ),
     ))
     # 「星魂之力」的主动：灰烬雷暴（照抄 194213 里阿克蒙德的 A6V0）
     #   底子 ANcl = 游戏自带的"通道(Channel)"假技能：**本身没有任何原生效果**，
@@ -536,18 +538,19 @@ def build(out_path):
             mod("amcs", 0, 1, 0, C["ash_mana"]),
         ],
         tip="灰烬雷暴(|cffffcc00S|r)",
-        ubertip="在目标区域召来多重灰烬雷暴：|n"
-                "%g 范围内的敌人受到|n"
-                "%d+最高属性*%g 混沌伤害，|n"
-                "并减速 8 秒；|n"
-                "自身回复 %d+最高属性*%g 生命。|n"
-                "1 秒后自动接二阶：|n"
-                "火箭 %d 次 × %d+最高属性*%g。|n"
-                "冷却 %d 秒、耗魔 %d。" % (
-                    C["ash_radius"], int(C["ash_damage"]), C["ash_stat_mult"],
-                    int(C["ash_heal"]), C["ash_heal_stat_mult"],
-                    int(C["ash_wave_count"]), int(C["ash_wave_damage"]), C["ash_wave_stat_mult"],
-                    int(C["ash_cd"]), int(C["ash_mana"])),
+        ubertip=(
+            "对%g范围内敌人造成%d+最高属性×%g魔法伤害，"
+            "并减速8秒；自身回复%d+最高属性×%g生命；"
+            "1秒后追加%d段落雷，每段%d+最高属性。" % (
+                C["ash_radius"],
+                int(C["ash_damage"]),
+                C["ash_stat_mult"],
+                int(C["ash_heal"]),
+                C["ash_heal_stat_mult"],
+                int(C["ash_wave_count"]),
+                int(C["ash_wave_damage"]),
+            )
+        ),
     ))
     # 灰烬雷暴的两件"马甲技能"：由隐身假单位施放（字段/数值照抄战役里的 A6V1 / A617）
     #   ① 雷霆一击（AHtc）＝ 一阶的"减速"那一环，照抄 A6V1「雷霆一击-阿克马甲专用」：
@@ -614,10 +617,8 @@ def build(out_path):
             mod("atar", 3, 1, 0, "ground,enemies,air"),
         ],
         tip="献祭(|cffffcc00被动|r)",
-        ubertip="500 码内的敌人每 0.5 秒|n"
-                "受到最高属性×0.5 的魔法伤害。|n"
-                "（不吃魔法免疫、不打建筑；|n"
-                "伤害由装备脚本结算）",
+        ubertip="500码内的敌人每0.5秒受到最高属性×0.5的魔法伤害。"
+                "（不吃魔法免疫、不打建筑；伤害由装备脚本结算）",
     ))
     # 阿克蒙德之手的「重击」：概率触发额外伤害 + 眩晕（放物品的技能列表里，被动生效）。
     #   基对象 AHbh = 山丘之王-重击；字段与数值照抄燃烧之怒里的物品版重击
@@ -632,7 +633,7 @@ def build(out_path):
                 mod("Hbh3", 2, 1, 3, float(C["hand_bash_damage"])),
             ],
             tip="重击(|cffffcc00被动|r)",
-            ubertip="攻击时 %d%% 概率造成 %d 点额外伤害并眩晕。" % (
+            ubertip="攻击时%d%%概率造成%d点额外伤害并眩晕。" % (
                 int(C["hand_bash_chance"]), int(C["hand_bash_damage"])),
         ))
 
@@ -682,8 +683,8 @@ def build(out_path):
         finger_mods.append(mod("amcs", 0, i, 0, mana))
         finger_mods.append(mod("atp1", 3, i, 0, "死亡之指"))
         finger_mods.append(mod("aub1", 3, i, 0,
-                               "对英雄造成 智力×%g 的混沌伤害；|n"
-                               "对非英雄单位造成 智力×%g 的混沌伤害。|n"
+                               "对英雄造成智力×%g的混沌伤害；"
+                               "对非英雄单位造成智力×%g的混沌伤害。"
                                "无视护甲与魔法免疫。"
                                % (C["finger_dmg_hero_mult"],
                                   C["finger_dmg_other_mult"])))

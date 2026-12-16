@@ -91,16 +91,16 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             ]
         )
 
-        self.assertIn("最多 1 台", alpha["utub"])
-        self.assertIn("采金耗时 0.75 秒", alpha["utub"])
-        self.assertIn("最多 2 台", excellent["utub"])
+        self.assertIn("最多1台", alpha["utub"])
+        self.assertIn("采金耗时0.75秒", alpha["utub"])
+        self.assertIn("最多2台", excellent["utub"])
         self.assertIn("首次召唤会清除已有 Alpha 机器人", excellent["utub"])
-        self.assertIn("每次携带 30 黄金或木材", excellent["utub"])
-        self.assertIn("采金耗时 0.5 秒", excellent["utub"])
-        self.assertIn("伐木伤害 3", excellent["utub"])
-        self.assertIn("移动速度 320", excellent["utub"])
-        self.assertIn("最多 2 台", summon["aub1"])
-        self.assertIn("采金耗时 0.5 秒", summon["aub1"])
+        self.assertIn("每次携带30黄金或木材", excellent["utub"])
+        self.assertIn("采金耗时0.5秒", excellent["utub"])
+        self.assertIn("伐木伤害3", excellent["utub"])
+        self.assertIn("移动速度320", excellent["utub"])
+        self.assertIn("最多2台", summon["aub1"])
+        self.assertIn("采金耗时0.5秒", summon["aub1"])
 
     def test_inciting_aura_buff_ids_can_be_remapped(self) -> None:
         inciting_buff_id = "BF01"
@@ -231,7 +231,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             aura[("abuf", 1)],
             TALENT.EXCELLENT_INCITING_AURA_BUFF_ID,
         )
-        self.assertEqual(buff["fube"], "友方建筑攻击速度 +100%。")
+        self.assertEqual(buff["fube"], "友方建筑攻击速度+100%。")
         self.assertEqual(summon[("adur", 1)], 180.0)
         self.assertEqual(summon[("acdn", 1)], 20.0)
         self.assertEqual(summon[("Osf1", 1)], "hB0F")
@@ -443,7 +443,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             TALENT.INCITING_AURA_BUFF_ID,
         )
         self.assertEqual(buff["fnam"], "煽动光环")
-        self.assertEqual(buff["fube"], "友方建筑攻击速度 +50%。")
+        self.assertEqual(buff["fube"], "友方建筑攻击速度+50%。")
         clear_start = self.runtime.index(
             "function TT_ClearTalentArtifact takes unit u returns nothing"
         )
@@ -527,8 +527,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             wing_config.COMMON.get("finger_mana_base", 100)
         )
         expected_tip = (
-            "对英雄造成 智力×5 点伤害，|n"
-            "对非英雄单位造成 智力×10 点伤害。"
+            "对英雄造成智力×5伤害；对非英雄造成智力×10伤害。"
         )
         for level in range(1, 8):
             self.assertEqual(finger[("aran", level)], expected_range)
@@ -721,7 +720,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             "契约觉醒",
         )
         self.assertIn(
-            "若有本命神器，获得一次性解封符",
+            "若有本命神器，获得一次性符文石",
             fields(self.contract_entries["T503"])["aub1"],
         )
         self.assertIn(
@@ -813,30 +812,52 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
     def test_sealed_tooltips_use_artifact_colour_hierarchy(self) -> None:
         for ident in TALENT.SEALED_ARTIFACT_IDS:
             item = fields(self.items[ident])
-            self.assertTrue(item["utub"].startswith("|cffff8c00封印神器|r|n|n"))
             self.assertEqual(item["utub"], item["ides"])
-            self.assertIn(
-                "封印反噬：最大生命 -400，|n最大魔法 -200，全属性 -5。",
-                item["utub"],
+            self.assertTrue(
+                item["utub"].startswith("|cffff4444封印反噬：")
             )
+            self.assertNotIn("封印神器|r|n|n", item["utub"])
+            self.assertNotIn("弱化", item["utub"])
+            self.assertNotIn("不提供", item["utub"])
 
         hand = fields(self.items[TALENT.SEALED_ARTIFACT_HAND_ID])["utub"]
-        self.assertIn("智力 +5|n", hand)
-        self.assertIn("|cff5ddf26弱化死亡之指", hand)
-        self.assertIn("|cff5ddf26弱化重击", hand)
+        self.assertIn("智力+5。|n", hand)
+        self.assertIn(
+            "|cff5ddf26死亡之指：对英雄造成智力×5伤害；"
+            "对非英雄造成智力×10伤害。|r",
+            hand,
+        )
+        self.assertIn(
+            "|cff5ddf26重击：攻击时有4%概率造成"
+            "300点额外伤害并眩晕。|r",
+            hand,
+        )
         self.assertIn("|cff66ccff装备后获得技能：死亡之指（F）。|r", hand)
 
         glaive = fields(self.items[TALENT.SEALED_ARTIFACT_WARGLAIVE_ID])["utub"]
-        self.assertIn("敏捷 +10|n", glaive)
-        self.assertIn("|cff5ddf26攻击速度 +30%。|r|n", glaive)
+        self.assertIn("敏捷+10。|n", glaive)
+        self.assertIn("|cff5ddf26攻击速度+30%。|r|n", glaive)
+        self.assertIn(
+            "|cff5ddf26裂波：普通攻击有15%概率触发，"
+            "攻击英雄时为30%，暴击时为30%；",
+            glaive,
+        )
+        self.assertNotIn("封印裂波", glaive)
+        self.assertNotIn("不提供雷霆冲锋", glaive)
 
         frost = fields(
             self.items[TALENT.SEALED_ARTIFACT_FROSTMOURNE_ID]
         )["utub"]
-        self.assertIn("攻击力 +15|n", frost)
-        self.assertIn("攻击速度 +25%|n", frost)
-        self.assertIn("魔法回复 +50%|n", frost)
-        self.assertIn("|cff5ddf26封印霜冻新星", frost)
+        self.assertIn("攻击力+15。|n", frost)
+        self.assertIn("攻击速度+25%。|n", frost)
+        self.assertIn("魔法回复+50%。|n", frost)
+        self.assertIn(
+            "|cff5ddf26霜冻新星：普通攻击有15%概率触发，"
+            "对250范围内敌人造成50+力量×2伤害，并减速4秒。",
+            frost,
+        )
+        self.assertNotIn("封印霜冻新星", frost)
+        self.assertNotIn("不提供冰封践踏", frost)
 
     def test_render_script_selects_the_requested_tree(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

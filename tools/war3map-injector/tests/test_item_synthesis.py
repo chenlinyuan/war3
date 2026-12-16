@@ -206,6 +206,54 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertIn("Peon", str(planner["utyp"]).split(","))
         self.assertIn("Avul", str(planner["uabi"]).split(","))
 
+        retrain = fields(self.items[SYNTHESIS.TALENT_RETRAIN_ITEM_ID])
+        retrain_ability = fields(
+            self.abilities[SYNTHESIS.TALENT_RETRAIN_ABILITY_ID]
+        )
+        self.assertEqual(
+            self.items[SYNTHESIS.TALENT_RETRAIN_ITEM_ID]["old"],
+            "tret",
+        )
+        retrain_mods = self.items[
+            SYNTHESIS.TALENT_RETRAIN_ITEM_ID
+        ]["mods"]
+        self.assertEqual(
+            [m[0] for m in retrain_mods if m[0] in ("iabi", "icid")],
+            ["iabi", "icid"],
+        )
+        self.assertNotIn("Aret", [str(m[4]) for m in retrain_mods])
+        self.assertEqual(
+            retrain["iabi"],
+            SYNTHESIS.TALENT_RETRAIN_ABILITY_ID,
+        )
+        self.assertEqual(
+            retrain["icid"],
+            SYNTHESIS.TALENT_RETRAIN_ABILITY_ID,
+        )
+        self.assertEqual(retrain["iusa"], 1)
+        self.assertEqual(retrain["iuse"], 0)
+        self.assertEqual(retrain["iper"], 0)
+        self.assertEqual(retrain["idro"], 1)
+        self.assertEqual(retrain["idrp"], 0)
+        self.assertEqual(retrain["iico"], TALENT.ICON_TALENT_RETRAIN)
+        expected_retrain = (
+            "使用后重置当前英雄的通用天赋，并按当前等级恢复天赋点。"
+        )
+        self.assertEqual(retrain["unam"], "|cffffcc00天赋重修之书|r")
+        self.assertEqual(retrain["utip"], "天赋重修之书")
+        self.assertEqual(retrain["utub"], expected_retrain)
+        self.assertEqual(retrain["ides"], expected_retrain)
+        self.assertEqual(
+            self.abilities[
+                SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+            ]["old"],
+            "ANcl",
+        )
+        self.assertEqual(
+            retrain_ability[("Ncl6", 1)],
+            "talentretrain",
+        )
+
         entries = list(self.abilities.values()) + list(
             self.items.values()
         ) + list(self.units.values())
@@ -279,7 +327,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             globals_text,
         )
         self.assertIn("合成公式", globals_text)
-        self.assertIn("灵巧头巾×1 + 天灾骨风铃×1", globals_text)
+        self.assertIn("灵巧头巾+天灾骨风铃", globals_text)
         self.assertIn("set SYN_RECIPE_COUNT = 20", runtime_text)
         self.assertIn("= 'rat9'", runtime_text)
         self.assertIn("SYN_LoadRecipeData", runtime_text)
@@ -339,6 +387,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         seller_check = self.runtime[seller_start:seller_end]
         for unit_id in SYNTHESIS.WORKSHOP_UNIT_IDS:
             self.assertIn("'" + unit_id + "'", seller_check)
+        self.assertNotIn("'hBFC'", seller_check)
         self.assertIn("EVENT_PLAYER_UNIT_SELL_ITEM", self.runtime)
         self.assertIn("set slot = 5", self.runtime)
         self.assertIn(
@@ -358,6 +407,33 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             "SYN_UNLOCK_MARKER_ID",
         ):
             self.assertNotIn(forbidden, self.runtime)
+
+    def test_talent_retraining_book_uses_talent_reset_handler(self) -> None:
+        self.assertIn(
+            "integer TT_TALENT_RETRAIN_ITEM_ID = 'I210'",
+            (
+                ROOT / "scripts" / "talent-test" / "g.j"
+            ).read_text(encoding="utf-8"),
+        )
+        start = self.runtime.index(
+            "function TT_OnTalentRetrainUse takes nothing returns nothing"
+        )
+        end = self.runtime.index("\nendfunction", start)
+        handler = self.runtime[start:end]
+        self.assertIn(
+            "GetItemTypeId(used) != TT_TALENT_RETRAIN_ITEM_ID",
+            handler,
+        )
+        self.assertIn("if not TT_IsLiveHero(u) then", handler)
+        self.assertIn("call TT_ResetTalents(u)", handler)
+        self.assertIn("call UnitRemoveItem(u, used)", handler)
+        self.assertIn("call RemoveItem(used)", handler)
+        self.assertNotIn("DisplayTextToPlayer", handler)
+        self.assertIn(
+            "call TriggerAddAction("
+            "TT_ARTIFACT_USE_TRIGGER, function TT_OnTalentRetrainUse)",
+            self.runtime,
+        )
 
     def test_synthesis_initializes_inside_talent_init(self) -> None:
         start = self.runtime.index(
@@ -381,14 +457,13 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
 
     def test_static_shop_catalog_matches_integrated_design(self) -> None:
         specs = SYNTHESIS.WORKSHOP_SHOP_SPECS
-        self.assertEqual(len(specs), 7)
+        self.assertEqual(len(specs), 6)
         self.assertEqual(
             [spec.name for spec in specs],
             [
                 "初级物品工坊",
                 "中级物品工坊",
                 "高级物品工坊",
-                "特级物品工坊",
                 "终极物品工坊",
                 "装备进阶配方店",
                 "神器合成商店",
@@ -415,10 +490,6 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             (
                 r"Buildings\Orc\VoodooLounge\VoodooLounge.mdx",
                 r"ReplaceableTextures\CommandButtons\BTNVoodooLounge.blp",
-            ),
-            (
-                r"Buildings\Undead\TombOfRelics\TombOfRelics.mdx",
-                r"ReplaceableTextures\CommandButtons\BTNTombOfRelics.blp",
             ),
             (
                 r"Buildings\NightElf\AncientOfWonder\AncientOfWonder.mdx",
@@ -451,10 +522,9 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             [spec.description for spec in specs],
             [
                 "出售一、二级基础物品。",
-                "出售三级物品、元素宝珠与重修之书。",
-                "出售四级物品。",
-                "出售五、六级物品。",
-                "出售七、八级物品与基础属性书。",
+                "出售三级物品与六种宝珠。",
+                "出售四、五级物品。",
+                "出售六至八级物品与各类书籍。",
                 "出售秘石并展示进阶配方。",
                 "出售秘石并展示神器配方。",
             ],
@@ -466,22 +536,20 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             ),
             (
                 "bspd", "evtl", "penr", "prvt", "rlif",
-                "ocor", "ofir", "oli2", "oven", "tret",
+                "ocor", "ofir", "oli2", "ofro", "oven", "odef",
             ),
             (
                 "afac", "brac", "dsum", "lhst", "rwiz",
-                "sbch",
+                "sbch", "ajen", "clfm", "kpin", "lgdh", "war2",
             ),
             (
-                "ajen", "clfm", "kpin", "lgdh", "war2",
-                "odef", "spsh", "ssil",
-            ),
-            (
-                "desc", "infs", "ofro", "modt", "tkno",
+                "spsh", "ssil", "desc", "infs", "modt",
                 "tstr", "tdex", "tint",
+                SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
+                "tkno", "tret",
             ),
         )
-        for spec, expected in zip(specs[:5], expected_purchase_items):
+        for spec, expected in zip(specs[:4], expected_purchase_items):
             self.assertEqual(spec.purchase_items, expected)
             self.assertEqual(spec.display_items, ())
             self.assertLessEqual(
@@ -492,7 +560,22 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
                 SYNTHESIS.STONE_ITEM_ID,
                 spec.purchase_items,
             )
-        progression, artifact = specs[5], specs[6]
+        self.assertEqual(
+            specs[1].purchase_items[-6:],
+            ("ocor", "ofir", "oli2", "ofro", "oven", "odef"),
+        )
+        self.assertEqual(
+            specs[3].purchase_items[-6:],
+            (
+                "tstr",
+                "tdex",
+                "tint",
+                SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
+                "tkno",
+                "tret",
+            ),
+        )
+        progression, artifact = specs[4], specs[5]
         self.assertEqual(
             progression.purchase_items,
             (SYNTHESIS.STONE_ITEM_ID,),
@@ -612,6 +695,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
                     SYNTHESIS.MATERIAL_NAMES[ingredient.item_id],
                     description,
                 )
+        self.assertNotIn("×1", description)
 
     def test_display_tooltips_only_show_name_and_materials(self) -> None:
         for recipe in self.recipes:
@@ -629,21 +713,35 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
                     in SYNTHESIS.WING_OUTPUT_SPECS
                     if ident == recipe.output_id
                 )
-            materials = " + ".join(
-                "%s×%d"
-                % (
-                    SYNTHESIS.MATERIAL_NAMES[ingredient.item_id],
-                    ingredient.count,
-                )
+            materials = "+".join(
+                SYNTHESIS.MATERIAL_NAMES[ingredient.item_id]
+                + ("" if ingredient.count == 1 else "×%d" % ingredient.count)
                 for ingredient in recipe.inputs
             )
-            expected = display_name + "|n|n" + materials
+            if recipe.output_id in {"rat9", "ratc", "ratf"}:
+                expected = materials + "→" + display_name
+            else:
+                expected = display_name + "|n|n" + materials
             self.assertEqual(display_fields["unam"], display_name)
             self.assertEqual(display_fields["utip"], display_name)
             self.assertEqual(display_fields["utub"], expected)
             self.assertEqual(display_fields["ides"], expected)
+            self.assertNotIn(" + ", expected)
+            self.assertNotIn("×1", expected)
             self.assertNotIn("仅供展示", expected)
             self.assertNotIn("合成方式", expected)
+
+        claw_expected = {
+            "rat9": "攻击之爪+4×2→攻击之爪+8",
+            "ratc": "攻击之爪+8×2→攻击之爪+12",
+            "ratf": "攻击之爪+12×2→攻击之爪+15",
+        }
+        for output_id, expected in claw_expected.items():
+            display_fields = fields(
+                self.items[display_id_for(output_id)]
+            )
+            self.assertEqual(display_fields["utub"], expected)
+            self.assertEqual(display_fields["ides"], expected)
 
     def test_equipment_names_drop_redundant_stat_suffixes(self) -> None:
         expected_names = {
@@ -770,6 +868,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             )
             unit_names = ITEM_BROWSER.object_names(unit_path, "w3u")
         self.assertIn("神器工坊部署核心", item_names.values())
+        self.assertIn("天赋重修之书", item_names.values())
         self.assertIn("选择工坊规划师", ability_names.values())
         self.assertIn("初级物品工坊", unit_names.values())
         self.assertIn("工坊规划师", unit_names.values())
@@ -859,6 +958,8 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         generated = {
             SYNTHESIS.STONE_ABILITY_ID,
             SYNTHESIS.STONE_ITEM_ID,
+            SYNTHESIS.TALENT_RETRAIN_ABILITY_ID,
+            SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
             SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
             SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
             SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,

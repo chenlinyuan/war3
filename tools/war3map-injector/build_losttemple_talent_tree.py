@@ -162,6 +162,10 @@ ICON_BALANCED_ATTRIBUTE = (
 )
 ICON_MOVEMENT = r"ReplaceableTextures\CommandButtons\BTNBlink.dds"
 ICON_TALENT = r"ReplaceableTextures\CommandButtons\BTNTomeRed.blp"
+ICON_TALENT_RETRAIN = (
+    r"ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp"
+)
+ICON_RUNE = r"ReplaceableTextures\CommandButtons\BTNRune.blp"
 ICON_SECRET_STONE = (
     r"ReplaceableTextures\CommandButtons\BTNPhilosophersStone.blp"
 )
@@ -243,44 +247,27 @@ BACKPACK_NAME = "背包"
 BACKPACK_TOOLTIP = "点击打开背包，可存放额外物品。"
 BACKPACK_DESCRIPTION = "背包"
 SEALED_PENALTY_DESCRIPTION = (
-    "|cffff4444封印反噬：最大生命 -400，|n"
-    "最大魔法 -200，全属性 -5。|r|n"
+    "|cffff4444封印反噬：最大生命-400，最大魔法-200，全属性-5。|r|n"
 )
 SEALED_HAND_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
-    "智力 +5|n"
-    "|cff5ddf26弱化死亡之指：|n"
-    "对英雄造成 智力×5 伤害；|n"
-    "对非英雄造成 智力×10 伤害。|r|n"
-    "|cff5ddf26弱化重击：|n"
-    "攻击时有 4% 概率造成 300 点额外伤害并眩晕。|r|n"
-    "|cff5ddf26夺魂：死亡之指击杀英雄时永久 +1 智力。|r|n"
-    "|cff5ddf26击杀等级≥8，|n"
-    "或最大生命≥2000 的强敌时，|n"
-    "有 5% 概率永久 +1 智力。|r|n"
+    "智力+5。|n"
+    "|cff5ddf26死亡之指：对英雄造成智力×5伤害；对非英雄造成智力×10伤害。|r|n"
+    "|cff5ddf26重击：攻击时有4%概率造成300点额外伤害并眩晕。|r|n"
+    "|cff5ddf26夺魂：死亡之指击杀英雄时永久+1智力；击杀等级≥8，或最大生命≥2000的强敌时，有5%概率永久+1智力。|r|n"
     "|cff66ccff装备后获得技能：死亡之指（F）。|r"
 )
 SEALED_GLAIVE_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
-    "敏捷 +10|n"
-    "|cff5ddf26攻击速度 +30%。|r|n"
-    "|cff5ddf26封印裂波：普通攻击 15%，|n"
-    "攻击英雄 30%，暴击 30%。|r|n"
-    "|cff5ddf26裂波对路径敌人造成 50 点基础伤害，|n"
-    "并额外造成敏捷×50% 的伤害。|r|n"
-    "|cff5ddf26邪魂淬炼：|n"
-    "基础攻击有 2% 概率永久 +1 敏捷。|r|n"
-    "不提供雷霆冲锋。"
+    "敏捷+10。|n"
+    "|cff5ddf26攻击速度+30%。|r|n"
+    "|cff5ddf26裂波：普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；对路径上的敌人造成50点基础伤害，并额外造成敏捷×50%的伤害。|r|n"
+    "|cff5ddf26邪魂淬炼：基础攻击有2%概率永久+1敏捷。|r"
 )
 SEALED_FROST_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
-    "攻击力 +15|n"
-    "攻击速度 +25%|n"
-    "魔法回复 +50%|n"
-    "|cff5ddf26封印霜冻新星：普通攻击有 15% 概率触发；|r|n"
-    "|cff5ddf26对 250 范围敌人造成 50 + 力量×2 伤害，|n"
-    "并减速 4 秒。|r|n"
-    "|cff5ddf26噬魂：击杀普通敌人有 2% 概率|n"
-    "永久 +1 力量；|r|n"
-    "|cff5ddf26击杀英雄时为 25%。|r|n"
-    "不提供冰封践踏。"
+    "攻击力+15。|n"
+    "攻击速度+25%。|n"
+    "魔法回复+50%。|n"
+    "|cff5ddf26霜冻新星：普通攻击有15%概率触发，对250范围内敌人造成50+力量×2伤害，并减速4秒。|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有2%概率永久+1力量；击杀英雄时为25%。|r"
 )
 
 
@@ -414,7 +401,7 @@ def marker_talent_entry(
 ) -> dict[str, object]:
     if ident == "T503":
         tip = (
-            "若有本命神器，获得一次性解封符。|n"
+            "若有本命神器，获得一次性符文石。|n"
             "若有本源专精，主属性额外 +15。|n"
             "可将一件封印神器原位替换为完整神器。|n"
             "持有 Alpha 工程终端时，升级为卓越工程终端。|n"
@@ -714,7 +701,7 @@ def inciting_aura_entries(
             INCITING_AURA_ID,
             "AIae",
             "煽动光环",
-            "周围友方建筑攻击速度 +50%，作用范围 900。",
+            "周围友方建筑攻击速度+50%，作用范围900。",
             icon=ICON_INCITING_TOTEM,
             extra=[
                 mod("aare", 900.0, O.T_UNREAL, level=1),
@@ -750,7 +737,7 @@ def inciting_aura_entries(
             EXCELLENT_INCITING_AURA_ID,
             "AIae",
             "卓越煽动光环",
-            "周围友方建筑攻击速度 +100%，作用范围 900。",
+            "周围友方建筑攻击速度+100%，作用范围900。",
             icon=ICON_INCITING_TOTEM,
             extra=[
                 mod("aare", 900.0, O.T_UNREAL, level=1),
@@ -786,7 +773,7 @@ def inciting_aura_entries(
             EXCELLENT_INCITING_SUMMON_ABILITY_ID,
             "AIsh",
             "部署卓越工程机器人",
-            "召唤卓越工程机器人，持续 180 秒。",
+            "召唤卓越工程机器人，持续180秒。",
             icon=ICON_INCITING_TOTEM,
             extra=[
                 mod("Osf1", "hB0F", level=1),
@@ -821,7 +808,7 @@ def inciting_aura_buff_entries(
             "mods": [
                 mod("fnam", "煽动光环"),
                 mod("ftip", "煽动光环"),
-                mod("fube", "友方建筑攻击速度 +50%。"),
+                mod("fube", "友方建筑攻击速度+50%。"),
                 mod("fart", ICON_INCITING_TOTEM),
             ],
         },
@@ -831,7 +818,7 @@ def inciting_aura_buff_entries(
             "mods": [
                 mod("fnam", "卓越煽动光环"),
                 mod("ftip", "卓越煽动光环"),
-                mod("fube", "友方建筑攻击速度 +100%。"),
+                mod("fube", "友方建筑攻击速度+100%。"),
                 mod("fart", ICON_INCITING_TOTEM),
             ],
         },
@@ -841,19 +828,11 @@ def inciting_aura_buff_entries(
 def inciting_totem_item_entry() -> dict[str, object]:
     tooltip = (
         "|cff6295E3卓越集团 Alpha 工程终端|r|n"
-        "|cffaeaeae携带时强化周围友方建筑|r|n|n"
-        "|cfff23333部署工程机器人|r|n"
-        "召唤工程机器人，持续 120 秒。|n"
-        "机器人可以建造 Alpha 工程枢纽与工程防御塔，|n"
-        "并自动施放奋斗。|n|n"
-        "|cff66ccff煽动光环|r|n"
-        "周围 900 范围内友方建筑攻击速度 +50%。|n|n"
-        "|cff66ccff科技权限|r|n"
-        "解锁 Delta 与 Alpha 防御科技。|n|n"
-        "|cff66ccff机器人规格|r|n"
-        "每名玩家最多 1 台；|n"
-        "每次携带 20 黄金或木材，|n"
-        "采金耗时 0.75 秒，伐木伤害 2，移动速度 270。"
+        "|cffaeaeae携带时强化周围友方建筑。|r|n"
+        "|cfff23333部署工程机器人：召唤工程机器人，持续120秒。机器人可以建造 Alpha 工程枢纽与工程防御塔，并自动施放“奋斗”。|r|n"
+        "|cff66ccff煽动光环：周围900范围内友方建筑攻击速度+50%。|r|n"
+        "|cff66ccff科技权限：解锁 Delta 与 Alpha 防御科技。|r|n"
+        "|cff66ccff机器人规格：每名玩家最多1台；每次携带20黄金或木材，采金耗时0.75秒，伐木伤害2，移动速度270。|r"
     )
     return {
         "old": "eagt",
@@ -875,21 +854,11 @@ def inciting_totem_item_entry() -> dict[str, object]:
 
 def excellent_inciting_totem_item_entry() -> dict[str, object]:
     tooltip = (
-        "|cffff8c00传说品质|r|n"
-        "|cffaeaeae最终强化后的工程核心|r|n|n"
-        "|cfff23333部署工程机器人|r|n"
-        "召唤卓越工程机器人，持续 180 秒，冷却 20 秒。|n"
-        "机器人可以建造、修理、采集黄金与木材，|n"
-        "并自动施放奋斗。|n|n"
-        "|cff66ccff卓越煽动光环|r|n"
-        "周围 900 范围内友方建筑攻击速度 +100%。|n|n"
-        "|cff66ccff科技权限|r|n"
-        "解锁 Sigma、卓越与 Omega 防御科技。|n|n"
-        "|cff66ccff机器人规格|r|n"
-        "每名玩家最多 2 台；|n"
-        "首次召唤会清除已有 Alpha 机器人。|n"
-        "每次携带 30 黄金或木材，采金耗时 0.5 秒，|n"
-        "伐木伤害 3，移动速度 320。"
+        "|cffff8c00传说品质 · 最终强化后的工程核心|r|n"
+        "|cfff23333部署工程机器人：召唤卓越工程机器人，持续180秒，冷却20秒。机器人可以建造、修理、采集黄金与木材，并自动施放“奋斗”。|r|n"
+        "|cff66ccff卓越煽动光环：周围900范围内友方建筑攻击速度+100%。|r|n"
+        "|cff66ccff科技权限：解锁 Sigma、卓越与 Omega 防御科技。|r|n"
+        "|cff66ccff机器人规格：每名玩家最多2台；首次召唤会清除已有 Alpha 机器人。每次携带30黄金或木材，采金耗时0.5秒，伐木伤害3，移动速度320。|r"
     )
     return {
         "old": "eagt",
@@ -917,6 +886,13 @@ def excellent_inciting_totem_item_entry() -> dict[str, object]:
 SYNTHESIS_STONE_LORE = (
     "天赋觉醒时骤然出现的奇异石头。|n"
     "敲击石面，隐约可见“赫拉迪克方块”的古纹。"
+)
+TALENT_RETRAIN_DESCRIPTION = (
+    "使用后重置当前英雄的通用天赋，并按当前等级恢复天赋点。"
+)
+WORKSHOP_CORE_DESCRIPTION = (
+    "使用后选中本玩家的工坊规划师，没有时会在英雄身边创建一名。"
+    "规划师可使用原版建造命令建造六座工坊，数量不限。"
 )
 
 
@@ -967,6 +943,49 @@ def synthesis_stone_item_entry() -> dict[str, object]:
             mod("ipaw", 0),
             mod("ipow", 0),
             mod("isel", 0),
+        ],
+    }
+
+
+def talent_retrain_ability_entry() -> dict[str, object]:
+    return ability_entry(
+        SYNTHESIS.TALENT_RETRAIN_ABILITY_ID,
+        "ANcl",
+        "天赋重修之书",
+        TALENT_RETRAIN_DESCRIPTION,
+        icon=ICON_TALENT_RETRAIN,
+        extra=[
+            mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
+            mod("Ncl2", 0, level=1, column=2),
+            mod("Ncl3", 1, level=1, column=3),
+            mod("Ncl4", 0.0, O.T_UNREAL, level=1, column=4),
+            mod("Ncl5", 0, level=1, column=5),
+            mod("Ncl6", "talentretrain", level=1, column=6),
+            mod("acdn", 0.5, O.T_UNREAL, level=1),
+            mod("amcs", 0, O.T_INT, level=1),
+            mod("acat", "", O.T_STRING),
+        ],
+    )
+
+
+def talent_retrain_item_entry() -> dict[str, object]:
+    tooltip = TALENT_RETRAIN_DESCRIPTION
+    return {
+        "old": "tret",
+        "new": SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
+        "mods": [
+            mod("unam", "|cffffcc00\u5929\u8d4b\u91cd\u4fee\u4e4b\u4e66|r"),
+            mod("utip", "\u5929\u8d4b\u91cd\u4fee\u4e4b\u4e66"),
+            mod("utub", tooltip),
+            mod("ides", tooltip),
+            mod("iabi", SYNTHESIS.TALENT_RETRAIN_ABILITY_ID),
+            mod("icid", SYNTHESIS.TALENT_RETRAIN_ABILITY_ID),
+            mod("iico", ICON_TALENT_RETRAIN),
+            mod("iusa", 1),
+            mod("iuse", 0),
+            mod("idro", 1),
+            mod("idrp", 0),
+            mod("iper", 0),
         ],
     }
 
@@ -1060,7 +1079,7 @@ def workshop_menu_open_ability_entry() -> dict[str, object]:
         SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
         "ANcl",
         "选择工坊规划师",
-        "选择本玩家的工坊规划师。|n没有时会在英雄身边创建一名。",
+        WORKSHOP_CORE_DESCRIPTION,
         icon=ICON_WORKSHOP_CORE,
         extra=[
             mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
@@ -1077,15 +1096,7 @@ def workshop_menu_open_ability_entry() -> dict[str, object]:
 
 
 def workshop_core_item_entry() -> dict[str, object]:
-    tooltip = (
-        "|cffff8c00永久物品|r|n"
-        "使用后不会消耗。|n|n"
-        "|cff66ccff选择工坊规划师|r|n"
-        "使用后选中本玩家的工坊规划师。|n"
-        "没有时会在英雄身边创建一名。|n"
-        "规划师拥有七座工坊的原版建造命令，|n"
-        "建造不限制数量。"
-    )
+    tooltip = WORKSHOP_CORE_DESCRIPTION
     return {
         "old": "engs",
         "new": SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
@@ -1203,19 +1214,16 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         for _cooldown, _mana in finger_levels
     ]
     judgment_description = (
-        "普通攻击有 15% 概率触发；|n"
-        "攻击英雄时 30%，暴击时 30%。|n"
-        "释放一道邪焰裂波，对路径上的所有敌人|n"
-        "造成 50 点基础伤害，并额外造成|n"
-        "等同于敏捷 50% 的伤害。"
+        "普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；"
+        "释放一道邪焰裂波，对路径上的所有敌人造成50点基础伤害，"
+        "并额外造成等同于敏捷50%的伤害。"
     )
     finger_icon = (
         r"ReplaceableTextures\CommandButtons"
         r"\BTNCorpseExplode.blp"
     )
     finger_tip = (
-        "对英雄造成 智力×5 点伤害，|n"
-        "对非英雄单位造成 智力×10 点伤害。"
+        "对英雄造成智力×5伤害；对非英雄造成智力×10伤害。"
     )
     finger_targets = (
         "air,ground,hero,nonhero,ancient,nonancient,"
@@ -1277,8 +1285,8 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         ability_entry(
             SEALED_HAND_BASH_ID,
             "AHbh",
-            "封印·弱化重击",
-            "攻击时有 4% 概率造成 300 点额外伤害并眩晕。",
+            "重击",
+            "攻击时有4%概率造成300点额外伤害并眩晕。",
             icon=ICON_HAND,
             extra=[
                 mod("Hbh1", 4.0, O.T_UNREAL, level=1, column=1),
@@ -1289,7 +1297,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             SEALED_HAND_INT_ID,
             "AIi1",
             "封印·魔神之握·智力",
-            "智力 +5。",
+            "智力+5。",
             icon=ICON_HAND,
             extra=[mod("Iint", 5, level=1, column=2)],
         ),
@@ -1297,7 +1305,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             SEALED_GLAIVE_AGILITY_ID,
             "AIa1",
             "封印·埃辛诺斯战刃·敏捷",
-            "敏捷 +10。",
+            "敏捷+10。",
             icon=ICON_GLAIVE,
             extra=[mod("Iagi", 10, level=1, column=1)],
         ),
@@ -1305,7 +1313,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             SEALED_GLAIVE_SPEED_ID,
             "AIsx",
             "封印·埃辛诺斯战刃·攻速",
-            "攻击速度 +30%。",
+            "攻击速度+30%。",
             icon=ICON_GLAIVE,
             extra=[
                 mod("Isx1", 0.30, O.T_UNREAL, level=1, column=1),
@@ -1314,7 +1322,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         ability_entry(
             SEALED_GLAIVE_JUDGMENT_ID,
             "AHTj",
-            "封印裂波",
+            "裂波",
             judgment_description,
             icon=ICON_GLAIVE,
             extra=[
@@ -1332,7 +1340,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         ability_entry(
             SEALED_GLAIVE_WAVE_ID,
             "AHTs",
-            "封印裂波",
+            "裂波",
             judgment_description,
             icon=ICON_GLAIVE,
             item_ability=0,
@@ -1344,7 +1352,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             SEALED_FROST_ATTACK_ID,
             "AIat",
             "封印·霜之哀伤·攻击",
-            "攻击力 +15。",
+            "攻击力+15。",
             icon=ICON_FROST,
             extra=[mod("Iatt", 15, level=1, column=1)],
         ),
@@ -1352,7 +1360,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             SEALED_FROST_SPEED_ID,
             "AIsx",
             "封印·霜之哀伤·攻速",
-            "攻击速度 +25%。",
+            "攻击速度+25%。",
             icon=ICON_FROST,
             extra=[
                 mod("Isx1", 0.25, O.T_UNREAL, level=1, column=1),
@@ -1362,7 +1370,7 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             SEALED_FROST_REGEN_ID,
             "AIrm",
             "封印·霜之哀伤·回复",
-            "魔法回复 +50%。",
+            "魔法回复+50%。",
             icon=ICON_FROST,
             extra=[
                 mod("Imrp", 0.5, O.T_UNREAL, level=1, column=1),
@@ -1371,12 +1379,8 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         ability_entry(
             SEALED_FROST_NOVA_ID,
             "AUfn",
-            "封印霜冻新星",
-            (
-                "普通攻击有 15% 概率释放霜冻新星。|n"
-                "对 250 范围敌人造成 50 + 2×力量 伤害，|n"
-                "并减速 4 秒。"
-            ),
+            "霜冻新星",
+            "普通攻击有15%概率触发，对250范围内敌人造成50+力量×2伤害，并减速4秒。",
             icon=ICON_FROST,
             extra=[
                 mod("acdn", 0.0, O.T_UNREAL, level=1),
@@ -1396,13 +1400,9 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         ability_entry(
             ARTIFACT_UNSEAL_ABILITY_ID,
             "ANcl",
-            "使用解封符",
-            (
-                "点击后消耗，将一件封印神器|n"
-                "原位替换为对应的完整神器。|n"
-                "多件封印神器或已有其他神器时不会消耗。"
-            ),
-            icon=ICON_TALENT,
+            "使用符文石",
+            "点击后将一件封印神器原位替换为完整神器；",
+            icon=ICON_RUNE,
             extra=[
                 mod("Ncl1", 0.0, O.T_UNREAL, level=1, column=1),
                 mod("Ncl2", 0, level=1, column=2),
@@ -1480,7 +1480,7 @@ def artifact_contract_child_entries() -> list[dict[str, object]]:
             CONTRACT_SEALED_LIFE_ID,
             "AIl3",
             "隐藏·封印反噬生命",
-            "封印反噬：最大生命 -400。",
+            "封印反噬：最大生命-400。",
             extra=[
                 mod("Ilif", -400, level=1, column=1),
             ],
@@ -1489,7 +1489,7 @@ def artifact_contract_child_entries() -> list[dict[str, object]]:
             CONTRACT_SEALED_MANA_ID,
             "AMMq",
             "隐藏·封印反噬魔法",
-            "封印反噬：最大魔法 -200。",
+            "封印反噬：最大魔法-200。",
             extra=[
                 mod("Iman", -200, level=1, column=1),
             ],
@@ -1499,12 +1499,12 @@ def artifact_contract_child_entries() -> list[dict[str, object]]:
             "隐藏·封印反噬属性",
             ICON_BALANCE,
             (-5, -5, -5),
-            tip="封印反噬：全属性 -5。",
+            tip="封印反噬：全属性-5。",
         ),
         book_entry(
             CONTRACT_SEALED_PENALTY_BOOK_ID,
             "封印反噬",
-            "携带封印神器时最大生命 -400、最大魔法 -200。",
+            "携带封印神器时最大生命-400、最大魔法-200。",
             [
                 CONTRACT_SEALED_LIFE_ID,
                 CONTRACT_SEALED_MANA_ID,
@@ -1877,11 +1877,10 @@ def build_entries(
                         mod(
                             "aub1",
                             (
-                                "召唤卓越工程机器人，持续 180 秒，冷却 20 秒。|n"
-                                "每名玩家最多 2 台；|n"
-                                "首次召唤会清除已有 Alpha 机器人。|n"
-                                "每次携带 30 黄金或木材，采金耗时 0.5 秒，|n"
-                                "伐木伤害 3，移动速度 320。"
+                                "召唤卓越工程机器人，持续180秒，冷却20秒。"
+                                "每名玩家最多2台；首次召唤会清除已有 Alpha 机器人。"
+                                "每次携带30黄金或木材，采金耗时0.5秒，"
+                                "伐木伤害3，移动速度320。"
                             ),
                             level=1,
                         )
@@ -1907,26 +1906,17 @@ def build_entries(
     if item_synthesis:
         entries.extend([
             synthesis_ability_entry(),
+            talent_retrain_ability_entry(),
             workshop_menu_open_ability_entry(),
         ])
     return entries
 
 
 def sealed_artifact_item_entries() -> list[dict[str, object]]:
-    hand_tip = (
-        "|cffff8c00封印神器|r|n|n" + SEALED_HAND_DESCRIPTION
-    )
-    glaive_tip = (
-        "|cffff8c00封印神器|r|n|n" + SEALED_GLAIVE_DESCRIPTION
-    )
-    frost_tip = (
-        "|cffff8c00封印神器|r|n|n" + SEALED_FROST_DESCRIPTION
-    )
-    unlock_tip = (
-        "|cffffcc00一次性物品|r|n"
-        "点击后将一件封印神器原位替换为完整神器。|n"
-        "仅携带恰好一件封印神器时生效；失败不消耗。"
-    )
+    hand_tip = SEALED_HAND_DESCRIPTION
+    glaive_tip = SEALED_GLAIVE_DESCRIPTION
+    frost_tip = SEALED_FROST_DESCRIPTION
+    unlock_tip = "点击后将一件封印神器原位替换为完整神器；"
     return [
         {
             "old": "gcel",
@@ -2022,13 +2012,13 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
             "old": "gcel",
             "new": ARTIFACT_UNSEAL_ITEM_ID,
             "mods": [
-                mod("unam", "|cffffcc00解封符|r"),
-                mod("utip", "解封符"),
+                mod("unam", "|cffffcc00符文石|r"),
+                mod("utip", "符文石"),
                 mod("utub", unlock_tip),
                 mod("ides", unlock_tip),
                 mod("iabi", ARTIFACT_UNSEAL_ABILITY_ID),
                 mod("icid", ARTIFACT_UNSEAL_ABILITY_ID),
-                mod("iico", ICON_TALENT),
+                mod("iico", ICON_RUNE),
                 mod("icla", "Artifact"),
                 mod("ilev", 8),
                 mod("igol", 0),
@@ -2062,6 +2052,7 @@ def build_item_entries(
     if item_synthesis:
         entries.extend([
             synthesis_stone_item_entry(),
+            talent_retrain_item_entry(),
             workshop_core_item_entry(),
             *workshop_display_item_entries(
                 standard_item_names=standard_item_names,
@@ -2341,6 +2332,39 @@ def verify(output: Path) -> None:
         raise SystemExit("synthesis stone fields are incorrect")
     if SYNTHESIS.STONE_ABILITY_ID not in abilities:
         raise SystemExit("synthesis item ability is missing")
+    talent_retrain = items.get(SYNTHESIS.TALENT_RETRAIN_ITEM_ID)
+    if talent_retrain is None or talent_retrain["old"] != "tret":
+        raise SystemExit(
+            "talent retraining book is missing or has the wrong base"
+        )
+    talent_retrain_fields = {
+        m[0]: (
+            m[4].decode("utf-8", "replace")
+            if isinstance(m[4], bytes)
+            else m[4]
+        )
+        for m in talent_retrain["mods"]
+    }
+    if (
+        talent_retrain_fields.get("iabi")
+        != SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+        or talent_retrain_fields.get("icid")
+        != SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+        or talent_retrain_fields.get("iusa") != 1
+        or talent_retrain_fields.get("iuse") != 0
+        or talent_retrain_fields.get("iper") != 0
+        or talent_retrain_fields.get("idro") != 1
+        or talent_retrain_fields.get("idrp") != 0
+        or talent_retrain_fields.get("iico") != ICON_TALENT_RETRAIN
+        or talent_retrain_fields.get("utub") != TALENT_RETRAIN_DESCRIPTION
+        or talent_retrain_fields.get("ides") != TALENT_RETRAIN_DESCRIPTION
+    ):
+        raise SystemExit("talent retraining book fields are incorrect")
+    if (
+        SYNTHESIS.TALENT_RETRAIN_ABILITY_ID not in abilities
+        or abilities[SYNTHESIS.TALENT_RETRAIN_ABILITY_ID][1] != "ANcl"
+    ):
+        raise SystemExit("talent retraining ability is missing")
     workshop_core = items.get(SYNTHESIS.WORKSHOP_CORE_ITEM_ID)
     if workshop_core is None or workshop_core["old"] != "engs":
         raise SystemExit("workshop deployment core is missing")

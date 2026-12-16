@@ -1361,7 +1361,7 @@ def audit(
                     if not all(
                         token in hand_tooltip
                         for token in (
-                            "夺魂", "永久 +1 智力", "掠夺", "重击",
+                            "夺魂", "永久+1智力", "掠夺", "重击",
                         )
                     ):
                         failures.append(
@@ -1465,7 +1465,7 @@ def audit(
                     if any(
                         token in frost_tooltip
                         for token in (
-                            "100 + 4×力量", "消耗 100 魔法",
+                            "100+4×力量", "消耗 100 魔法",
                             "耗魔 100", "冷却 10 秒",
                         )
                     ):
@@ -1553,9 +1553,9 @@ def audit(
                         )
                     frost_skill_tooltip = frost_active_fields.get("aub1", "")
                     for required in (
-                        "消耗当前生命 20%", "100 + 4×力量",
-                        "核心 0～300", "中环 300～550", "外环 550～750",
-                        "同时附加冰缓 60%，共持续 9 秒",
+                        "消耗当前生命20%", "100+4×力量",
+                        "核心0～300", "中环300～550", "外环550～750",
+                        "同时附加冰缓60%，共持续9秒",
                         "空中单位不冰冻，但仍受伤害和减速",
                     ):
                         if required not in frost_skill_tooltip:
@@ -1797,7 +1797,7 @@ def audit(
                     description = item_fields.get("ides", "")
                     if (
                         "雷霆冲锋" not in description
-                        or "攻击速度 +100%" not in description
+                        or "攻击速度+100%" not in description
                         or "邪刃裁决" not in description
                         or "邪焰裂波" not in description
                     ):
@@ -1825,8 +1825,8 @@ def audit(
                             "邪焰裂波",
                             "30%",
                             "45%",
-                            "敏捷 100%",
-                            "100 \u70b9\u57fa\u7840\u4f24\u5bb3",
+                            "敏捷100%",
+                            "100\u70b9\u57fa\u7840\u4f24\u5bb3",
                         )
                     ):
                         failures.append(
@@ -1852,14 +1852,14 @@ def audit(
                         )
                     if "主手武器" in tooltip:
                         failures.append(f"{name}: I106 still claims main-hand weapon")
-                    if "+15 敏捷" not in tooltip:
+                    if "+15敏捷" not in tooltip:
                         failures.append(f"{name}: I106 agility is not 15")
-                    if "攻击速度 +100%" not in tooltip:
+                    if "攻击速度+100%" not in tooltip:
                         failures.append(
                             f"{name}: I106 attack speed is not +100%"
                         )
                     for required in (
-                        "2% 几率永久提升 1 点敏捷",
+                        "2%几率永久提升1点敏捷",
                     ):
                         if required not in tooltip:
                             failures.append(
@@ -2051,7 +2051,7 @@ def audit(
                             failures.append(
                                 f"{name}: A111.alev is not 1"
                             )
-                        if "攻击速度 +100%" not in all_ability_fields["A111"].get(
+                        if "攻击速度+100%" not in all_ability_fields["A111"].get(
                             "aub1", ""
                         ):
                             failures.append(

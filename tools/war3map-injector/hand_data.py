@@ -131,64 +131,121 @@ def _patch_string(val, mapping):
     return ",".join(out)
 
 
-def _canonical_hand_text(text, skill_line, soul_line, keep_lore):
-    """统一阿克蒙德之手说明：被动、装备技能、剧情，剧情固定放最后。"""
-    lore = ""
-    if keep_lore:
-        position = -1
-        for marker in ("|cffffcc00魔神", "|cffffcc00阿克蒙德"):
-            position = text.find(marker)
-            if position >= 0:
-                break
-        if position >= 0:
-            lore = text[position:]
-            text = text[:position]
+def _strip_markup(text):
+    return re.sub(r"\|c[0-9a-fA-F]{8}", "", text).replace("|r", "")
 
-    body_lines = []
-    passives = {"重击": [], "掠夺": []}
-    current_passive = None
-    for line in text.split("|n"):
+
+def _split_hand_lore(text, keep_lore):
+    if not keep_lore:
+        return text, ""
+    for marker in ("|cffffcc00魔神", "|cffffcc00阿克蒙德"):
+        position = text.find(marker)
+        if position >= 0:
+            lore = text[position:].replace("|n", "")
+            return text[:position], lore
+    return text, ""
+
+
+def _has_artifact_header(text):
+    return any(
+        _strip_markup(line).strip() == "神器"
+        for line in text.split("|n")
+    )
+
+
+def _render_hand_text(cfg, source_text, skill_line, soul_line):
+    """Generate one truthful, continuous description for both item fields."""
+    body, lore = _split_hand_lore(source_text, True)
+    common = getattr(cfg, "COMMON", {})
+    hand = cfg.HAND
+    if getattr(cfg, "HAND_SPEED_STAT", "attack_speed") == "intelligence":
+        stats = "增加周围友军50%攻击力与自身30点智力。"
+    else:
+        stats = "增加英雄50%攻击力与100%攻击速度。"
+    sections = []
+    if _has_artifact_header(body):
+        sections.append("|cffff8c00神器|r")
+    sections.append(stats)
+    sections.append(ITEM_ACTIVE_COLOR + "死亡之指：秒杀目标单位。|r")
+    bash = hand.get("bash")
+    chance = int(common.get("hand_bash_chance", 0) or 0)
+    if bash and chance > 0:
+        damage = int(common.get("hand_bash_damage", 600))
+        sections.append(
+            ITEM_PASSIVE_COLOR
+            + "重击：攻击时%d%%概率造成%d点额外伤害并眩晕。|r"
+            % (chance, damage)
+        )
+    if int(common.get("plunder_enable", 0) or 0) > 0:
+        min_hp = int(common.get("plunder_min_hp", 300))
+        sections.append(
+            ITEM_PASSIVE_COLOR
+            + "掠夺：击杀敌方单位时掠夺金币；目标等级越高，金币越多，"
+            "仅最大生命值不低于%d的敌人生效。|r" % min_hp
+        )
+    if soul_line:
+        sections.append(soul_line)
+    sections.append(skill_line)
+    result = "|n".join(sections)
+    if lore:
+        result += "|n|n" + lore
+    return result
+
+
+def _canonical_hand_text(text, skill_line, soul_line, keep_lore):
+    """Normalize legacy hand copy while preserving its configured stat line."""
+    body, lore = _split_hand_lore(text, keep_lore)
+    base_lines = []
+    effects = {"重击": [], "掠夺": []}
+    current_effect = None
+    for line in body.split("|n"):
         line = line.replace("，可主动释放死亡之指。", "。")
         line = line.replace("可主动释放死亡之指。", "")
-        plain = re.sub(r"\|c[0-9a-fA-F]{8}", "", line).replace("|r", "")
-        if not plain.strip():
-            current_passive = None
+        plain = _strip_markup(line).strip()
+        if not plain:
+            current_effect = None
             continue
         if (
             "装备后获得技能：死亡之指（F）" in plain
             or "夺魂" in plain
+            or plain.startswith("死亡之指")
         ):
-            current_passive = None
+            current_effect = None
             continue
         matched = next(
             (
                 label
-                for label in passives
+                for label in effects
                 if plain.startswith(label + "：")
             ),
             None,
         )
         if matched is not None:
-            current_passive = matched
-            passives[matched].append(plain)
-        elif current_passive is not None:
-            passives[current_passive].append(plain)
+            current_effect = matched
+            effects[matched].append(plain)
+        elif current_effect is not None:
+            effects[current_effect].append(plain)
         else:
-            body_lines.append(line)
-    while body_lines and not body_lines[-1]:
-        body_lines.pop()
-    for label in ("重击", "掠夺"):
-        if passives[label]:
-            body_lines.append(
-                ITEM_PASSIVE_COLOR
-                + "|n".join(passives[label])
-                + "|r"
-            )
-    body = "|n".join(body_lines)
-    body = re.sub(r"^(?:\|n)+|(?:\|n)+$", "", body)
+            base_lines.append(plain)
 
-    sections = [section for section in (body, soul_line, skill_line) if section]
-    result = "|n".join(sections)
+    sections = []
+    if base_lines and base_lines[0] == "神器":
+        sections.append("|cffff8c00神器|r")
+        base_lines = base_lines[1:]
+    if base_lines:
+        stats = "，".join(line.rstrip("。") for line in base_lines)
+        sections.append(stats.rstrip("，") + "。")
+    sections.append(ITEM_ACTIVE_COLOR + "死亡之指：秒杀目标单位。|r")
+    for label in ("重击", "掠夺"):
+        if effects[label]:
+            effect_text = "".join(effects[label])
+            sections.append(
+                ITEM_PASSIVE_COLOR + effect_text + "|r"
+            )
+    if soul_line:
+        sections.append(soul_line)
+    sections.append(skill_line)
+    result = "|n".join(section for section in sections if section)
     if lore:
         result += "|n|n" + lore
     return result
@@ -236,47 +293,32 @@ def build(out_w3t, out_w3a, cfg=None):
         if ground:
             mods2 = [m for m in mods2 if m[0] != "ifil"]
             mods2.append(("ifil", 3, 0, 0, ground))
-        # 掠夺（脚本被动）的说明：写进物品的扩展提示/描述里（plunder_enable = 0 就不写）
         common = getattr(cfg, "COMMON", {})
-        if int(common.get("plunder_enable", 0) or 0) > 0:
-            # 数值按《西方世界的劫难6》的公式：非英雄 base+等级*per_lv(+随机)，英雄同款更大。
-            line = (
-                "|n|cffffcc00掠夺|r：击杀敌方单位时掠夺金币。|n"
-                "目标等级越高，金币越多；|n"
-                "仅最大生命值不低于 %d 的敌人生效。"
-                % int(common.get("plunder_min_hp", 500))
-            )
-            for i, (mid, t, lv, col, val) in enumerate(mods2):
-                if mid in ("utub", "ides") and t == 3 and isinstance(val, str):
-                    mods2[i] = (mid, t, lv, col, val + line)
-        # 重击（我们自己生成的那条，不在模板里）：加进物品的技能列表 + 写一行说明。
-        #   技能本体由 gen_wing.py 生成（基对象 AHbh），这里只负责"挂上去"和文案。
-        bash = getattr(cfg, "HAND", {}).get("bash")
+        hand = cfg.HAND
+        bash = hand.get("bash")
         chance = int(common.get("hand_bash_chance", 0) or 0)
         if bash and chance > 0:
-            dmg = int(common.get("hand_bash_damage", 600))
-            line = ("|n|cffffcc00重击|r：攻击时 %d%% 概率造成 %d 点额外伤害并眩晕。" % (chance, dmg))
+            # 技能本体由 gen_wing.py 生成（基对象 AHbh），这里负责挂到物品上。
             for i, (mid, t, lv, col, val) in enumerate(mods2):
                 if mid == "iabi" and t == 3 and isinstance(val, str):
                     if bash not in val:
-                        mods2[i] = (mid, t, lv, col, (val + "," + bash) if val else bash)
-                elif mid in ("utub", "ides") and t == 3 and isinstance(val, str):
-                    mods2[i] = (mid, t, lv, col, val + line)
+                        mods2[i] = (
+                            mid,
+                            t,
+                            lv,
+                            col,
+                            (val + "," + bash) if val else bash,
+                        )
         tooltip = getattr(cfg, "HAND_ITEM_TOOLTIP", "")
-        description = getattr(cfg, "HAND_ITEM_DESCRIPTION", "")
+        source_text = tooltip or next(
+            (
+                val
+                for mid, _t, _lv, _col, val in mods2
+                if mid == "utub" and isinstance(val, str)
+            ),
+            "",
+        )
         item_name = getattr(cfg, "HAND_ITEM_NAME", "")
-        for i, (mid, t, lv, col, val) in enumerate(mods2):
-            if mid == "utub" and t == 3 and tooltip:
-                mods2[i] = (mid, t, lv, col, tooltip)
-            elif mid == "ides" and t == 3 and description:
-                mods2[i] = (mid, t, lv, col, description)
-            elif mid == "unam" and t == 3 and item_name:
-                mods2[i] = (mid, t, lv, col, item_name)
-            elif mid == "utip" and t == 3 and item_name:
-                item_title = re.sub(
-                    r"\|c[0-9a-fA-F]{8}", "", item_name
-                ).replace("|r", "")
-                mods2[i] = (mid, t, lv, col, item_title)
         soul_line = ""
         if int(common.get("hand_soul_gain", 1) or 0) > 0:
             elite_chance = int(common.get("hand_soul_elite_chance", 25))
@@ -284,21 +326,28 @@ def build(out_w3t, out_w3a, cfg=None):
             min_hp = int(common.get("hand_soul_min_hp", 2000))
             soul_line = (
                 ITEM_PASSIVE_COLOR
-                + "夺魂：死亡之指击杀英雄时永久 +1 智力。|n"
-                "击杀等级≥%d，|n"
-                "或最大生命≥%d 的非英雄强敌时，|n"
-                "有%d%%概率永久 +1 智力。|r"
+                + "夺魂：死亡之指击杀英雄时永久+1智力；"
+                "击杀等级≥%d，或最大生命≥%d的非英雄强敌时，"
+                "有%d%%概率永久+1智力。|r"
                 % (min_level, min_hp, elite_chance)
             )
         skill_line = ITEM_ACTIVE_COLOR + "装备后获得技能：死亡之指（F）。|r"
+        canonical = _render_hand_text(
+            cfg,
+            source_text,
+            skill_line,
+            soul_line,
+        )
+        item_title = re.sub(
+            r"\|c[0-9a-fA-F]{8}", "", item_name
+        ).replace("|r", "")
         for i, (mid, t, lv, col, val) in enumerate(mods2):
-            if mid in ("utub", "ides") and t == 3 and isinstance(val, str):
-                mods2[i] = (
-                    mid, t, lv, col,
-                    _canonical_hand_text(
-                        val, skill_line, soul_line, mid == "utub"
-                    ),
-                )
+            if mid in ("utub", "ides") and t == 3:
+                mods2[i] = (mid, t, lv, col, canonical)
+            elif mid == "unam" and t == 3 and item_name:
+                mods2[i] = (mid, t, lv, col, item_name)
+            elif mid == "utip" and t == 3 and item_title:
+                mods2[i] = (mid, t, lv, col, item_title)
         out_cust.append((old, new2, mods2))
     write_entries(out_w3t, ver, orig, out_cust)
 
@@ -311,7 +360,11 @@ def build(out_w3t, out_w3a, cfg=None):
             #   带"物理/万能法术"标记 + 多档冷却/耗魔），模板里这条 Chain Lightning
             #   版本直接丢掉，免得同一个 ID 出现两份。
             continue
-        if new == TPL_SPEED:
+        if (
+            new == TPL_SPEED
+            and getattr(cfg, "HAND_SPEED_STAT", "attack_speed")
+            == "intelligence"
+        ):
             icon = (
                 r"ReplaceableTextures\CommandButtons"
                 r"\BTNArchimondeHand_30HD.blp"
@@ -321,8 +374,8 @@ def build(out_w3t, out_w3a, cfg=None):
                 mapping[TPL_SPEED],
                 [
                     ("anam", 3, 0, 0, "智力加成"),
-                    ("atp1", 3, 1, 0, "智力 +30"),
-                    ("aub1", 3, 1, 0, "永久提高 30 点智力。"),
+                    ("atp1", 3, 1, 0, "智力+30"),
+                    ("aub1", 3, 1, 0, "永久提高30点智力。"),
                     ("aart", 3, 0, 0, icon),
                     ("arar", 3, 0, 0, icon),
                     ("alev", 0, 0, 0, 1),
@@ -346,8 +399,23 @@ def build(out_w3t, out_w3a, cfg=None):
         out_cust.append((old, new2, mods2))
     write_entries(out_w3a, ver, orig, out_cust)
 
-    print("魔神之握: 物品 %s, 死亡之指 %s, 光环 %s, 智力 %s, 暴击 %s"
-          % (hand["item"], hand["finger"], hand["aura"], hand["speed"], hand["crit"]))
+    speed_label = (
+        "智力"
+        if getattr(cfg, "HAND_SPEED_STAT", "attack_speed")
+        == "intelligence"
+        else "攻击速度"
+    )
+    print(
+        "魔神之握: 物品 %s, 死亡之指 %s, 光环 %s, %s %s, 暴击 %s"
+        % (
+            hand["item"],
+            hand["finger"],
+            hand["aura"],
+            speed_label,
+            hand["speed"],
+            hand["crit"],
+        )
+    )
     return mapping
 
 

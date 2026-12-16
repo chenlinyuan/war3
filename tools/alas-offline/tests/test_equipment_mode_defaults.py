@@ -123,8 +123,8 @@ class EquipmentModeDefaultTests(unittest.TestCase):
             audit_source,
         )
         self.assertTrue(
-            "100 点基础伤害" in audit_source
-            or r"100 \u70b9\u57fa\u7840\u4f24\u5bb3" in audit_source
+            "100点基础伤害" in audit_source
+            or r"100\u70b9\u57fa\u7840\u4f24\u5bb3" in audit_source
         )
         self.assertIn("sealed_finger_lifecycle", audit_source)
         self.assertIn(

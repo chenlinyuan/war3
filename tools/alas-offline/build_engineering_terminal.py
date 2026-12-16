@@ -74,15 +74,12 @@ ROBOT_FRENZY_ABILITY_ID = "A1B4"
 ROBOT_OVERTIME_ABILITY_BASE_ID = "Ablo"
 OVERTIME_CAST_RANGE = 600.0
 OVERTIME_ABILITY_DESCRIPTION = (
-    "鼓舞友方采集单位：攻击速度 +50%，|n"
-    "移动速度 +20%；|n"
-    "目标在 60 秒内返还资源时，|n"
-    "额外获得 50% 金币或木材。"
+    "鼓舞友方采集单位：攻击速度+50%，移动速度+20%；"
+    "目标在60秒内返还资源时，额外获得50%金币或木材。"
 )
 OVERTIME_BUFF_DESCRIPTION = (
-    "正在奋斗：攻击速度 +50%，|n"
-    "移动速度 +20%；|n"
-    "返还金币或木材时额外获得 50% 资源。"
+    "正在奋斗：攻击速度+50%，移动速度+20%；"
+    "返还金币或木材时额外获得50%资源。"
 )
 ROBOT_REPAIR_ABILITY_ID = "A1B5"
 ROBOT_REPAIR_BASE_ID = "Ahrp"
@@ -1325,10 +1322,9 @@ def build_object_files(
             mod("atp1", "部署 Alpha 工程机器人", level=1),
             mod(
                 "aub1",
-                "召唤一台 Alpha 工程机器人，持续 120 秒。|n"
-                "机器人可以建造工程枢纽与五座工程防御塔，|n"
-                "可修理、采集黄金与木材，|n"
-                "并自动施放奋斗。",
+                "召唤一台 Alpha 工程机器人，持续120秒。"
+                "机器人可以建造工程枢纽与五座工程防御塔，"
+                "可修理、采集黄金与木材，并自动施放“奋斗”。",
                 level=1,
             ),
             mod("Osf1", ROBOT_UNIT_ID, level=1),
@@ -1351,11 +1347,11 @@ def build_object_files(
     for mod_data in robot_summon_ability["mods"]:
         if str(mod_data[0]) == "aub1":
             mod_data[4] = (
-                "召唤 Alpha 工程机器人，持续 120 秒。|n"
-                "每名玩家最多 1 台；每次携带 20 黄金或木材。|n"
-                "采金耗时 0.75 秒，伐木伤害 2。|n"
-                "可建造工程枢纽与五座工程防御塔，|n"
-                "也可修理、采集并自动施放奋斗。"
+                "召唤 Alpha 工程机器人，持续120秒。"
+                "每名玩家最多1台；每次携带20黄金或木材，"
+                "采金耗时0.75秒，伐木伤害2。"
+                "可建造工程枢纽与五座工程防御塔，"
+                "也可修理、采集并自动施放“奋斗”。"
             )
     robot_overtime_buff = entry(
         "Bfzy",

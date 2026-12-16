@@ -3238,7 +3238,7 @@ function SYN_OnWorkshopMenu takes nothing returns nothing
 endfunction
 
 function SYN_IsWorkshopShop takes integer unitType returns boolean
-    return unitType == 'hBFA' or unitType == 'hBFB' or unitType == 'hBFC' or unitType == 'hBFD' or unitType == 'hBFE' or unitType == 'hBF9' or unitType == 'hBFF'
+    return unitType == 'hBFA' or unitType == 'hBFB' or unitType == 'hBFD' or unitType == 'hBFE' or unitType == 'hBF9' or unitType == 'hBFF'
 endfunction
 
 function SYN_OnShopItemSold takes nothing returns nothing
@@ -4021,7 +4021,7 @@ function TT_OnArtifactUnsealUse takes nothing returns nothing
         return
     endif
     if TT_HasFullArtifact(u) then
-        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 已携带完整神器，无法解封。")
+        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[符文石]|r 已携带完整神器，无法解封。")
         set u = null
         set used = null
         return
@@ -4029,9 +4029,9 @@ function TT_OnArtifactUnsealUse takes nothing returns nothing
     set sealedCount = TT_FindSingleSealedArtifact(u)
     if sealedCount != 1 then
         if sealedCount == 0 then
-            call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 背包、扩展背包和装备栏中没有封印神器，未消耗。")
+            call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[符文石]|r 背包、扩展背包和装备栏中没有封印神器，未消耗。")
         else
-            call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 同时存在多件封印神器，为避免丢失，未消耗。")
+            call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[符文石]|r 同时存在多件封印神器，为避免丢失，未消耗。")
         endif
         set u = null
         set used = null
@@ -4057,7 +4057,7 @@ function TT_OnArtifactUnsealUse takes nothing returns nothing
             call RemoveItem(created)
         endif
         call TT_RestoreDetachedArtifact(u, sealed, container, slot)
-        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 完整神器放置失败，封印神器已恢复，解封符未消耗。")
+        call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[符文石]|r 完整神器放置失败，封印神器已恢复，符文石未消耗。")
         set u = null
         set used = null
         set sealed = null
@@ -4072,11 +4072,33 @@ function TT_OnArtifactUnsealUse takes nothing returns nothing
         call UnitMakeAbilityPermanent(u, true, 'T480')
         call BlzUnitHideAbility(u, 'T480', true)
     endif
-    call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[解封符]|r 神器已解封。")
+    call DisplayTextToPlayer(GetOwningPlayer(u), 0, 0, "|cffffcc00[符文石]|r 神器已解封。")
     set u = null
     set used = null
     set sealed = null
     set created = null
+endfunction
+
+function TT_OnTalentRetrainUse takes nothing returns nothing
+    local unit u = GetTriggerUnit()
+    local item used = GetManipulatedItem()
+    if u == null or used == null or GetItemTypeId(used) != TT_TALENT_RETRAIN_ITEM_ID then
+        set u = null
+        set used = null
+        return
+    endif
+    if not TT_IsLiveHero(u) then
+        set u = null
+        set used = null
+        return
+    endif
+    call TT_ResetTalents(u)
+    call UnitRemoveItem(u, used)
+    call RemoveItem(used)
+    call TT_LogAppend("event=TALENT_RETRAIN_USE hero=" + GetUnitName(u))
+    call TT_LogFlush()
+    set u = null
+    set used = null
 endfunction
 
 function TT_SyncArtifacts takes nothing returns nothing
@@ -4718,6 +4740,7 @@ function TT_Init takes nothing returns nothing
     set TT_ARTIFACT_USE_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_ARTIFACT_USE_TRIGGER, EVENT_PLAYER_UNIT_USE_ITEM)
     call TriggerAddAction(TT_ARTIFACT_USE_TRIGGER, function TT_OnArtifactUnsealUse)
+    call TriggerAddAction(TT_ARTIFACT_USE_TRIGGER, function TT_OnTalentRetrainUse)
     set TT_DEATH_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_DEATH_TRIGGER, EVENT_PLAYER_UNIT_DEATH)
     call TriggerAddAction(TT_DEATH_TRIGGER, function TT_OnHeroDeath)

@@ -144,15 +144,15 @@ def audit_archive(
         )
         if ident == warglaive_id:
             require(
-                "攻击速度 +100%" in tooltip,
+                "攻击速度+100%" in tooltip,
                 "deployed I106 lacks fixed +100% attack speed",
             )
             for text in (
-                "普通攻击有 30% 概率触发",
-                "攻击英雄时 45%",
-                "暴击时 45%",
-                "100 点基础伤害",
-                "敏捷 100%",
+                "普通攻击有30%概率触发",
+                "攻击英雄时45%",
+                "暴击时45%",
+                "100点基础伤害",
+                "敏捷100%",
             ):
                 require(
                     text in tooltip,
@@ -186,7 +186,7 @@ def audit_archive(
         for field in abilities["A105"][3]
     }
     require(
-        "消耗当前生命 20%" in frost_fields["aub1"][-1],
+        "消耗当前生命20%" in frost_fields["aub1"][-1],
         "deployed Frost Stomp tooltip lost the current-life cost",
     )
     judgment = abilities.get("A112")
@@ -240,13 +240,13 @@ def audit_archive(
         and "地面与空中" not in frost_fields["aub1"][-1],
         "deployed Frost Stomp tooltip lost the air slow rule",
     )
-    for token in ("核心 0～300", "中环 300～550", "外环 550～750"):
+    for token in ("核心0～300", "中环300～550", "外环550～750"):
         require(
             token in frost_fields["aub1"][-1],
             "deployed Frost Stomp tooltip lacks " + token,
         )
     require(
-        "同时附加冰缓 60%，共持续 9 秒"
+        "同时附加冰缓60%，共持续9秒"
         in frost_fields["aub1"][-1],
         "deployed Frost Stomp tooltip lost the simultaneous slow",
     )
@@ -483,7 +483,7 @@ def main() -> None:
         "Warglaive.utub", "这是卡多雷",
     )
     require(
-        "攻击速度 +100%" in ITEM.WARGLAIVE_ITEM_TOOLTIP,
+        "攻击速度+100%" in ITEM.WARGLAIVE_ITEM_TOOLTIP,
         "I106 tooltip lacks fixed +100% attack speed",
     )
     require(
@@ -523,13 +523,13 @@ def main() -> None:
         "A105 tooltip still repeats mana or cooldown",
     )
     require(
-        "消耗当前生命 20%" in ITEM.FROSTMOURNE_ACTIVE_TOOLTIP,
+        "消耗当前生命20%" in ITEM.FROSTMOURNE_ACTIVE_TOOLTIP,
         "A105 tooltip lost the current-life cost",
     )
     require(
         "空中单位不冰冻，但仍受伤害和减速"
         in ITEM.FROSTMOURNE_ACTIVE_TOOLTIP
-        and "同时附加冰缓 60%，共持续 9 秒"
+        and "同时附加冰缓60%，共持续9秒"
         in ITEM.FROSTMOURNE_ACTIVE_TOOLTIP
         and "地面与空中" not in ITEM.FROSTMOURNE_ACTIVE_TOOLTIP,
         "A105 tooltip lost the air slow rule",

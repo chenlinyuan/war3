@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import re
 import shutil
 import stat
 import subprocess
@@ -13,7 +14,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+DOCTOR = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(DOCTOR))
 
 import alas_item_rules as ITEM_RULES  # noqa: E402
 import apply_new_backpack as BACKPACK  # noqa: E402
@@ -25,6 +28,7 @@ import port_weapon_campaign as WPN  # noqa: E402
 import port_wings as P  # noqa: E402
 import synthesis as SYNTHESIS  # noqa: E402
 import war3mpq as W  # noqa: E402
+from doctor.data import w3i as W3I  # noqa: E402
 
 
 PY = sys.executable
@@ -63,6 +67,39 @@ def read_script(archive) -> tuple[str, bytes, bytes]:
         or b""
     )
     return "war3map.j", b"", lua
+
+
+def prefixed_map_title(raw_name: object, fallback: str) -> str:
+    value = (
+        raw_name.decode("utf-8", "replace")
+        if isinstance(raw_name, bytes)
+        else str(raw_name or "")
+    ).strip()
+    if not value or re.fullmatch(r"\s*TRIGSTR_0*\d+\s*", value, re.I):
+        value = fallback.strip()
+    if re.match(r"(?i)^alas(?:\s|$)", value):
+        return value
+    return "alas " + value if value else "alas"
+
+
+def output_display_title(output: Path) -> str:
+    raw_name: object = b""
+    try:
+        archive = W.MPQArchive(str(output))
+        try:
+            info_data = archive.read_file("war3map.w3i") or b""
+        finally:
+            archive.close()
+        if info_data:
+            raw_name = W3I.parse_or_tolerant(info_data).get("name", b"")
+    except Exception:
+        pass
+    fallback = (
+        output.stem[4:].lstrip()
+        if output.stem.lower().startswith("alas")
+        else output.stem
+    )
+    return prefixed_map_title(raw_name, fallback)
 
 
 def run(args: list[object], env: dict[str, str] | None = None) -> None:
@@ -398,11 +435,7 @@ def build_lua_map(
             backpack_panels,
             universal_talents,
         )
-    title = "alas " + (
-        output.stem[4:].lstrip()
-        if output.stem.lower().startswith("alas")
-        else output.stem
-    )
+    title = output_display_title(output)
     run([PY, HERE / "_patch_hm3w_name.py", output, title])
     print("chapters: 1")
     print("display title:", title)
@@ -639,11 +672,7 @@ def build(args: argparse.Namespace) -> int:
             args.universal_talents,
         )
 
-    title = "alas " + (
-        output.stem[4:].lstrip()
-        if output.stem.lower().startswith("alas")
-        else output.stem
-    )
+    title = output_display_title(output)
     run([PY, HERE / "_patch_hm3w_name.py", output, title])
     print("chapters: 1")
     print("display title:", title)

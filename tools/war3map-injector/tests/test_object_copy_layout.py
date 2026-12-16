@@ -435,8 +435,7 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         self.assertEqual(core["utub"], core["ides"])
         self.assertEqual(
             core["utub"],
-            "使用后选中本玩家的工坊规划师，没有时会在英雄身边创建一名。"
-            "规划师可使用原版建造命令建造六座工坊，数量不限。",
+            "使用后选中本玩家的宝库规划师，没有时会在英雄身边创建一名。",
         )
         for token in ("永久物品", "一次性物品", "使用后不会消耗"):
             self.assertNotIn(token, str(core["utub"]))

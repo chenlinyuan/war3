@@ -2909,6 +2909,13 @@ class OfflineBuilder:
                 raise OfflineToolError(
                     "DemonBoltImpactSilent.mdx still contains sound events"
                 )
+            if (
+                not silent_impact.startswith(b"MDLX")
+                or int.from_bytes(silent_impact[12:16], "little") != 800
+            ):
+                raise OfflineToolError(
+                    "DemonBoltImpactSilent.mdx must be classic MDX v800"
+                )
             if missing_assets:
                 raise OfflineToolError(
                     "单图成品缺少资源：" + ", ".join(missing_assets)
@@ -4569,6 +4576,14 @@ class OfflineBuilder:
         talent_bundle = None
         if self.universal_talents:
             phase_started = time.perf_counter()
+            config_module = importlib.import_module(config)
+            workshop_id_preferences = (
+                TALENT_BUNDLE.SYNTHESIS.configured_workshop_id_map(
+                    getattr(config_module, "SHOP_ITEMS", None),
+                    getattr(config_module, "SHOP_ABIL", None),
+                    getattr(config_module, "SHOP_UNITS", None),
+                )
+            )
             talent_bundle = TALENT_BUNDLE.prepare_bundle(
                 build_source,
                 work / "universal-talents",
@@ -4576,6 +4591,7 @@ class OfflineBuilder:
                 self.melee_hero_talents,
                 self.talent_tree,
                 target_client=self.target_client,
+                workshop_id_preferences=workshop_id_preferences,
             )
             self._record_timing(
                 "universal_talent_bundle",

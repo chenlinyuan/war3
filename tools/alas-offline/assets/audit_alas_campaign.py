@@ -276,7 +276,7 @@ def lua_runtime_failures(name: str, script: str) -> list[str]:
         "function WGL_OnGrowthAttack()",
         "function WGL_SyncUnit(",
         "function ALAS_GrantArtifact(",
-        "function WG_IsFingerSoulTarget(",
+        "function WG_IsFingerSoulEligible(",
         "function WG_FingerSoulChance(",
         "function WG_IsExclusiveArtifact(",
         "function WG_HasOtherExclusiveArtifact(",
@@ -1217,7 +1217,7 @@ def audit(
                         "real FR_SOUL_HERO_CHANCE = 0.50",
                         "SetHeroStr(source",
                         "霜之哀伤·噬魂：力量 +1",
-                        "function WG_IsFingerSoulTarget takes",
+                        "function WG_IsFingerSoulEligible takes",
                         "function WG_FingerSoulChance takes",
                         "WG_HAND_SOUL_GAIN > 0",
                         "WG_HAND_SOUL_MIN_LEVEL",
@@ -2078,6 +2078,16 @@ def audit(
                     if b"EVTS" in silent_impact:
                         failures.append(
                             f"{name}: DemonBoltImpactSilent still has sound events"
+                        )
+                    if (
+                        not silent_impact.startswith(b"MDLX")
+                        or int.from_bytes(
+                            silent_impact[12:16], "little"
+                        ) != 800
+                    ):
+                        failures.append(
+                            f"{name}: DemonBoltImpactSilent must use "
+                            "classic MDX v800"
                         )
                     for asset in ASSETS:
                         if layered_asset(outer, chapter, asset) is None:

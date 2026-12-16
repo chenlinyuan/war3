@@ -382,9 +382,10 @@ BUILDING_TECH_ICON = (
 ROBOT_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNClockwerkGoblin.blp"
 )
-REPAIR_WRENCH_MODEL = (
-    r"Abilities\Spells\Other\Repair\RepairWrench.mdx"
-)
+# RepairWrench.mdx only exists in the Reforged HD/DE layers. Keeping it here
+# makes classic graphics fail while loading the map, so repair keeps its
+# animation and Repair sound but uses no target-art model.
+REPAIR_WRENCH_MODEL = ""
 
 LEVEL_EXTENSIONS = {"w3a", "w3q", "w3d"}
 
@@ -5087,7 +5088,64 @@ def alas_prefixed_title(title: str, fallback: str) -> str:
     return "alas " + value if value else "alas"
 
 
-def resolve_map_title(map_info: dict[str, object], wts_data: bytes) -> str:
+MAP_TITLE_WTS_LAYERS = (
+    r"_Locales\zhCN.w3mod\war3map.wts",
+    "war3map.wts",
+)
+
+
+def _is_wts_data(data: bytes) -> bool:
+    return bool(data) and b"STRING" in data.upper()
+
+
+def read_map_wts_layers(
+    path: Path,
+    fallback: bytes | tuple[bytes, ...] = b"",
+) -> tuple[bytes, ...]:
+    layers: list[bytes] = []
+
+    def add(data: bytes) -> None:
+        value = bytes(data)
+        if _is_wts_data(value) and value not in layers:
+            layers.append(value)
+
+    try:
+        from doctor.mpq import mpqread
+
+        archive = mpqread.Archive(str(path))
+        for internal in MAP_TITLE_WTS_LAYERS:
+            add(archive.read(internal) or b"")
+    except (Exception, SystemExit):
+        pass
+    try:
+        archive = W.MPQArchive(str(path))
+        try:
+            for internal in MAP_TITLE_WTS_LAYERS:
+                add(archive.read_file(internal) or b"")
+        finally:
+            archive.close()
+    except Exception:
+        pass
+    fallbacks = (
+        (bytes(fallback),)
+        if isinstance(fallback, (bytes, bytearray, memoryview))
+        else tuple(fallback)
+    )
+    for data in fallbacks:
+        add(data)
+    return tuple(layers)
+
+
+def read_map_wts(path: Path, fallback: bytes = b"") -> bytes:
+    layers = read_map_wts_layers(path, fallback)
+    return layers[0] if layers else bytes(fallback)
+
+
+def resolve_map_title(
+    map_info: dict[str, object],
+    wts_data: bytes | tuple[bytes, ...] | list[bytes],
+    fallback: str = "",
+) -> str:
     raw = map_info.get("name", b"")
     value = (
         raw.decode("utf-8", "replace")
@@ -5096,10 +5154,27 @@ def resolve_map_title(map_info: dict[str, object], wts_data: bytes) -> str:
     ).strip()
     match = re.fullmatch(r"\s*TRIGSTR_0*(\d+)\s*", value, re.I)
     if match:
-        value = NAMES.wts_strings(wts_data).get(
-            int(match.group(1)),
-            value,
-        ).strip()
+        key = int(match.group(1))
+        layers = (
+            (bytes(wts_data),)
+            if isinstance(wts_data, (bytes, bytearray, memoryview))
+            else tuple(wts_data)
+        )
+        for layer in layers:
+            resolved = NAMES.wts_strings(bytes(layer)).get(key, "").strip()
+            if resolved and not re.fullmatch(
+                r"\s*TRIGSTR_0*\d+\s*",
+                resolved,
+                re.I,
+            ):
+                value = resolved
+                break
+    if not value or re.fullmatch(
+        r"\s*TRIGSTR_0*\d+\s*",
+        value,
+        re.I,
+    ):
+        value = fallback.strip()
     return value
 
 
@@ -5129,6 +5204,8 @@ def build_map(
         source_wts = archive.read_file("war3map.wts") or b""
     finally:
         archive.close()
+    source_wts_layers = read_map_wts_layers(source, source_wts)
+    source_hm3w_title = NAMES.read_hm3w(source)
     source_has_backpack = False
     if source_objects.get("w3t"):
         _, _, source_items = parse_object_data(
@@ -5193,8 +5270,12 @@ def build_map(
         raise RuntimeError("source map does not contain war3map.w3i")
     map_info = W3I.parse_or_tolerant(source_map_info)
     display_title = alas_prefixed_title(
-        resolve_map_title(map_info, source_wts),
-        "",
+        resolve_map_title(
+            map_info,
+            source_wts_layers,
+            source_hm3w_title or source.stem,
+        ),
+        source.stem,
     )
     map_info["name"] = display_title.encode("utf-8")
     patches = [(script_internal, patched_script)]
@@ -5207,11 +5288,10 @@ def build_map(
         backup=False,
         compact=False,
     )
-    source_hm3w_title = NAMES.read_hm3w(source)
     if source_hm3w_title is not None:
         NAMES.patch_hm3w(
             output,
-            alas_prefixed_title(source_hm3w_title, ""),
+            display_title,
         )
     archive = W.MPQArchive(str(output))
     try:

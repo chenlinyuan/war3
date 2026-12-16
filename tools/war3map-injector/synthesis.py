@@ -149,6 +149,38 @@ WORKSHOP_DISPLAY_ITEM_IDS = (
     WORKSHOP_PROGRESSION_DISPLAY_IDS
     + WORKSHOP_ARTIFACT_DISPLAY_IDS
 )
+WORKSHOP_ID_GROUPS = {
+    "SHOP_ITEMS": {
+        "stone": STONE_ITEM_ID,
+        "talent_retrain": TALENT_RETRAIN_ITEM_ID,
+        "workshop_core": WORKSHOP_CORE_ITEM_ID,
+        **{
+            "formula_" + output_id: FORMULA_DISPLAY_SPECS[output_id][0]
+            for output_id in (
+                *PROGRESSION_FORMULA_OUTPUTS,
+                *ARTIFACT_FORMULA_OUTPUTS,
+            )
+        },
+        "wing_fallen": WORKSHOP_GALLERY_ITEM_IDS[0],
+        "wing_seraph": WORKSHOP_GALLERY_ITEM_IDS[1],
+        "wing_demon": WORKSHOP_GALLERY_ITEM_IDS[2],
+        "wing_star": WORKSHOP_GALLERY_ITEM_IDS[3],
+    },
+    "SHOP_ABIL": {
+        "stone": STONE_ABILITY_ID,
+        "talent_retrain": TALENT_RETRAIN_ABILITY_ID,
+        "workshop_menu": WORKSHOP_MENU_OPEN_ABILITY_ID,
+    },
+    "SHOP_UNITS": {
+        "planner": WORKSHOP_PLANNER_UNIT_ID,
+        "levels_1_2": WORKSHOP_UNIT_IDS[0],
+        "level_3": WORKSHOP_UNIT_IDS[1],
+        "levels_4_5": WORKSHOP_UNIT_IDS[2],
+        "levels_6_8_tomes": WORKSHOP_UNIT_IDS[3],
+        "progression_formula": WORKSHOP_UNIT_IDS[4],
+        "artifact_formula": WORKSHOP_UNIT_IDS[5],
+    },
+}
 WING_OUTPUT_SPECS = (
     ("I100", "堕落天使之翼", "fallen"),
     ("I101", "炽天使之翼", "seraph"),
@@ -286,7 +318,7 @@ WORKSHOP_SHOP_SPECS = (
     ShopSpec(
         "levels_1_2",
         WORKSHOP_UNIT_IDS[0],
-        "初级物品工坊",
+        "初级宝库",
         (
             "clsd",
             "rag1",
@@ -300,7 +332,7 @@ WORKSHOP_SHOP_SPECS = (
             "stel",
         ),
         (),
-        "出售一、二级基础物品。",
+        "出售初级物品。",
         r"Buildings\Human\ArcaneVault\ArcaneVault.mdx",
         r"ReplaceableTextures\CommandButtons\BTNArcaneVault.blp",
         pathing_texture=r"PathTextures\12x12Simple.tga",
@@ -311,7 +343,7 @@ WORKSHOP_SHOP_SPECS = (
     ShopSpec(
         "level_3",
         WORKSHOP_UNIT_IDS[1],
-        "中级物品工坊",
+        "中级宝库",
         (
             "bspd",
             "evtl",
@@ -326,7 +358,7 @@ WORKSHOP_SHOP_SPECS = (
             "odef",
         ),
         (),
-        "出售三级物品与六种宝珠。",
+        "出售中级物品与六种宝珠。",
         r"Buildings\Orc\VoodooLounge\VoodooLounge.mdx",
         r"ReplaceableTextures\CommandButtons\BTNVoodooLounge.blp",
         pathing_texture=r"PathTextures\12x12Simple.tga",
@@ -337,7 +369,7 @@ WORKSHOP_SHOP_SPECS = (
     ShopSpec(
         "levels_4_5",
         WORKSHOP_UNIT_IDS[2],
-        "高级物品工坊",
+        "高级宝库",
         (
             "afac",
             "brac",
@@ -352,7 +384,7 @@ WORKSHOP_SHOP_SPECS = (
             "war2",
         ),
         (),
-        "出售四、五级物品。",
+        "出售高级物品。",
         r"Buildings\NightElf\AncientOfWonder\AncientOfWonder.mdx",
         (
             r"ReplaceableTextures\CommandButtons"
@@ -366,7 +398,7 @@ WORKSHOP_SHOP_SPECS = (
     ShopSpec(
         "levels_6_8_tomes",
         WORKSHOP_UNIT_IDS[3],
-        "终极物品工坊",
+        "终极宝库",
         (
             "spsh",
             "ssil",
@@ -381,7 +413,7 @@ WORKSHOP_SHOP_SPECS = (
             "tret",
         ),
         (),
-        "出售六至八级物品与各类书籍。",
+        "出售终极物品与各类书籍。",
         r"Buildings\Other\Frostmourne\Frostmourne.mdx",
         r"ReplaceableTextures\CommandButtons\BTNFrostmourne.blp",
         pathing_texture=r"PathTextures\4x4SimpleSolid.tga",
@@ -392,7 +424,7 @@ WORKSHOP_SHOP_SPECS = (
     ShopSpec(
         "progression_formula",
         WORKSHOP_UNIT_IDS[4],
-        "装备进阶配方店",
+        "进阶配方宝库",
         (STONE_ITEM_ID,),
         WORKSHOP_PROGRESSION_DISPLAY_IDS,
         "出售秘石并展示进阶配方。",
@@ -406,7 +438,7 @@ WORKSHOP_SHOP_SPECS = (
     ShopSpec(
         "artifact_formula",
         WORKSHOP_UNIT_IDS[5],
-        "神器合成商店",
+        "神器合成宝库",
         (STONE_ITEM_ID,),
         WORKSHOP_ARTIFACT_DISPLAY_IDS,
         "出售秘石并展示神器配方。",
@@ -433,6 +465,181 @@ FORBIDDEN_INPUT_IDS = {
     WORKSHOP_CORE_ITEM_ID,
     *WORKSHOP_DISPLAY_ITEM_IDS,
 }
+WORKSHOP_REFERENCE_FIELDS = frozenset((
+    "iabi",
+    "icid",
+    "usei",
+    "ubui",
+    "spb1",
+))
+
+
+def workshop_default_ids() -> set[str]:
+    return {
+        ident
+        for block in WORKSHOP_ID_GROUPS.values()
+        for ident in block.values()
+    }
+
+
+def configured_workshop_id_map(
+    item_ids: dict[str, str] | None = None,
+    ability_ids: dict[str, str] | None = None,
+    unit_ids: dict[str, str] | None = None,
+) -> dict[str, str]:
+    configured = {
+        "SHOP_ITEMS": item_ids or {},
+        "SHOP_ABIL": ability_ids or {},
+        "SHOP_UNITS": unit_ids or {},
+    }
+    mapping: dict[str, str] = {}
+    for group_name, defaults in WORKSHOP_ID_GROUPS.items():
+        supplied = configured[group_name]
+        for key, default_id in defaults.items():
+            selected = str(supplied.get(key, default_id))
+            if not ID_RE.fullmatch(selected):
+                raise ValueError(
+                    "%s.%s is not a four-character object ID: %r"
+                    % (group_name, key, selected)
+                )
+            mapping[default_id] = selected
+    return mapping
+
+
+def _workshop_candidates(preferred: str):
+    prefix = preferred[0]
+    for value in (*range(0xF00, 0x1000), *range(0x000, 0xF00)):
+        yield prefix + "%03X" % value
+
+
+def resolve_workshop_id_map(
+    preferences: dict[str, str] | None = None,
+    unavailable: set[str] | None = None,
+) -> dict[str, str]:
+    defaults = [
+        ident
+        for block in WORKSHOP_ID_GROUPS.values()
+        for ident in block.values()
+    ]
+    if len(defaults) != len(set(defaults)):
+        raise ValueError("workshop default object IDs are not unique")
+    preferred = configured_workshop_id_map()
+    if preferences:
+        unknown = set(preferences) - set(defaults)
+        if unknown:
+            raise ValueError(
+                "workshop ID preferences contain unknown defaults: "
+                + ", ".join(sorted(unknown))
+            )
+        preferred.update(preferences)
+    blocked = set(unavailable or ())
+    chosen: dict[str, str] = {}
+    deferred: list[str] = []
+    for default_id in defaults:
+        selected = str(preferred.get(default_id, default_id))
+        if not ID_RE.fullmatch(selected):
+            raise ValueError(
+                "invalid workshop object ID preference: %r" % selected
+            )
+        if selected in blocked:
+            deferred.append(default_id)
+            continue
+        chosen[default_id] = selected
+        blocked.add(selected)
+    reserved = set(defaults)
+    reserved.update(str(value) for value in preferred.values())
+    reserved.update(chosen.values())
+    blocked.update(reserved)
+    for default_id in deferred:
+        replacement = next(
+            (
+                candidate
+                for candidate in _workshop_candidates(default_id)
+                if candidate not in blocked
+            ),
+            None,
+        )
+        if replacement is None:
+            raise ValueError(
+                "could not allocate a free workshop ID for " + default_id
+            )
+        chosen[default_id] = replacement
+        blocked.add(replacement)
+    return chosen
+
+
+def remap_object_file(
+    path: Path,
+    ext: str,
+    mapping: dict[str, str],
+) -> None:
+    changed = {
+        old: new
+        for old, new in mapping.items()
+        if old != new
+    }
+    if not changed:
+        return
+    import sys
+
+    doctor = (
+        ROOT / "tools" / "_devos-map-doctor"
+        / "devos-map-doctor-main"
+    )
+    if str(doctor) not in sys.path:
+        sys.path.insert(0, str(doctor))
+    from doctor.data import objects as DOBJ
+
+    with_levels = ext.lower().lstrip(".") in ("w3a", "w3q")
+    raw = path.read_bytes()
+    version, entries, consumed = DOBJ.read_objects_bytes(
+        raw,
+        with_levels,
+        fname=path.name,
+        with_end=True,
+    )
+    if raw[consumed:].strip(b"\0"):
+        raise ValueError(
+            "%s: trailing object bytes after ID remap" % path
+        )
+
+    def remap_list(value: bytes) -> bytes:
+        parts = value.decode("latin-1").split(",")
+        return ",".join(
+            changed.get(part, part)
+            for part in parts
+        ).encode("latin-1")
+
+    output = []
+    for table, old, new, mods in entries:
+        ident = new.replace("\0", "")
+        mapped_new = changed.get(ident, ident)
+        if mapped_new != ident:
+            new = mapped_new.ljust(4, "\0")
+        for index, mod in enumerate(mods):
+            if (
+                mod[0] in WORKSHOP_REFERENCE_FIELDS
+                and mod[1] == 3
+                and isinstance(mod[4], (bytes, bytearray))
+            ):
+                updated_value = remap_list(bytes(mod[4]))
+                if updated_value != mod[4]:
+                    mods[index] = (
+                        mod[0],
+                        mod[1],
+                        mod[2],
+                        mod[3],
+                        updated_value,
+                        *mod[5:],
+                    )
+        output.append((table, old, new, mods))
+    path.write_bytes(
+        DOBJ.write_objects_bytes(
+            version,
+            output,
+            with_levels,
+        )
+    )
 MESSAGE_LITERALS = {
     "SYN_MSG_NO_RECIPES": (
         "|cffffcc00[秘石]|r 当前没有可用配方。"
@@ -449,9 +656,6 @@ MESSAGE_LITERALS = {
     ),
     "SYN_MSG_NO_MATCH": (
         "|cffffcc00[秘石]|r 没有可用配方。"
-    ),
-    "SYN_MSG_MENU_OPENED": (
-        "|cff66ccff[工坊建造]|r 已选中工坊规划师；选择建造按钮即可进入原版放置模式。"
     ),
 }
 
@@ -764,7 +968,7 @@ def render_formula_quest_description(
     active = artifact_recipes(recipes)
     lines = [
         "|cffff8c00四翼合成公式|r",
-        "在物品工坊购买秘石与各阶根基物品，",
+        "在宝库购买秘石与各阶根基物品，",
         "使用秘石继续合成中间装备。",
         "",
     ]
@@ -831,7 +1035,7 @@ def render_display_item_tooltip(
     materials = _formula_material_line(recipe, standard_item_names)
     if output_id in {"rat9", "ratc", "ratf"}:
         return "%s→%s" % (materials, display_name)
-    return "%s|n|n%s" % (display_name, materials)
+    return materials
 
 
 def patch_shop_item_stock(item_path: Path) -> None:
@@ -854,18 +1058,23 @@ def patch_shop_item_stock(item_path: Path) -> None:
         "item object data has trailing bytes",
     )
 
-    def set_mod(mods: list[tuple], field_id: str, value: int) -> None:
+    def set_mod(
+        mods: list[tuple],
+        field_id: str,
+        value: int | bytes,
+        value_type: int = 0,
+    ) -> None:
         for index, mod in enumerate(mods):
             if mod[0] == field_id:
                 mods[index] = (
                     field_id,
-                    0,
+                    value_type,
                     0,
                     0,
                     value,
                 )
                 return
-        mods.append((field_id, 0, 0, 0, value))
+        mods.append((field_id, value_type, 0, 0, value))
 
     def apply(entry: list[object], policy: tuple[int, int, int]) -> None:
         mods = entry[3]
@@ -917,6 +1126,7 @@ def patch_shop_item_stock(item_path: Path) -> None:
             entries.append(entry)
             entry_by_id[ident] = entry
         apply(entry, normal_policy)
+        set_mod(entry[3], "ureq", b"", 3)
     item_path.write_bytes(
         DOBJ.write_objects_bytes(
             version,

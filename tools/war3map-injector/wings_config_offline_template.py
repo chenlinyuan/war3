@@ -762,3 +762,47 @@ WEAPONS = {
     "frostmourne": "I105",
     "warglaive": "I106",
 }
+
+# Workshop and synthesis object IDs. ``pick_ids.py`` remaps every colliding
+# entry together with the wings/equipment IDs above before injection.
+SHOP_ITEMS = {
+    "stone": "I10F",
+    "talent_retrain": "I210",
+    "workshop_core": "I1FA",
+    "formula_cnob": "I200",
+    "formula_ram3": "I201",
+    "formula_bgst": "I202",
+    "formula_belv": "I203",
+    "formula_ciri": "I204",
+    "formula_rat9": "I205",
+    "formula_ratc": "I206",
+    "formula_rde3": "I207",
+    "formula_rde4": "I208",
+    "formula_ckng": "I209",
+    "formula_hval": "I20A",
+    "formula_hcun": "I20B",
+    "formula_mcou": "I20C",
+    "formula_ratf": "I20D",
+    "formula_rhth": "I20E",
+    "formula_pmna": "I20F",
+    "wing_fallen": "I1FB",
+    "wing_seraph": "I1FC",
+    "wing_demon": "I1FD",
+    "wing_star": "I1FE",
+}
+
+SHOP_ABIL = {
+    "stone": "A1D1",
+    "talent_retrain": "A1D2",
+    "workshop_menu": "A1FA",
+}
+
+SHOP_UNITS = {
+    "planner": "hBF0",
+    "levels_1_2": "hBFA",
+    "level_3": "hBFB",
+    "levels_4_5": "hBFD",
+    "levels_6_8_tomes": "hBFE",
+    "progression_formula": "hBF9",
+    "artifact_formula": "hBFF",
+}

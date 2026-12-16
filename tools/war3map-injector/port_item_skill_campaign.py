@@ -90,6 +90,10 @@ FR_ASSETS = (
     ("Frostmourne10.blp", "Frostmourne10.blp"),
     ("Frostmourne100.blp", "Frostmourne100.blp"),
     ("IceStompRaised.mdx", r"war3campImported\IceStompRaised.mdx"),
+    (
+        "DemonBoltImpactSilent.mdx",
+        r"war3campImported\DemonBoltImpactSilent.mdx",
+    ),
 )
 ICON_ASSETS = (
     (
@@ -126,13 +130,6 @@ GARREK_CHARGE_DISABLED = (
 GARREK_CHARGE_SOURCE = (
     r"war3.w3mod:_de.w3mod:replaceabletextures\commandbuttons"
     r"\btnbatteringram.dds"
-)
-SILENT_HIT_IMPACT_SOURCE = (
-    r"war3.w3mod:abilities\spells\demon\demonboltimpact"
-    r"\demonboltimpact.mdx"
-)
-SILENT_HIT_IMPACT_PATH = (
-    r"war3campImported\DemonBoltImpactSilent.mdx"
 )
 WARGLAIVE_ITEM_TOOLTIP = WGL.ITEM_TOOLTIP
 WARGLAIVE_ITEM_DESCRIPTION = WGL.ITEM_DESCRIPTION
@@ -822,7 +819,7 @@ def build_tables(
 
     # Extra single-map object files (talent/synthesis/workshop objects) are
     # merged after the browser table is normally built. Scan them here so
-    # names such as "神器工坊部署核心" are addressable by the existing
+    # names such as "宝库部署核心" are addressable by the existing
     # additem command in the resulting map.
     for extension, paths in (extra_object_sources or {}).items():
         if extension not in ("w3a", "w3t"):
@@ -1385,10 +1382,16 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
         },
     )
     for base_id, ident, raw_mods in WGL.warglaive_ability_specs():
-        converted = [
-            ability_mod(field, value_type, value, level, column)
-            for field, value_type, level, column, value in raw_mods
-        ]
+        converted = []
+        for field, value_type, level, column, value in raw_mods:
+            if (
+                field in ("aart", "arar")
+                and value == WGL.ICON_PATH
+            ):
+                value = DEMON_WARGLAIVE_ICON
+            converted.append(
+                ability_mod(field, value_type, value, level, column)
+            )
         if base_id == ident:
             continue
         else:
@@ -1425,6 +1428,17 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
             ("aub1", 1, 0, WARGLAIVE_CHARGE_DESCRIPTION),
         ],
     )
+    for ident in ("A110", "A111", "A112", "A114", "A116"):
+        for field_id in ("aart", "arar"):
+            set_object_mod_value(
+                sources["w3a"],
+                "w3a",
+                ident,
+                field_id,
+                0,
+                0,
+                DEMON_WARGLAIVE_ICON,
+            )
     _version, item_entries = read_objects_from_path(sources["w3t"], "w3t")
     item = next(
         entry for entry in item_entries
@@ -1529,6 +1543,28 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
         raise SystemExit("A113 base must be ANcl, got %r" % charge[1])
     if "abuf" in charge_fields:
         raise SystemExit("A113 must not reference native charge buffs")
+    for ident in ("A110", "A111", "A112", "A114", "A116"):
+        entry = next(
+            ability
+            for ability in ability_entries
+            if ability[2].replace("\0", "") == ident
+        )
+        fields = {
+            mod[0]: decode_value(mod[4])
+            for mod in entry[3]
+        }
+        for field_id in ("aart", "arar"):
+            actual = fields.get(field_id, "")
+            if actual != DEMON_WARGLAIVE_ICON:
+                raise SystemExit(
+                    "%s.%s mismatch: %r" %
+                    (ident, field_id, actual)
+                )
+            if actual == WGL.ICON_PATH:
+                raise SystemExit(
+                    "%s.%s still uses the missing client icon" %
+                    (ident, field_id)
+                )
 
 
 def patch_frostmourne_source(sources: dict[str, Path]) -> None:
@@ -1639,6 +1675,52 @@ def patch_frostmourne_source(sources: dict[str, Path]) -> None:
             ability_mod("ahdu", 2, 9.0, level=3),
         ],
     )
+    _version, ability_entries = read_objects_from_path(
+        sources["w3a"], "w3a"
+    )
+    if any(
+        entry[2].replace("\0", "") == "A170"
+        for entry in ability_entries
+    ):
+        for field_id in ("aart", "arar"):
+            set_object_mod_value(
+                sources["w3a"],
+                "w3a",
+                "A170",
+                field_id,
+                0,
+                0,
+                FROSTMOURNE_ACTIVE_ICON,
+            )
+    _version, ability_entries = read_objects_from_path(
+        sources["w3a"], "w3a"
+    )
+    for ident in ("A105", "A170"):
+        entry = next(
+            (
+                ability
+                for ability in ability_entries
+                if ability[2].replace("\0", "") == ident
+            ),
+            None,
+        )
+        if entry is None:
+            continue
+        fields = {
+            mod[0]: decode_value(mod[4])
+            for mod in entry[3]
+        }
+        for field_id in ("aart", "arar"):
+            if fields.get(field_id, "") != FROSTMOURNE_ACTIVE_ICON:
+                raise SystemExit(
+                    "%s.%s must use %s, got %r" %
+                    (
+                        ident,
+                        field_id,
+                        FROSTMOURNE_ACTIVE_ICON,
+                        fields.get(field_id, ""),
+                    )
+                )
 
 
 def strip_mdx_chunks(data: bytes, removed_tags: set[bytes]) -> bytes:
@@ -1658,6 +1740,25 @@ def strip_mdx_chunks(data: bytes, removed_tags: set[bytes]) -> bytes:
     if position != len(data):
         raise SystemExit("trailing bytes in MDX")
     return bytes(output)
+
+
+def mdx_version(data: bytes) -> int | None:
+    if not data.startswith(b"MDLX"):
+        return None
+    position = 4
+    while position + 8 <= len(data):
+        tag = data[position:position + 4]
+        size = int.from_bytes(
+            data[position + 4:position + 8], "little"
+        )
+        body = position + 8
+        end = body + size
+        if end > len(data):
+            return None
+        if tag == b"VERS" and size >= 4:
+            return int.from_bytes(data[body:body + 4], "little")
+        position = end
+    return None
 
 
 def make_assets(work: Path) -> list[tuple[Path, str]]:
@@ -1681,17 +1782,6 @@ def make_assets(work: Path) -> list[tuple[Path, str]]:
         assets.append((source, internal))
 
     game = OBJ.GameBase(locale="zhcn", balance=None)
-    impact_data = game.casc.read_data(SILENT_HIT_IMPACT_SOURCE)
-    if not impact_data.startswith(b"MDLX"):
-        raise SystemExit("DemonBoltImpact source is not an MDX")
-    silent_impact = assets_dir / "DemonBoltImpactSilent.mdx"
-    silent_impact.write_bytes(
-        strip_mdx_chunks(impact_data, {b"EVTS"})
-    )
-    if b"EVTS" in silent_impact.read_bytes():
-        raise SystemExit("DemonBoltImpactSilent.mdx sound events remain")
-    assets.append((silent_impact, SILENT_HIT_IMPACT_PATH))
-
     for internal in (DEMON_WARGLAIVE_ICON, DEMON_WARGLAIVE_DISABLED):
         cached = OFFLINE_ICON_DIR / Path(internal).name
         if cached.is_file():
@@ -1734,8 +1824,23 @@ def make_assets(work: Path) -> list[tuple[Path, str]]:
     for path, _internal in assets:
         if not path.is_file():
             raise SystemExit("missing asset: " + str(path))
-        if path.suffix.lower() == ".mdx" and not path.read_bytes().startswith(b"MDLX"):
-            raise SystemExit("not an MDX asset: " + str(path))
+        if path.suffix.lower() == ".mdx":
+            data = path.read_bytes()
+            if not data.startswith(b"MDLX"):
+                raise SystemExit("not an MDX asset: " + str(path))
+            if mdx_version(data) != 800:
+                raise SystemExit(
+                    "MDX asset must be classic v800 for SD/HD "
+                    "graphics compatibility: " + str(path)
+                )
+            if (
+                path.name.casefold()
+                == "demonboltimpactsilent.mdx"
+                and b"EVTS" in data
+            ):
+                raise SystemExit(
+                    "DemonBoltImpactSilent.mdx sound events remain"
+                )
         if path.suffix.lower() == ".blp" and not path.read_bytes().startswith(b"BLP"):
             raise SystemExit("not a BLP asset: " + str(path))
     return assets

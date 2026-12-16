@@ -31,6 +31,93 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             EET.alas_prefixed_title("alas Existing", "fallback"),
             "alas Existing",
         )
+        self.assertEqual(
+            EET.alas_prefixed_title(
+                EET.resolve_map_title(
+                    {"name": b"TRIGSTR_001"},
+                    b"",
+                    "Round Village",
+                ),
+                "fallback",
+            ),
+            "alas Round Village",
+        )
+
+    def test_official_protected_wts_resolves_map_title(self) -> None:
+        fixture = Path(
+            r"H:\Games\War3\Maps\FrozenThrone\(9)RoundVillage.w3x"
+        )
+        if not fixture.is_file():
+            self.skipTest("protected official map fixture is missing")
+        wts = EET.read_map_wts(fixture)
+        self.assertIn(b"Round Village", wts)
+        self.assertEqual(
+            EET.resolve_map_title(
+                {"name": b"TRIGSTR_001"},
+                wts,
+                "fallback",
+            ),
+            "Round Village",
+        )
+
+    def test_map_title_resolver_prefers_zhcn_localized_wts(self) -> None:
+        base_wts = (
+            "STRING 10\n"
+            "{\n"
+            "Twilight Ruins LV\n"
+            "}\n"
+        ).encode("utf-8-sig")
+        localized_wts = (
+            "STRING 10\n"
+            "{\n"
+            "暮光废墟 - 天梯版\n"
+            "}\n"
+        ).encode("utf-8")
+        self.assertEqual(
+            EET.resolve_map_title(
+                {"name": b"TRIGSTR_010"},
+                (localized_wts, base_wts),
+                "fallback",
+            ),
+            "暮光废墟 - 天梯版",
+        )
+        missing_title_wts = b"STRING 99\n{\nOther title\n}\n"
+        self.assertEqual(
+            EET.resolve_map_title(
+                {"name": b"TRIGSTR_010"},
+                (missing_title_wts, base_wts),
+                "fallback",
+            ),
+            "Twilight Ruins LV",
+        )
+
+    def test_reforged_map_reads_zhcn_localized_title(self) -> None:
+        fixture = Path(
+            r"C:\Users\Administrator\Documents\Warcraft III\Maps"
+            r"\Download\Season9\(8)TwilightRuins_S2.w3x"
+        )
+        if not fixture.is_file():
+            self.skipTest("localized Reforged map fixture is missing")
+        layers = EET.read_map_wts_layers(fixture)
+        self.assertGreaterEqual(len(layers), 2)
+        self.assertEqual(
+            EET.resolve_map_title(
+                {"name": b"TRIGSTR_010"},
+                layers,
+                "fallback",
+            ),
+            "暮光废墟 - 天梯版",
+        )
+
+    def test_build_map_applies_display_title_to_hm3w(self) -> None:
+        source = (
+            APP_DIR / "build_engineering_terminal.py"
+        ).read_text(encoding="utf-8")
+        build_map_body = source[source.index("def build_map("):]
+        self.assertIn(
+            "NAMES.patch_hm3w(\n            output,\n            display_title,",
+            build_map_body,
+        )
 
     def test_map_script_detection_supports_lua_and_jass(self) -> None:
         class FakeArchive:
@@ -511,7 +598,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertNotIn("for unit_id in ranged:", source)
         self.assertNotIn("for unit_id in workers:", source)
 
-    def test_robot_repair_uses_attack_animation_and_wrench_art(self) -> None:
+    def test_robot_repair_avoids_reforged_only_target_art(self) -> None:
         source = (
             APP_DIR / "build_engineering_terminal.py"
         ).read_text(encoding="utf-8")
@@ -519,8 +606,13 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         end = source.index("    sky_splash_ability = entry(", start)
         repair_block = source[start:end]
 
+        self.assertEqual(EET.REPAIR_WRENCH_MODEL, "")
         self.assertIn('mod("aani", "attack")', repair_block)
         self.assertIn('mod("atat", REPAIR_WRENCH_MODEL)', repair_block)
+        self.assertNotIn(
+            'r"Abilities\\Spells\\Other\\Repair\\RepairWrench.mdx"',
+            source,
+        )
         self.assertIn('mod("atac", 1, kind=O.T_INT)', repair_block)
         self.assertIn('mod("ata0", "origin")', repair_block)
         self.assertIn('mod("aefl", "Repair")', repair_block)

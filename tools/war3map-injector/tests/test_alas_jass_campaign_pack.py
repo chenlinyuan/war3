@@ -14,10 +14,20 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import port_alas_jass_campaign as CAMPAIGN  # noqa: E402
+import port_alas_jass_map as MAP  # noqa: E402
 import port_wings_campaign as PACK  # noqa: E402
 
 
 class AlasJassCampaignPackTests(unittest.TestCase):
+    def test_campaign_audit_tracks_current_soul_steal_function(self) -> None:
+        audit = (
+            INJECTOR.parent / "alas-offline" / "assets"
+            / "audit_alas_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("function WG_IsFingerSoulEligible(", audit)
+        self.assertNotIn("WG_IsFingerSoulTarget", audit)
+
     def test_campaign_pipeline_applies_source_plugin_updates(self) -> None:
         script = (
             b'call SetNextLevelBJ("campaign//custom9//c2.w3x")\n'
@@ -227,6 +237,27 @@ class AlasJassCampaignPackTests(unittest.TestCase):
         self.assertIn('"%s=war3map.w3i" % info_path', source)
         self.assertEqual(source.count("run(inject, env)"), 1)
         self.assertNotIn('"pack"', source)
+
+    def test_single_map_hm3w_uses_resolved_display_title(self) -> None:
+        self.assertEqual(
+            MAP.prefixed_map_title("暮光废墟 - 天梯版", "fallback"),
+            "alas 暮光废墟 - 天梯版",
+        )
+        self.assertEqual(
+            MAP.prefixed_map_title("alas Existing", "fallback"),
+            "alas Existing",
+        )
+        self.assertEqual(
+            MAP.prefixed_map_title(b"TRIGSTR_010", "TwilightRuins_S2"),
+            "alas TwilightRuins_S2",
+        )
+        source = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(
+            source.count("title = output_display_title(output)"),
+            2,
+        )
 
     def test_lua_campaign_uses_single_final_pack(self) -> None:
         source = (

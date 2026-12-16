@@ -182,6 +182,9 @@ def our_groups():
               ("HAND", CFG.HAND)]
     if hasattr(CFG, "WEAPONS"):
         groups.append(("WEAPONS", CFG.WEAPONS))
+    for name in ("SHOP_ITEMS", "SHOP_ABIL", "SHOP_UNITS"):
+        if hasattr(CFG, name):
+            groups.append((name, getattr(CFG, name)))
     for dname, d in groups:
         for k, v in d.items():
             out.append((dname, k, v))
@@ -292,6 +295,12 @@ def main():
                    {k: v for k, v in CFG.HAND.items() if k != "item"})]
         if hasattr(CFG, "WEAPONS"):
             groups.append(("WEAPONS", "I", 0, CFG.WEAPONS))
+        if hasattr(CFG, "SHOP_ITEMS"):
+            groups.append(("SHOP_ITEMS", "I", 0, CFG.SHOP_ITEMS))
+        if hasattr(CFG, "SHOP_ABIL"):
+            groups.append(("SHOP_ABIL", "A", 0, CFG.SHOP_ABIL))
+        if hasattr(CFG, "SHOP_UNITS"):
+            groups.append(("SHOP_UNITS", "h", 0, CFG.SHOP_UNITS))
         # 目标图用掉的 ID + **本系统自己现有的全部 ID** 都不能再用
         # （否则会把新 ID 分给一个我们自己已经占用的号，例如物品撞 I100）
         taken = set(used) | {v for _d, _k, v in our_groups()}

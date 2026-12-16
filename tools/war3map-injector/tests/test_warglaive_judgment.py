@@ -62,6 +62,20 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             mod[0]: ITEM.decode_value(mod[4])
             for mod in abilities["A112"][3]
         }
+        for ident in ("A110", "A111", "A112", "A114", "A116"):
+            icon_fields = {
+                mod[0]: ITEM.decode_value(mod[4])
+                for mod in abilities[ident][3]
+                if mod[0] in ("aart", "arar")
+            }
+            self.assertEqual(
+                icon_fields,
+                {
+                    "aart": ITEM.DEMON_WARGLAIVE_ICON,
+                    "arar": ITEM.DEMON_WARGLAIVE_ICON,
+                },
+            )
+            self.assertNotIn(WGL.ICON_PATH, icon_fields.values())
         self.assertEqual(judgment_fields["opp1"], "A114")
         self.assertEqual(
             judgment_fields["oap1"],
@@ -181,6 +195,55 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             "EVENT_PLAYER_UNIT_DROP_ITEM",
             legacy,
         )
+
+    def test_frostmourne_icons_use_existing_client_art(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            ITEM.patch_frostmourne_source(sources)
+            _version, ability_entries = ITEM.read_objects_from_path(
+                sources["w3a"], "w3a"
+            )
+        abilities = _objects_by_id(ability_entries)
+        for ident in ("A105", "A170"):
+            icon_fields = {
+                mod[0]: ITEM.decode_value(mod[4])
+                for mod in abilities[ident][3]
+                if mod[0] in ("aart", "arar")
+            }
+            self.assertEqual(
+                icon_fields,
+                {
+                    "aart": ITEM.FROSTMOURNE_ACTIVE_ICON,
+                    "arar": ITEM.FROSTMOURNE_ACTIVE_ICON,
+                },
+            )
+            self.assertNotIn(
+                r"ReplaceableTextures\CommandButtons\BTNFrostNova.blp",
+                icon_fields.values(),
+            )
+
+    def test_injected_models_are_classic_v800_for_sd_graphics(self) -> None:
+        assets_dir = (
+            INJECTOR.parent.parent
+            / "heroes"
+            / "frostmourne"
+            / "assets"
+        )
+        for filename, _internal in ITEM.FR_ASSETS:
+            path = assets_dir / filename
+            data = path.read_bytes()
+            if path.suffix.lower() != ".mdx":
+                continue
+            self.assertEqual(
+                ITEM.mdx_version(data),
+                800,
+                filename + " must remain loadable in classic graphics",
+            )
+        silent = (
+            assets_dir / "DemonBoltImpactSilent.mdx"
+        ).read_bytes()
+        self.assertNotIn(b"EVTS", silent)
 
     def test_item_mode_marks_the_active_ability_as_item_owned(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:

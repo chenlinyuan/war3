@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 INJECTOR = Path(__file__).resolve().parents[1]
@@ -19,6 +20,7 @@ import build_losttemple_talent_tree as TALENT  # noqa: E402
 import port_item_skill_campaign as ITEM_BROWSER  # noqa: E402
 import port_wings as WINGS_PORT  # noqa: E402
 import synthesis as SYNTHESIS  # noqa: E402
+import universal_talents as UNIVERSAL  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.data import objects as DOBJ  # noqa: E402
 
@@ -188,6 +190,21 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertEqual(core["iper"], 0)
         self.assertEqual(core["ihtp"], 75)
         self.assertEqual(core["iico"], TALENT.ICON_WORKSHOP_CORE)
+        peasant_icon = (
+            r"ReplaceableTextures\CommandButtons\BTNPeasant.blp"
+        )
+        self.assertEqual(TALENT.ICON_WORKSHOP_CORE, peasant_icon)
+        self.assertEqual(TALENT.ICON_WORKSHOP_PLANNER, peasant_icon)
+        self.assertEqual(
+            core["unam"],
+            "|cffff8c00宝库部署核心|r",
+        )
+        self.assertEqual(core["utip"], "宝库部署核心")
+        self.assertEqual(
+            core["utub"],
+            "使用后选中本玩家的宝库规划师，没有时会在英雄身边创建一名。",
+        )
+        self.assertNotIn("|n", core["utub"])
         self.assertEqual(core["ipow"], 0)
         self.assertEqual(
             menu_open[("Ncl6", 1)],
@@ -203,6 +220,12 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             planner["uico"],
             TALENT.ICON_WORKSHOP_PLANNER,
         )
+        self.assertEqual(planner["unam"], "宝库规划师")
+        self.assertEqual(
+            planner["utub"],
+            "选择原版建造命令放置宝库。",
+        )
+        self.assertNotIn("|n", planner["utub"])
         self.assertIn("Peon", str(planner["utyp"]).split(","))
         self.assertIn("Avul", str(planner["uabi"]).split(","))
 
@@ -318,10 +341,8 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         )
         self.assertIn("SYN_MSG_NO_MATCH", globals_text)
         self.assertNotIn('"SYN_MSG_NO_MATCH"', globals_text)
-        self.assertIn(
-            'string SYN_MSG_MENU_OPENED = "|',
-            globals_text,
-        )
+        self.assertNotIn("SYN_MSG_MENU_OPENED", globals_text)
+        self.assertNotIn("SYN_MSG_MENU_OPENED", runtime_text)
         self.assertIn(
             'string SYN_FORMULA_TITLE = "四翼合成公式"',
             globals_text,
@@ -366,10 +387,6 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             self.runtime,
         )
         self.assertIn(
-            "function SYN_OnShopItemSold",
-            self.runtime,
-        )
-        self.assertIn(
             "function SYN_TryCraft takes unit u returns boolean",
             self.runtime,
         )
@@ -377,23 +394,6 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertIn("UnitRemoveItem(u, used)", self.runtime)
         self.assertIn("RemoveItem(used)", self.runtime)
         self.assertIn("event=SYNTHESIS_CONSUME", self.runtime)
-        seller_start = self.runtime.index(
-            "function SYN_IsWorkshopShop takes"
-        )
-        seller_end = self.runtime.index(
-            "\nendfunction",
-            seller_start,
-        )
-        seller_check = self.runtime[seller_start:seller_end]
-        for unit_id in SYNTHESIS.WORKSHOP_UNIT_IDS:
-            self.assertIn("'" + unit_id + "'", seller_check)
-        self.assertNotIn("'hBFC'", seller_check)
-        self.assertIn("EVENT_PLAYER_UNIT_SELL_ITEM", self.runtime)
-        self.assertIn("set slot = 5", self.runtime)
-        self.assertIn(
-            "UnitAddItemToSlotById(buyer, itemId, slot)",
-            self.runtime,
-        )
         for forbidden in (
             "AddItemToStock",
             "SYN_OnWorkshopConstructFinish",
@@ -405,6 +405,11 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             "SYN_EnsureHero",
             "SYN_GrantStone",
             "SYN_UNLOCK_MARKER_ID",
+            "SYN_OnShopItemSold",
+            "SYN_IsWorkshopShop",
+            "SYN_SHOP_TRIGGER",
+            "EVENT_PLAYER_UNIT_SELL_ITEM",
+            "UnitAddItemToSlotById(buyer, itemId, slot)",
         ):
             self.assertNotIn(forbidden, self.runtime)
 
@@ -461,12 +466,12 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertEqual(
             [spec.name for spec in specs],
             [
-                "初级物品工坊",
-                "中级物品工坊",
-                "高级物品工坊",
-                "终极物品工坊",
-                "装备进阶配方店",
-                "神器合成商店",
+                "初级宝库",
+                "中级宝库",
+                "高级宝库",
+                "终极宝库",
+                "进阶配方宝库",
+                "神器合成宝库",
             ],
         )
         self.assertEqual(SYNTHESIS.MAX_SHOP_ITEMS, 11)
@@ -544,10 +549,10 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertEqual(
             [spec.description for spec in specs],
             [
-                "出售一、二级基础物品。",
-                "出售三级物品与六种宝珠。",
-                "出售四、五级物品。",
-                "出售六至八级物品与各类书籍。",
+                "出售初级物品。",
+                "出售中级物品与六种宝珠。",
+                "出售高级物品。",
+                "出售终极物品与各类书籍。",
                 "出售秘石并展示进阶配方。",
                 "出售秘石并展示神器配方。",
             ],
@@ -724,7 +729,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
                 )
         self.assertNotIn("×1", description)
 
-    def test_display_tooltips_only_show_name_and_materials(self) -> None:
+    def test_display_tooltips_do_not_repeat_the_item_title(self) -> None:
         for recipe in self.recipes:
             display_fields = fields(
                 self.items[display_id_for(recipe.output_id)]
@@ -748,7 +753,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             if recipe.output_id in {"rat9", "ratc", "ratf"}:
                 expected = materials + "→" + display_name
             else:
-                expected = display_name + "|n|n" + materials
+                expected = materials
             self.assertEqual(display_fields["unam"], display_name)
             self.assertEqual(display_fields["utip"], display_name)
             self.assertEqual(display_fields["utub"], expected)
@@ -812,8 +817,9 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertEqual(ring_plus_four["unam"], "守护指环 +4")
         self.assertEqual(
             ring_plus_four["utub"],
-            "守护指环 +4|n|n守护指环 +3×2",
+            "守护指环 +3×2",
         )
+        self.assertNotIn(ring_plus_four["unam"], ring_plus_four["utub"])
         self.assertEqual(
             fields(classic_items["I202"])["unam"],
             "巨人力量腰带",
@@ -867,6 +873,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             self.assertEqual(stock.get("isit"), 1)
             self.assertEqual(stock.get("istr"), 1)
             self.assertEqual(stock.get("isst"), 0)
+            self.assertEqual(stock.get("ureq"), b"")
         for ident in SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS:
             stock = find(ident)
             self.assertEqual(stock.get("isto"), 0)
@@ -894,11 +901,11 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
                 "w3a",
             )
             unit_names = ITEM_BROWSER.object_names(unit_path, "w3u")
-        self.assertIn("神器工坊部署核心", item_names.values())
+        self.assertIn("宝库部署核心", item_names.values())
         self.assertIn("天赋重修之书", item_names.values())
-        self.assertIn("选择工坊规划师", ability_names.values())
-        self.assertIn("初级物品工坊", unit_names.values())
-        self.assertIn("工坊规划师", unit_names.values())
+        self.assertIn("选择宝库规划师", ability_names.values())
+        self.assertIn("初级宝库", unit_names.values())
+        self.assertIn("宝库规划师", unit_names.values())
         map_script = (
             INJECTOR / "port_alas_jass_map.py"
         ).read_text(encoding="utf-8")
@@ -953,28 +960,310 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         index = match.group(1).decode("ascii")
         self.assertIn(
             (
-                'set ib_itemName[%s] = "神器工坊部署核心"'
+                'set ib_itemName[%s] = "宝库部署核心"'
                 % index
             ).encode("utf-8"),
             browser_bytes,
         )
         self.assertIn(
-            "神器工坊部署核心".encode("gbk"),
+            "宝库部署核心".encode("gbk"),
             browser_bytes,
         )
 
-    def test_detection_is_limited_to_lost_temple(self) -> None:
-        self.assertTrue(
-            SYNTHESIS.is_lost_temple_source(
-                Path("(4)LostTemple_LV.w3x")
+    def test_workshop_id_groups_cover_all_generated_objects(self) -> None:
+        expected = {
+            SYNTHESIS.STONE_ITEM_ID,
+            SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
+            SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
+            *SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS,
+            SYNTHESIS.STONE_ABILITY_ID,
+            SYNTHESIS.TALENT_RETRAIN_ABILITY_ID,
+            SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
+            SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,
+            *SYNTHESIS.WORKSHOP_UNIT_IDS,
+        }
+        self.assertEqual(SYNTHESIS.workshop_default_ids(), expected)
+        template = importlib.import_module(
+            "wings_config_offline_template"
+        )
+        for group_name, defaults in (
+            SYNTHESIS.WORKSHOP_ID_GROUPS.items()
+        ):
+            self.assertEqual(
+                getattr(template, group_name),
+                defaults,
             )
+
+    def test_talent_scanner_includes_unit_item_and_skin_ids(self) -> None:
+        unit_data = DOBJ.write_objects_bytes(
+            2,
+            [(1, "hpea", "hBF0", [])],
+            False,
         )
-        self.assertFalse(
-            SYNTHESIS.is_lost_temple_source(Path("TwistedMeadows.w3x"))
+        item_data = DOBJ.write_objects_bytes(
+            2,
+            [(1, "engs", "I1FA", [])],
+            False,
         )
-        self.assertFalse(
-            SYNTHESIS.is_lost_temple_source(Path("LostTemple.w3n"))
+        skin_data = DOBJ.write_objects_bytes(
+            2,
+            [(1, "hpea", "hSK0", [])],
+            False,
         )
+        files = {
+            "war3map.w3u": unit_data,
+            "war3map.w3t": item_data,
+            "war3mapSkin.w3u": skin_data,
+        }
+
+        class FakeArchive:
+            def read_file(self, name: str):
+                return files.get(name)
+
+        found = UNIVERSAL._object_ids(FakeArchive())
+        self.assertTrue(
+            {"hBF0", "I1FA", "hSK0", "hpea", "engs"}.issubset(found)
+        )
+
+    def test_workshop_id_collisions_rewrite_objects_and_scripts(
+        self,
+    ) -> None:
+        occupied = {
+            SYNTHESIS.STONE_ITEM_ID,
+            SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
+            SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
+            SYNTHESIS.STONE_ABILITY_ID,
+            SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
+            SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,
+            SYNTHESIS.WORKSHOP_UNIT_IDS[0],
+            SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS[0],
+        }
+        mapping = SYNTHESIS.resolve_workshop_id_map(
+            None,
+            occupied,
+        )
+        self.assertEqual(
+            len(mapping),
+            len(SYNTHESIS.workshop_default_ids()),
+        )
+        self.assertEqual(
+            len(set(mapping.values())),
+            len(mapping),
+        )
+        self.assertTrue(
+            set(mapping.values()).isdisjoint(occupied)
+        )
+        for old, new in mapping.items():
+            if old in occupied:
+                self.assertNotEqual(old, new)
+
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            ability_path = work / "talent.w3a"
+            item_path = work / "talent.w3t"
+            buff_path = work / "talent.w3h"
+            unit_path = work / "talent.w3u"
+            TALENT.write_talent_objects(
+                ability_path,
+                item_path,
+                buff_path,
+                artifact_contract=True,
+                item_synthesis=True,
+                unit_path=unit_path,
+                standard_item_names=(
+                    SYNTHESIS.load_standard_item_names("reforged")
+                ),
+            )
+            for path, extension in (
+                (ability_path, "w3a"),
+                (item_path, "w3t"),
+                (buff_path, "w3h"),
+                (unit_path, "w3u"),
+            ):
+                SYNTHESIS.remap_object_file(
+                    path,
+                    extension,
+                    mapping,
+                )
+
+            def object_fields(path: Path, extension: str):
+                _version, entries, _consumed = (
+                    DOBJ.read_objects_bytes(
+                        path.read_bytes(),
+                        extension in ("w3a", "w3q"),
+                        fname=path.name,
+                        with_end=True,
+                    )
+                )
+                return {
+                    new.replace("\0", ""): {
+                        mod[0]: mod[4]
+                        for mod in mods
+                    }
+                    for _table, _old, new, mods in entries
+                    if new.replace("\0", "")
+                }
+
+            items = object_fields(item_path, "w3t")
+            units = object_fields(unit_path, "w3u")
+            stone_id = mapping[SYNTHESIS.STONE_ITEM_ID]
+            self.assertNotIn(SYNTHESIS.STONE_ITEM_ID, items)
+            self.assertEqual(
+                items[stone_id]["iabi"],
+                mapping[SYNTHESIS.STONE_ABILITY_ID].encode(
+                    "latin-1"
+                ),
+            )
+            core_id = mapping[
+                SYNTHESIS.WORKSHOP_CORE_ITEM_ID
+            ]
+            self.assertEqual(
+                items[core_id]["iabi"],
+                mapping[
+                    SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID
+                ].encode("latin-1"),
+            )
+            planner_id = mapping[
+                SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID
+            ]
+            self.assertEqual(
+                units[planner_id]["ubui"],
+                ",".join(
+                    mapping[unit_id]
+                    for unit_id in SYNTHESIS.WORKSHOP_UNIT_IDS
+                ).encode("latin-1"),
+            )
+            retrain_shop = SYNTHESIS.WORKSHOP_SHOP_SPECS[3]
+            retrain_shop_id = mapping[retrain_shop.unit_id]
+            self.assertEqual(
+                units[retrain_shop_id]["usei"],
+                ",".join(
+                    mapping.get(item_id, item_id)
+                    for item_id in retrain_shop.items
+                ).encode("latin-1"),
+            )
+
+            script = UNIVERSAL._render_script(
+                work,
+                10,
+                TALENT.BREAKTHROUGH_BUFF_ID_BASE,
+                False,
+                UNIVERSAL.TALENT_TREE_SEALED_ARTIFACT_CONTRACT,
+                True,
+                SYNTHESIS.load_standard_item_names("reforged"),
+                mapping,
+            )
+            globals_text = (script / "g.j").read_text(
+                encoding="utf-8"
+            )
+            for old, constant in (
+                (
+                    SYNTHESIS.STONE_ITEM_ID,
+                    "SYN_STONE_ITEM_ID",
+                ),
+                (
+                    SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
+                    "SYN_WORKSHOP_CORE_ITEM_ID",
+                ),
+                (
+                    SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
+                    "SYN_WORKSHOP_MENU_OPEN_ABILITY_ID",
+                ),
+                (
+                    SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,
+                    "SYN_WORKSHOP_PLANNER_UNIT_ID",
+                ),
+                (
+                    SYNTHESIS.TALENT_RETRAIN_ITEM_ID,
+                    "TT_TALENT_RETRAIN_ITEM_ID",
+                ),
+            ):
+                self.assertIn(
+                    "%s = '%s'" % (constant, mapping[old]),
+                    globals_text,
+                )
+                self.assertNotIn(
+                    "%s = '%s'" % (constant, old),
+                    globals_text,
+                )
+
+    def test_workshop_is_enabled_for_non_lost_temple_map(self) -> None:
+        source = (
+            ROOT / "maps" / "TwistedMeadows"
+            / "(4)TwistedMeadows.w3x"
+        )
+        if not source.is_file():
+            self.skipTest("TwistedMeadows fixture is missing")
+        preferences = SYNTHESIS.configured_workshop_id_map(
+            {"stone": "I8D1"},
+            {"stone": "A8D1"},
+            {"planner": "h8D1"},
+        )
+        with tempfile.TemporaryDirectory() as temp_name:
+            bundle = UNIVERSAL.prepare_bundle(
+                source,
+                Path(temp_name) / "talent",
+                target_client="reforged",
+                workshop_id_preferences=preferences,
+            )
+            self.assertTrue(bundle.item_synthesis)
+            self.assertIsNotNone(bundle.unit_object)
+            script_text = (
+                bundle.script_for() / "g.j"
+            ).read_text(encoding="utf-8")
+            self.assertIn(
+                "boolean TT_ITEM_SYNTHESIS = true",
+                script_text,
+            )
+            core_id = bundle.workshop_id_map[
+                SYNTHESIS.WORKSHOP_CORE_ITEM_ID
+            ]
+            self.assertEqual(
+                bundle.workshop_id_map[
+                    SYNTHESIS.STONE_ITEM_ID
+                ],
+                "I8D1",
+            )
+            self.assertEqual(
+                bundle.workshop_id_map[
+                    SYNTHESIS.STONE_ABILITY_ID
+                ],
+                "A8D1",
+            )
+            self.assertEqual(
+                bundle.workshop_id_map[
+                    SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID
+                ],
+                "h8D1",
+            )
+            self.assertIn(
+                "integer SYN_WORKSHOP_CORE_ITEM_ID = '%s'" % core_id,
+                script_text,
+            )
+
+    def test_workshop_is_enabled_for_campaigns_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name) / "talent"
+            with mock.patch.object(
+                UNIVERSAL,
+                "_campaign_chapters",
+                return_value=["chapter.w3x"],
+            ), mock.patch.object(
+                UNIVERSAL,
+                "_scan_campaign",
+                return_value=(set(), {"chapter.w3x": 10}),
+            ):
+                bundle = UNIVERSAL.prepare_bundle(
+                    Path("example.w3n"),
+                    work,
+                    target_client="reforged",
+                )
+            self.assertTrue(bundle.item_synthesis)
+            self.assertIsNotNone(bundle.unit_object)
+            self.assertIn("chapter.w3x", bundle.chapter_scripts)
+            self.assertTrue(
+                bundle.chapter_scripts["chapter.w3x"].is_dir()
+            )
 
     def test_generated_ids_are_free_in_local_lost_temple_source(self) -> None:
         source = (

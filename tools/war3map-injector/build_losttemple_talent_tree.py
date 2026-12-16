@@ -170,10 +170,10 @@ ICON_SECRET_STONE = (
     r"ReplaceableTextures\CommandButtons\BTNPhilosophersStone.blp"
 )
 ICON_WORKSHOP_CORE = (
-    r"ReplaceableTextures\CommandButtons\BTNPeon.blp"
+    r"ReplaceableTextures\CommandButtons\BTNPeasant.blp"
 )
 ICON_WORKSHOP_PLANNER = (
-    r"ReplaceableTextures\CommandButtons\BTNPeon.blp"
+    r"ReplaceableTextures\CommandButtons\BTNPeasant.blp"
 )
 ICON_CLEAVE = (
     r"ReplaceableTextures\CommandButtons\BTNCleavingAttack.blp"
@@ -891,8 +891,7 @@ TALENT_RETRAIN_DESCRIPTION = (
     "使用后重置当前英雄的通用天赋，并按当前等级恢复天赋点。"
 )
 WORKSHOP_CORE_DESCRIPTION = (
-    "使用后选中本玩家的工坊规划师，没有时会在英雄身边创建一名。"
-    "规划师可使用原版建造命令建造六座工坊，数量不限。"
+    "使用后选中本玩家的宝库规划师，没有时会在英雄身边创建一名。"
 )
 
 
@@ -1078,7 +1077,7 @@ def workshop_menu_open_ability_entry() -> dict[str, object]:
     return ability_entry(
         SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID,
         "ANcl",
-        "选择工坊规划师",
+        "选择宝库规划师",
         WORKSHOP_CORE_DESCRIPTION,
         icon=ICON_WORKSHOP_CORE,
         extra=[
@@ -1101,8 +1100,8 @@ def workshop_core_item_entry() -> dict[str, object]:
         "old": "engs",
         "new": SYNTHESIS.WORKSHOP_CORE_ITEM_ID,
         "mods": [
-            mod("unam", "|cffff8c00神器工坊部署核心|r"),
-            mod("utip", "神器工坊部署核心"),
+            mod("unam", "|cffff8c00宝库部署核心|r"),
+            mod("utip", "宝库部署核心"),
             mod("utub", tooltip),
             mod("ides", tooltip),
             mod("iabi", SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID),
@@ -1171,12 +1170,11 @@ def workshop_unit_entries() -> list[dict[str, object]]:
             "old": "hpea",
             "new": SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,
             "mods": [
-                mod("unam", "工坊规划师"),
-                mod("utip", "工坊规划师"),
+                mod("unam", "宝库规划师"),
+                mod("utip", "宝库规划师"),
                 mod(
                     "utub",
-                    "选择原版建造命令放置物品工坊。|n"
-                    "可重复建造任意数量的工坊。",
+                    "选择原版建造命令放置宝库。",
                 ),
                 mod("uico", ICON_WORKSHOP_PLANNER),
                 mod("uabi", "Ahar,Ahrp,Avul"),

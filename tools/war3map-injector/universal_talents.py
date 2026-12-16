@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -55,6 +56,7 @@ class TalentBundle:
     scripts: dict[int, Path]
     chapter_scripts: dict[str, Path]
     unit_object: Path | None = None
+    workshop_id_map: dict[str, str] | None = None
 
     def level_for(self, chapter: str | None = None) -> int:
         if chapter is None:
@@ -73,57 +75,38 @@ def _object_ids(
     campaign_prefix: bool = False,
     include_ability_buff_refs: bool = False,
 ) -> set[str]:
-    prefix = "war3campaign." if campaign_prefix else "war3map."
-    ability_data = archive.read_file(prefix + "w3a") or b""
-    item_data = archive.read_file(prefix + "w3t") or b""
-    buff_data = archive.read_file(prefix + "w3h") or b""
+    prefix = "war3campaign" if campaign_prefix else "war3map"
     found: set[str] = set()
-    if ability_data:
-        _version, entries, _consumed = DOBJ.read_objects_bytes(
-            ability_data,
-            True,
-            fname=prefix + "w3a",
-            with_end=True,
-        )
-        found.update(
-            new.replace("\0", "")
-            for _table, _old, new, _mods in entries
-            if new.replace("\0", "")
-        )
-        if include_ability_buff_refs:
-            found.update(
-                mod[4].decode("latin-1").replace("\0", "")
-                for _table, _old, _new, mods in entries
-                for mod in mods
-                if mod[0] == "abuf"
-                and mod[1] == 3
-                and isinstance(mod[4], (bytes, bytearray))
-                and mod[4]
+    for file_prefix in (
+        prefix + ".",
+        prefix + "Skin.",
+    ):
+        for ext in ("w3a", "w3t", "w3u", "w3h", "w3q", "w3b", "w3d"):
+            name = file_prefix + ext
+            data = archive.read_file(name) or b""
+            if not data:
+                continue
+            _version, entries, _consumed = DOBJ.read_objects_bytes(
+                data,
+                ext in ("w3a", "w3q"),
+                fname=name,
+                with_end=True,
             )
-    if item_data:
-        _version, entries, _consumed = DOBJ.read_objects_bytes(
-            item_data,
-            False,
-            fname=prefix + "w3t",
-            with_end=True,
-        )
-        found.update(
-            new.replace("\0", "")
-            for _table, _old, new, _mods in entries
-            if new.replace("\0", "")
-        )
-    if buff_data:
-        _version, entries, _consumed = DOBJ.read_objects_bytes(
-            buff_data,
-            False,
-            fname=prefix + "w3h",
-            with_end=True,
-        )
-        found.update(
-            new.replace("\0", "")
-            for _table, _old, new, _mods in entries
-            if new.replace("\0", "")
-        )
+            for _table, old, new, mods in entries:
+                for ident in (old, new):
+                    ident = ident.replace("\0", "")
+                    if ident:
+                        found.add(ident)
+                if ext != "w3a" or not include_ability_buff_refs:
+                    continue
+                found.update(
+                    mod[4].decode("latin-1").replace("\0", "")
+                    for mod in mods
+                    if mod[0] == "abuf"
+                    and mod[1] == 3
+                    and isinstance(mod[4], (bytes, bytearray))
+                    and mod[4]
+                )
     return found
 
 
@@ -242,6 +225,57 @@ def _choose_free_buff_id(
     raise ValueError(
         "universal talents could not find a free generated buff ID"
     )
+
+
+def _workshop_signature(mapping: dict[str, str] | None) -> str:
+    changed = [
+        old + ">" + new
+        for old, new in sorted((mapping or {}).items())
+        if old != new
+    ]
+    if not changed:
+        return "ids-default"
+    digest = hashlib.sha1(
+        "|".join(changed).encode("ascii")
+    ).hexdigest()[:10]
+    return "ids-" + digest
+
+
+def _patch_workshop_script_ids(
+    target: Path,
+    mapping: dict[str, str] | None,
+) -> None:
+    changed = {
+        old: new
+        for old, new in (mapping or {}).items()
+        if old != new
+    }
+    if not changed:
+        return
+    for path in sorted(target.glob("*.j")):
+        text = path.read_text(encoding="utf-8")
+        updated = text
+        for old, new in changed.items():
+            updated = updated.replace(
+                "'" + old + "'",
+                "'" + new + "'",
+            )
+        if updated != text:
+            path.write_text(
+                updated,
+                encoding="utf-8",
+                newline="\n",
+            )
+        remaining = [
+            old
+            for old in changed
+            if ("'" + old + "'") in updated
+        ]
+        if remaining:
+            raise ValueError(
+                "workshop script still references occupied IDs: "
+                + ", ".join(sorted(remaining))
+            )
 
 
 def _generated_ids(
@@ -741,10 +775,16 @@ def _render_script(
     talent_tree: str,
     item_synthesis: bool = False,
     standard_item_names: dict[str, str] | None = None,
+    workshop_id_map: dict[str, str] | None = None,
 ) -> Path:
     target = work / "scripts" / (
-        "level-%d-%s-syn%d"
-        % (level_cap, talent_tree, 1 if item_synthesis else 0)
+        "level-%d-%s-syn%d-%s"
+        % (
+            level_cap,
+            talent_tree,
+            1 if item_synthesis else 0,
+            _workshop_signature(workshop_id_map),
+        )
     )
     if target.is_dir():
         return target
@@ -789,6 +829,10 @@ def _render_script(
         recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
         standard_item_names=standard_item_names,
     )
+    _patch_workshop_script_ids(
+        target,
+        workshop_id_map if item_synthesis else None,
+    )
     return target
 
 
@@ -801,13 +845,15 @@ def _render_chapter_script(
     talent_tree: str,
     item_synthesis: bool = False,
     standard_item_names: dict[str, str] | None = None,
+    workshop_id_map: dict[str, str] | None = None,
 ) -> Path:
     target = work / "scripts" / (
-        "chapter-%02d-%s-syn%d"
+        "chapter-%02d-%s-syn%d-%s"
         % (
             chapter_index,
             talent_tree,
             1 if item_synthesis else 0,
+            _workshop_signature(workshop_id_map),
         )
     )
     if target.is_dir():
@@ -821,6 +867,7 @@ def _render_chapter_script(
             talent_tree,
             item_synthesis,
             standard_item_names,
+            workshop_id_map,
         ),
         target,
     )
@@ -847,6 +894,7 @@ def prepare_bundle(
     talent_tree: str = TALENT_TREE_CLASSIC,
     item_synthesis: bool | None = None,
     target_client: str = "reforged",
+    workshop_id_preferences: dict[str, str] | None = None,
 ) -> TalentBundle:
     if talent_tree not in TALENT_TREE_CHOICES:
         raise ValueError(
@@ -856,10 +904,7 @@ def prepare_bundle(
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
     )
     if item_synthesis is None:
-        item_synthesis = (
-            source.suffix.lower() != ".w3n"
-            and SYNTHESIS.is_lost_temple_source(source)
-        )
+        item_synthesis = True
     standard_item_names = (
         SYNTHESIS.load_standard_item_names(target_client)
         if item_synthesis
@@ -926,11 +971,29 @@ def prepare_bundle(
             item_synthesis,
         )
     )
-    collisions = sorted(
-        (
-            (generated_abilities | generated_items | generated_buffs)
-            & existing
+    generated = (
+        generated_abilities | generated_items | generated_buffs
+    )
+    workshop_defaults = (
+        SYNTHESIS.workshop_default_ids()
+        if item_synthesis
+        else set()
+    )
+    non_workshop_ids = generated - workshop_defaults
+    workshop_id_map = (
+        SYNTHESIS.resolve_workshop_id_map(
+            workshop_id_preferences,
+            set(existing) | non_workshop_ids,
         )
+        if item_synthesis
+        else {}
+    )
+    mapped_generated = {
+        workshop_id_map.get(ident, ident)
+        for ident in generated
+    }
+    collisions = sorted(
+        mapped_generated & existing
     )
     if collisions:
         raise ValueError(
@@ -959,6 +1022,18 @@ def prepare_bundle(
         unit_path=unit_object,
         standard_item_names=standard_item_names,
     )
+    if item_synthesis:
+        for path, ext in (
+            (ability_object, "w3a"),
+            (item_object, "w3t"),
+            (buff_object, "w3h"),
+            (unit_object, "w3u"),
+        ):
+            SYNTHESIS.remap_object_file(
+                path,
+                ext,
+                workshop_id_map,
+            )
     unique_levels = sorted(set(levels.values()))
     scripts = {
         level_cap: _render_script(
@@ -969,6 +1044,7 @@ def prepare_bundle(
             talent_tree,
             item_synthesis,
             standard_item_names,
+            workshop_id_map,
         )
         for level_cap in unique_levels
     }
@@ -984,6 +1060,7 @@ def prepare_bundle(
                 talent_tree,
                 item_synthesis,
                 standard_item_names,
+                workshop_id_map,
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
@@ -1000,6 +1077,7 @@ def prepare_bundle(
         scripts=scripts,
         chapter_scripts=chapter_scripts,
         unit_object=unit_object,
+        workshop_id_map=workshop_id_map,
     )
 
 
@@ -1408,6 +1486,7 @@ def _verify_archive(
     melee_hero_talents: bool,
     talent_tree: str,
     item_synthesis: bool = False,
+    workshop_id_map: dict[str, str] | None = None,
 ) -> None:
     artifact_contract = (
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
@@ -1417,6 +1496,7 @@ def _verify_archive(
         ability_data = archive.read_file("war3map.w3a") or b""
         item_data = archive.read_file("war3map.w3t") or b""
         buff_data = archive.read_file("war3map.w3h") or b""
+        unit_data = archive.read_file("war3map.w3u") or b""
         info_data = archive.read_file("war3map.w3i") or b""
         lua_script = archive.read_file("war3map.lua") or b""
         jass_script = (
@@ -1444,6 +1524,51 @@ def _verify_archive(
     abilities = _entries(ability_data, True)
     items = _entries(item_data, False)
     buffs = _entries(buff_data, False)
+    workshop_map = workshop_id_map or {}
+
+    def workshop_id(ident: str) -> str:
+        return workshop_map.get(ident, ident)
+
+    if item_synthesis:
+        script_text = script.decode("utf-8", "replace")
+        script_ids = {
+            "SYN_STONE_ITEM_ID": workshop_id(
+                SYNTHESIS.STONE_ITEM_ID
+            ),
+            "SYN_WORKSHOP_CORE_ITEM_ID": workshop_id(
+                SYNTHESIS.WORKSHOP_CORE_ITEM_ID
+            ),
+            "SYN_WORKSHOP_MENU_OPEN_ABILITY_ID": workshop_id(
+                SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID
+            ),
+            "SYN_WORKSHOP_PLANNER_UNIT_ID": workshop_id(
+                SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID
+            ),
+            "TT_TALENT_RETRAIN_ITEM_ID": workshop_id(
+                SYNTHESIS.TALENT_RETRAIN_ITEM_ID
+            ),
+        }
+        for name, ident in script_ids.items():
+            if script_type == "jass":
+                expected = name + " = '" + ident + "'"
+            else:
+                expected = (
+                    name
+                    + " = "
+                    + str(
+                        int.from_bytes(
+                            ident.encode("latin-1"),
+                            "little",
+                        )
+                    )
+                )
+            if expected not in script_text:
+                raise ValueError(
+                    display_name
+                    + ": script is missing mapped workshop ID "
+                    + name + "=" + ident
+                )
+
     for ident, base in (
         (TALENT.BREAKTHROUGH_SPEED_ID, "AIsx"),
         (TALENT.BREAKTHROUGH_STUN_ID, "AOws"),
@@ -1455,15 +1580,33 @@ def _verify_archive(
                 + " is missing or is not based on " + base
             )
     if item_synthesis:
+        stone_ability_id = workshop_id(
+            SYNTHESIS.STONE_ABILITY_ID
+        )
+        retrain_ability_id = workshop_id(
+            SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+        )
+        menu_ability_id = workshop_id(
+            SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID
+        )
+        stone_item_id = workshop_id(
+            SYNTHESIS.STONE_ITEM_ID
+        )
+        retrain_item_id = workshop_id(
+            SYNTHESIS.TALENT_RETRAIN_ITEM_ID
+        )
+        core_item_id = workshop_id(
+            SYNTHESIS.WORKSHOP_CORE_ITEM_ID
+        )
         if (
-            SYNTHESIS.STONE_ABILITY_ID not in abilities
-            or SYNTHESIS.TALENT_RETRAIN_ABILITY_ID not in abilities
-            or SYNTHESIS.WORKSHOP_MENU_OPEN_ABILITY_ID not in abilities
-            or SYNTHESIS.STONE_ITEM_ID not in items
-            or SYNTHESIS.TALENT_RETRAIN_ITEM_ID not in items
-            or SYNTHESIS.WORKSHOP_CORE_ITEM_ID not in items
+            stone_ability_id not in abilities
+            or retrain_ability_id not in abilities
+            or menu_ability_id not in abilities
+            or stone_item_id not in items
+            or retrain_item_id not in items
+            or core_item_id not in items
             or any(
-                item_id not in items
+                workshop_id(item_id) not in items
                 for item_id in SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS
             )
         ):
@@ -1471,13 +1614,13 @@ def _verify_archive(
                 display_name + " is missing item synthesis objects"
             )
         synthesis_fields = _field_map(
-            items[SYNTHESIS.STONE_ITEM_ID][1]
+            items[stone_item_id][1]
         )
         if (
             synthesis_fields.get("iabi")
-            != SYNTHESIS.STONE_ABILITY_ID
+            != stone_ability_id
             or synthesis_fields.get("icid")
-            != SYNTHESIS.STONE_ABILITY_ID
+            != stone_ability_id
             or synthesis_fields.get("iusa") != 1
             or synthesis_fields.get("iuse") != 0
             or synthesis_fields.get("iper") != 0
@@ -1488,35 +1631,98 @@ def _verify_archive(
                 display_name + " has an invalid synthesis stone"
             )
         talent_retrain_fields = _field_map(
-            items[SYNTHESIS.TALENT_RETRAIN_ITEM_ID][1]
+            items[retrain_item_id][1]
         )
         if (
             talent_retrain_fields.get("iabi")
-            != SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+            != retrain_ability_id
             or talent_retrain_fields.get("icid")
-            != SYNTHESIS.TALENT_RETRAIN_ABILITY_ID
+            != retrain_ability_id
             or talent_retrain_fields.get("iusa") != 1
             or talent_retrain_fields.get("iuse") != 0
             or talent_retrain_fields.get("idro") != 1
             or talent_retrain_fields.get("idrp") != 0
-            or abilities[SYNTHESIS.TALENT_RETRAIN_ABILITY_ID][0] != "ANcl"
+            or abilities[retrain_ability_id][0] != "ANcl"
         ):
             raise ValueError(
                 display_name + " has an invalid talent retraining book"
             )
         core_fields = _field_map(
-            items[SYNTHESIS.WORKSHOP_CORE_ITEM_ID][1]
+            items[core_item_id][1]
         )
         if (
-            core_fields.get("iuse") != 0
+            core_fields.get("iabi") != menu_ability_id
+            or core_fields.get("icid") != menu_ability_id
+            or core_fields.get("iuse") != 0
             or core_fields.get("idro") != 1
             or core_fields.get("ihtp") != 75
         ):
             raise ValueError(
                 display_name + " has an invalid workshop core"
             )
+        shop_unit_ids = [
+            workshop_id(unit_id)
+            for unit_id in (
+                SYNTHESIS.WORKSHOP_PLANNER_UNIT_ID,
+                *SYNTHESIS.WORKSHOP_UNIT_IDS,
+            )
+        ]
+        _unit_version, unit_entries, _unit_consumed = (
+            DOBJ.read_objects_bytes(
+                unit_data,
+                False,
+                fname="war3map.w3u",
+                with_end=True,
+            )
+        )
+        units = {
+            new.replace("\0", ""): {
+                "old": old.replace("\0", ""),
+                "mods": mods,
+            }
+            for _table, old, new, mods in unit_entries
+            if new.replace("\0", "")
+        }
+        if any(unit_id not in units for unit_id in shop_unit_ids):
+            raise ValueError(
+                display_name + " is missing workshop units"
+            )
+        planner_fields = _field_map(
+            units[shop_unit_ids[0]]["mods"]
+        )
+        expected_builds = ",".join(shop_unit_ids[1:])
+        if (
+            planner_fields.get("ubui") != expected_builds
+            or planner_fields.get("uabi") != "Ahar,Ahrp,Avul"
+        ):
+            raise ValueError(
+                display_name + " has an invalid workshop planner"
+            )
+        for unit_id, shop in zip(
+            shop_unit_ids[1:],
+            SYNTHESIS.WORKSHOP_SHOP_SPECS,
+        ):
+            shop_fields = _field_map(units[unit_id]["mods"])
+            expected_items = ",".join(
+                workshop_id(item_id)
+                for item_id in shop.items
+            )
+            if (
+                units[unit_id]["old"]
+                != SYNTHESIS.WORKSHOP_BASE_UNIT_ID
+                or shop_fields.get("usei") != expected_items
+                or shop_fields.get("uabi") != "Aneu,Apit"
+            ):
+                raise ValueError(
+                    display_name
+                    + " has an invalid workshop unit: "
+                    + unit_id
+                )
         for display_id in SYNTHESIS.WORKSHOP_DISPLAY_ITEM_IDS:
-            display_fields = _field_map(items[display_id][1])
+            mapped_display_id = workshop_id(display_id)
+            display_fields = _field_map(
+                items[mapped_display_id][1]
+            )
             if (
                 display_fields.get("iabi") != ""
                 or display_fields.get("iusa") != 0
@@ -1877,6 +2083,7 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
                         bundle.melee_hero_talents,
                         bundle.talent_tree,
                         bundle.item_synthesis,
+                        bundle.workshop_id_map,
                     )
                 finally:
                     temp.unlink(missing_ok=True)
@@ -1892,4 +2099,5 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
         bundle.melee_hero_talents,
         bundle.talent_tree,
         bundle.item_synthesis,
+        bundle.workshop_id_map,
     )

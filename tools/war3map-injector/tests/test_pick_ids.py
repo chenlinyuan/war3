@@ -4,6 +4,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -37,6 +38,59 @@ class PickIdsPathTests(unittest.TestCase):
             shown.replace("/", "\\"),
             "config\\wings.py",
         )
+
+    def test_shop_ids_join_collision_scanning(self) -> None:
+        fake_config = SimpleNamespace(
+            ABIL={},
+            ITEMS={},
+            UNITS={},
+            BUFFS={},
+            HAND={"item": "I103"},
+            WEAPONS={},
+            SHOP_ITEMS={"stone": "I10F"},
+            SHOP_ABIL={"stone": "A1D1"},
+            SHOP_UNITS={"planner": "hBF0"},
+        )
+        with mock.patch.object(pick_ids, "CFG", fake_config):
+            groups = pick_ids.our_groups()
+        self.assertIn(("SHOP_ITEMS", "stone", "I10F"), groups)
+        self.assertIn(("SHOP_ABIL", "stone", "A1D1"), groups)
+        self.assertIn(("SHOP_UNITS", "planner", "hBF0"), groups)
+
+    def test_shop_collision_is_rewritten_in_generated_config(
+        self,
+    ) -> None:
+        fake_config = SimpleNamespace(
+            ABIL={},
+            ITEMS={},
+            UNITS={},
+            BUFFS={},
+            HAND={"item": "I103"},
+            WEAPONS={},
+            SHOP_ITEMS={"stone": "I10F"},
+            SHOP_ABIL={"stone": "A1D1"},
+            SHOP_UNITS={"planner": "hBF0"},
+        )
+        with mock.patch.object(
+            pick_ids, "CFG", fake_config
+        ), mock.patch.object(
+            pick_ids,
+            "map_used_ids",
+            return_value={"I10F"},
+        ), mock.patch.object(
+            pick_ids, "write_config"
+        ) as write_config, mock.patch.object(
+            pick_ids.sys,
+            "argv",
+            ["pick_ids.py", "example.w3x", "--write"],
+        ):
+            self.assertEqual(pick_ids.main(), 0)
+        mapping = write_config.call_args.args[0]
+        self.assertEqual(len(mapping), 1)
+        group, key, new_id = mapping[0]
+        self.assertEqual((group, key), ("SHOP_ITEMS", "stone"))
+        self.assertNotEqual(new_id, "I10F")
+        self.assertNotIn(new_id, {"I1FA", "I210", "A1D1", "hBF0"})
 
 
 if __name__ == "__main__":

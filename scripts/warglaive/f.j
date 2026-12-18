@@ -505,11 +505,154 @@ function WGL_AddChargeStack takes unit u returns nothing
     set t = null
 endfunction
 
+function WGL_IsTreeType takes integer typeId returns boolean
+    return typeId == 'ATtr' or typeId == 'BTtw' or typeId == 'CTtr' or typeId == 'FTtw' or typeId == 'LTlt' or typeId == 'NTtw' or typeId == 'WTtw' or typeId == 'WTst' or typeId == 'YTct' or typeId == 'YTwt' or typeId == 'YTst' or typeId == 'YTft' or typeId == 'VTlt' or typeId == 'DTsh' or typeId == 'ZTtw' or typeId == 'ITtw' or typeId == 'ATtc' or typeId == 'OTtw' or typeId == 'KTtw' or typeId == 'JTct' or typeId == 'JTtw' or typeId == 'GTsh' or typeId == 'BTtc' or typeId == 'CTtc' or typeId == 'NTtc' or typeId == 'ZTtc' or typeId == 'ITtc' or typeId == 'Yts1' or typeId == 'Ytsc' or typeId == 'NTiw'
+endfunction
+
+function WGL_FadeTick takes nothing returns nothing
+    local integer i = 0
+    local boolean any = false
+    local unit trailUnit
+    loop
+        exitwhen i >= 32
+        set trailUnit = WGL_TRAIL_UNITS[i]
+        if trailUnit != null then
+            set WGL_TRAIL_ALPHA[i] = WGL_TRAIL_ALPHA[i] - 27
+            if WGL_TRAIL_ALPHA[i] <= 0 then
+                call RemoveUnit(trailUnit)
+                set WGL_TRAIL_UNITS[i] = null
+                set WGL_TRAIL_ALPHA[i] = 0
+            else
+                call SetUnitVertexColor(trailUnit, 255, 255, 255, WGL_TRAIL_ALPHA[i])
+                set any = true
+            endif
+        endif
+        set i = i + 1
+    endloop
+    if not any then
+        call PauseTimer(WGL_FADE_TIMER)
+        set WGL_FADE_RUNNING = false
+    endif
+    set trailUnit = null
+endfunction
+
+function WGL_CreateAfterimage takes unit u, real x, real y returns nothing
+    local integer i = 0
+    local unit trailUnit
+    local integer dummyType
+    local real facing
+    local real spawnX
+    local real spawnY
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    set dummyType = LoadInteger(WGL_DUMMY_HT, GetUnitTypeId(u), 0)
+    if dummyType == 0 then
+        return
+    endif
+    loop
+        exitwhen i >= 32 or WGL_TRAIL_UNITS[i] == null
+        set i = i + 1
+    endloop
+    if i >= 32 then
+        return
+    endif
+    set facing = GetUnitFacing(u) * bj_DEGTORAD
+    set spawnX = x - Cos(facing) * WGL_TRAIL_BACK_DISTANCE
+    set spawnY = y - Sin(facing) * WGL_TRAIL_BACK_DISTANCE
+    set trailUnit = CreateUnit(GetOwningPlayer(u), dummyType, spawnX, spawnY, facing * bj_RADTODEG)
+    if trailUnit == null then
+        return
+    endif
+    call SetUnitInvulnerable(trailUnit, true)
+    call SetUnitPathing(trailUnit, false)
+    call SetUnitAnimation(trailUnit, "walk")
+    call SetUnitVertexColor(trailUnit, 255, 255, 255, 180)
+    set WGL_TRAIL_UNITS[i] = trailUnit
+    set WGL_TRAIL_ALPHA[i] = 180
+    if not WGL_FADE_RUNNING then
+        set WGL_FADE_RUNNING = true
+        call TimerStart(WGL_FADE_TIMER, 0.04, true, function WGL_FadeTick)
+    endif
+    set trailUnit = null
+endfunction
+
+function WGL_EnumFilter takes nothing returns boolean
+    return true
+endfunction
+
+function WGL_BreakTreeCallback takes nothing returns nothing
+    local destructable d = GetEnumDestructable()
+    local integer typeId
+    local real x
+    local real y
+    local real dx
+    local real dy
+    local real lengthSquared
+    local real along
+    local real nearestX
+    local real nearestY
+    if d == null or GetDestructableTypeId(d) == 0 then
+        return
+    endif
+    set typeId = GetDestructableTypeId(d)
+    if not WGL_IsTreeType(typeId) or IsDestructableInvulnerable(d) or GetDestructableLife(d) <= 0.405 then
+        return
+    endif
+    set x = GetDestructableX(d)
+    set y = GetDestructableY(d)
+    set dx = WGL_SEG_X2 - WGL_SEG_X1
+    set dy = WGL_SEG_Y2 - WGL_SEG_Y1
+    set lengthSquared = dx * dx + dy * dy
+    if lengthSquared <= 0.001 then
+        set along = 0.0
+    else
+        set along = ((x - WGL_SEG_X1) * dx + (y - WGL_SEG_Y1) * dy) / lengthSquared
+        if along < 0.0 then
+            set along = 0.0
+        elseif along > 1.0 then
+            set along = 1.0
+        endif
+    endif
+    set nearestX = WGL_SEG_X1 + dx * along
+    set nearestY = WGL_SEG_Y1 + dy * along
+    if SquareRoot((x - nearestX) * (x - nearestX) + (y - nearestY) * (y - nearestY)) <= WGL_TREE_CLEAR_RADIUS then
+        call KillDestructable(d)
+    endif
+    set d = null
+endfunction
+
+function WGL_BreakTreesOnPath takes real x1, real y1, real x2, real y2 returns nothing
+    local real minX
+    local real maxX
+    local real minY
+    local real maxY
+    local rect area
+    local boolexpr condition
+    set WGL_SEG_X1 = x1
+    set WGL_SEG_Y1 = y1
+    set WGL_SEG_X2 = x2
+    set WGL_SEG_Y2 = y2
+    set minX = RMinBJ(x1, x2) - WGL_TREE_CLEAR_RADIUS
+    set maxX = RMaxBJ(x1, x2) + WGL_TREE_CLEAR_RADIUS
+    set minY = RMinBJ(y1, y2) - WGL_TREE_CLEAR_RADIUS
+    set maxY = RMaxBJ(y1, y2) + WGL_TREE_CLEAR_RADIUS
+    set area = Rect(minX, minY, maxX, maxY)
+    set condition = Filter(function WGL_EnumFilter)
+    call EnumDestructablesInRect(area, condition, function WGL_BreakTreeCallback)
+    call DestroyBoolExpr(condition)
+    call RemoveRect(area)
+    set condition = null
+    set area = null
+endfunction
+
 function WGL_FinishCharge takes timer t returns nothing
     local integer timerId = GetHandleId(t)
     local integer unitId
     local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
     local group hitGroup = LoadGroupHandle(WGL_CHARGE_HT, timerId, 1)
+    local real originalAcquireRange = LoadReal(WGL_CHARGE_HT, timerId, 8)
+    local effect chargeEffect = LoadEffectHandle(WGL_CHARGE_HT, timerId, 9)
     local real cooldownRemaining
     if caster != null and GetUnitTypeId(caster) != 0 then
         set unitId = GetHandleId(caster)
@@ -518,6 +661,10 @@ function WGL_FinishCharge takes timer t returns nothing
         endif
         call PauseUnit(caster, false)
         call SetUnitPathing(caster, true)
+        if originalAcquireRange <= 0.0 then
+            set originalAcquireRange = GetUnitDefaultAcquireRange(caster)
+        endif
+        call SetUnitAcquireRange(caster, originalAcquireRange)
         call IssueImmediateOrder(caster, "stop")
         set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(caster, 'A113')
         if cooldownRemaining < 1.0 then
@@ -528,10 +675,14 @@ function WGL_FinishCharge takes timer t returns nothing
     if hitGroup != null then
         call DestroyGroup(hitGroup)
     endif
+    if chargeEffect != null then
+        call DestroyEffect(chargeEffect)
+    endif
     call FlushChildHashtable(WGL_CHARGE_HT, timerId)
     call DestroyTimer(t)
     set caster = null
     set hitGroup = null
+    set chargeEffect = null
 endfunction
 
 function WGL_ChargeTick takes nothing returns nothing
@@ -547,6 +698,8 @@ function WGL_ChargeTick takes nothing returns nothing
     local real angle = LoadReal(WGL_CHARGE_HT, timerId, 5)
     local real damage = LoadReal(WGL_CHARGE_HT, timerId, 6)
     local real chargeDistance = LoadReal(WGL_CHARGE_HT, timerId, 7)
+    local real previousX
+    local real previousY
     local real traveled
     local real x
     local real y
@@ -571,10 +724,12 @@ function WGL_ChargeTick takes nothing returns nothing
     endif
     set x = startX + traveled * Cos(angle)
     set y = startY + traveled * Sin(angle)
+    set previousX = GetUnitX(caster)
+    set previousY = GetUnitY(caster)
+    call WGL_BreakTreesOnPath(previousX, previousY, x, y)
     call SetUnitX(caster, x)
     call SetUnitY(caster, y)
-    call SetUnitFacing(caster, angle * bj_RADTODEG)
-    call WGL_ShowTimedEffect("StormfallRed.mdx", x, y, 0.55)
+    call WGL_CreateAfterimage(caster, x, y)
     set candidates = CreateGroup()
     call GroupEnumUnitsInRange(candidates, x, y, WGL_CHARGE_RADIUS, null)
     loop
@@ -600,7 +755,42 @@ function WGL_ChargeTick takes nothing returns nothing
     set t = null
 endfunction
 
-function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolean consumeMana returns nothing
+function WGL_BeginChargeMove takes unit caster, integer timerId returns nothing
+    local sound rushSound
+    local effect chargeEffect
+    call IssueImmediateOrder(caster, "stop")
+    call PauseUnit(caster, true)
+    call SetUnitPathing(caster, false)
+    call SetUnitAnimation(caster, "walk")
+    set chargeEffect = AddSpecialEffectTarget("Abilities\\Spells\\Human\\ValiantCharge\\ValiantCharge.mdl", caster, "origin")
+    call SaveEffectHandle(WGL_CHARGE_HT, timerId, 9, chargeEffect)
+    set chargeEffect = null
+    set rushSound = CreateSound("Abilities\\Spells\\Orc\\MirrorImage\\MirrorImage.ogg", false, true, true, 10, 10, "")
+    call AttachSoundToUnit(rushSound, caster)
+    call SetSoundVolume(rushSound, 90)
+    call StartSound(rushSound)
+    call KillSoundWhenDone(rushSound)
+    call WGL_CreateAfterimage(caster, GetUnitX(caster), GetUnitY(caster))
+    set rushSound = null
+endfunction
+
+function WGL_WindupTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call WGL_FinishCharge(t)
+        set caster = null
+        set t = null
+        return
+    endif
+    call WGL_BeginChargeMove(caster, timerId)
+    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    set caster = null
+    set t = null
+endfunction
+
+function WGL_OnChargePoint takes unit caster, real targetX, real targetY returns nothing
     local integer unitId
     local integer timerId
     local timer previous
@@ -624,13 +814,6 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
         set previous = null
         return
     endif
-    if consumeMana then
-        if GetUnitState(caster, UNIT_STATE_MANA) < 70.0 then
-            return
-        endif
-        call SetUnitState(caster, UNIT_STATE_MANA, GetUnitState(caster, UNIT_STATE_MANA) - 70.0)
-    endif
-    call PlaySound("Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.wav")
     set startX = GetUnitX(caster)
     set startY = GetUnitY(caster)
     set dx = targetX - startX
@@ -652,45 +835,29 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     call SaveReal(WGL_CHARGE_HT, timerId, 6, I2R(GetHeroAgi(caster, true)) * 3.0)
     set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT)
     call SaveReal(WGL_CHARGE_HT, timerId, 7, chargeDistance)
+    call SaveReal(WGL_CHARGE_HT, timerId, 8, GetUnitAcquireRange(caster))
     call SaveTimerHandle(WGL_CASTER_HT, unitId, 0, t)
-    call SetUnitPathing(caster, false)
-    call SetUnitFacing(caster, angle * bj_RADTODEG)
-    call SetUnitAnimation(caster, "attack slam")
+    call IssueImmediateOrder(caster, "stop")
     call PauseUnit(caster, true)
-    call BlzStartUnitAbilityCooldown(caster, 'A113', WGL_CHARGE_COOLDOWN)
-    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    call SetUnitPathing(caster, false)
+    call SetUnitAcquireRange(caster, 0.0)
+    call TimerStart(t, WGL_CHARGE_WINDUP, false, function WGL_WindupTick)
     set previous = null
     set t = null
     set hitGroup = null
 endfunction
 
 function WGL_OnCharge takes nothing returns nothing
+    local unit caster
+    local real targetX
+    local real targetY
     if GetSpellAbilityId() != 'A113' then
         return
     endif
-    call WGL_OnChargePoint(GetTriggerUnit(), GetSpellTargetX(), GetSpellTargetY(), false)
-endfunction
-
-function WGL_OrderConditions takes nothing returns boolean
-    local unit caster = GetTriggerUnit()
-    local boolean matched
-    set matched = caster != null and GetUnitTypeId(caster) != 0 and GetUnitAbilityLevel(caster, 'A113') > 0 and WGL_HasWarglaive(caster) and GetIssuedOrderId() == OrderId("channel")
-    set caster = null
-    return matched
-endfunction
-
-function WGL_OnChargeOrder takes nothing returns nothing
-    local unit caster = GetTriggerUnit()
-    local real targetX
-    local real targetY
-    if not WGL_OrderConditions() then
-        set caster = null
-        return
-    endif
-    set targetX = GetOrderPointX()
-    set targetY = GetOrderPointY()
-    call IssueImmediateOrder(caster, "stop")
-    call WGL_OnChargePoint(caster, targetX, targetY, true)
+    set caster = GetTriggerUnit()
+    set targetX = GetSpellTargetX()
+    set targetY = GetSpellTargetY()
+    call WGL_OnChargePoint(caster, targetX, targetY)
     set caster = null
 endfunction
 
@@ -778,6 +945,9 @@ function WGL_OnJudgmentSpell takes nothing returns nothing
     set u = null
 endfunction
 
+function WGL_InitDummyTable takes nothing returns nothing
+endfunction
+
 function WGL_Init takes nothing returns nothing
     local group initial
     local trigger itemTrigger
@@ -788,6 +958,7 @@ function WGL_Init takes nothing returns nothing
     set WGL_FX_HT = InitHashtable()
     set WGL_CHARGE_HT = InitHashtable()
     set WGL_CASTER_HT = InitHashtable()
+    set WGL_DUMMY_HT = InitHashtable()
     set WGL_STACK_HT = InitHashtable()
     set WGL_STACK_TIMER_HT = InitHashtable()
     set WGL_COOLDOWN_HT = InitHashtable()
@@ -798,6 +969,8 @@ function WGL_Init takes nothing returns nothing
     set WGL_CAST_REGISTER_HT = InitHashtable()
     set WGL_COOLDOWN_CLOCK = CreateTimer()
     call TimerStart(WGL_COOLDOWN_CLOCK, 8640000.0, false, function WGL_CooldownClockTick)
+    set WGL_FADE_TIMER = CreateTimer()
+    call WGL_InitDummyTable()
     set itemTrigger = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(itemTrigger, EVENT_PLAYER_UNIT_PICKUP_ITEM)
     call TriggerAddAction(itemTrigger, function WGL_OnItemEvent)
@@ -807,9 +980,6 @@ function WGL_Init takes nothing returns nothing
     set WGL_CAST_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(WGL_CAST_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)
     call TriggerAddAction(WGL_CAST_TRIGGER, function WGL_OnCharge)
-    set WGL_ORDER_TRIGGER = CreateTrigger()
-    call TriggerRegisterAnyUnitEventBJ(WGL_ORDER_TRIGGER, EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER)
-    call TriggerAddAction(WGL_ORDER_TRIGGER, function WGL_OnChargeOrder)
     set WGL_GROWTH_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(WGL_GROWTH_TRIGGER, EVENT_PLAYER_UNIT_DAMAGED)
     call TriggerAddAction(WGL_GROWTH_TRIGGER, function WGL_OnGrowthAttack)

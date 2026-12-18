@@ -215,7 +215,10 @@ def merge_objects(
             weapon_sources["w3t"],
             wing_sources["w3t"],
         ],
-        "w3u": [wing_sources["w3u"]],
+        "w3u": [
+            wing_sources["w3u"],
+            *([weapon_sources["w3u"]] if "w3u" in weapon_sources else []),
+        ],
         "w3h": [wing_sources["w3h"]],
     }
     for extension, sources in (extra_sources or {}).items():
@@ -340,7 +343,10 @@ def build_lua_map(
             weapon_sources["w3t"],
             wing_sources["w3t"],
         ],
-        "w3u": [wing_sources["w3u"]],
+        "w3u": [
+            wing_sources["w3u"],
+            *([weapon_sources["w3u"]] if "w3u" in weapon_sources else []),
+        ],
         "w3h": [wing_sources["w3h"]],
     }
     for spec in extra_objects:

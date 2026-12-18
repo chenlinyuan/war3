@@ -123,6 +123,10 @@ def audit_archive(
         entry[2].replace("\0", ""): entry
         for entry in ability_entries
     }
+    warglaive_iabi = ITEM.field_values(
+        items[warglaive_id][3], "iabi"
+    )[-1]
+    warglaive_item_active = "A113" in warglaive_iabi.split(",")
     for ident, lore_marker, passives in (
         (hand_id, "魔神留下的", ("重击", "掠夺", "夺魂")),
         (frostmourne_id, "巫妖王的低语", ("霜冻新星", "噬魂")),
@@ -274,9 +278,46 @@ def audit_archive(
         field[0]: ITEM.field_values(abilities["A113"][3], field[0])
         for field in abilities["A113"][3]
     }
-    require(charge_fields.get("aord") == ["channel"]
-            and charge_fields.get("Ncl6") == ["channel"],
-            "A113 must explicitly remain on the channel order")
+    expected_charge_base = "ANcl"
+    require(
+        abilities["A113"][1].replace("\0", "")
+        == expected_charge_base,
+        "A113 base does not match its ownership mode",
+    )
+    require(charge_fields.get("aord") == ["channel"],
+            "A113 must use the channel cast order")
+    expected_charge_aite = "1" if warglaive_item_active else "0"
+    require(charge_fields.get("aite") == [expected_charge_aite],
+            "A113 item ownership flag does not match I106")
+    require(
+        abs(float(charge_fields.get("aran", ["nan"])[-1]) - 100000.0)
+        < 0.0001,
+        "A113 cast range must be 100000",
+    )
+    require(
+        abs(float(charge_fields.get("aare", ["nan"])[-1]) - 150.0)
+        < 0.0001,
+        "A113 area must be 150",
+    )
+    for field_id, expected in {
+        "Ncl1": 1.16,
+        "Ncl4": 1.16,
+    }.items():
+        require(
+            abs(float(charge_fields.get(field_id, ["nan"])[-1]) - expected)
+            < 0.0001,
+            "A113." + field_id + " is wrong",
+        )
+    for field_id, expected in {
+        "Ncl2": ["2"],
+        "Ncl3": ["1"],
+        "Ncl5": ["1"],
+        "Ncl6": ["channel"],
+    }.items():
+        require(
+            charge_fields.get(field_id) == expected,
+            "A113." + field_id + " is wrong",
+        )
     finger_fields = {
         field[0]: ITEM.field_values(abilities["A100"][3], field[0])
         for field in abilities["A100"][3]

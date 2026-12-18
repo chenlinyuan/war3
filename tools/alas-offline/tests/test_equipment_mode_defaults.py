@@ -114,12 +114,30 @@ class EquipmentModeDefaultTests(unittest.TestCase):
                 source,
                 str(path),
             )
+            self.assertIn(
+                'expected_charge_order = "channel"',
+                source,
+                str(path),
+            )
+            self.assertIn(
+                'expected_charge_base = "ANcl"',
+                source,
+                str(path),
+            )
 
         audit_source = (
             APP_DIR / "assets" / "audit_alas_campaign.py"
         ).read_text(encoding="utf-8")
         self.assertIn(
             '"aite": "1" if item_active else "0"',
+            audit_source,
+        )
+        self.assertIn(
+            'expected_charge_base = "ANcl"',
+            audit_source,
+        )
+        self.assertIn(
+            '"aord": "channel"',
             audit_source,
         )
         self.assertTrue(

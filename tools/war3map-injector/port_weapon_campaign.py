@@ -26,10 +26,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+DOCTOR = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
+sys.path.insert(0, str(DOCTOR))
 
 import merge_w3obj as M  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
 import war3mpq as W  # noqa: E402
+from doctor.data import objects as DOBJ  # noqa: E402
 
 PY = sys.executable
 FROST_DIR = ROOT / "scripts" / "frostmourne"
@@ -51,6 +54,106 @@ WEAPON_ASSETS = (
 )
 
 
+def trail_hero_models() -> dict[str, tuple[str, float]]:
+    game = DOBJ.GameBase(locale="zhcn", balance=None)
+    result = {}
+    for unit_id, row in game.table("unit").items():
+        if (
+            str(row.get("primary", "")).upper() in {"STR", "AGI", "INT"}
+            and str(row.get("campaign", "1")) == "0"
+            and str(row.get("special", "1")) == "0"
+            and str(row.get("inbeta", "0")) == "1"
+        ):
+            model = str(row.get("file", "")).strip()
+            if not model:
+                continue
+            if not model.lower().endswith((".mdx", ".mdl")):
+                model += ".mdx"
+            try:
+                scale = float(row.get("modelscale", "1"))
+            except ValueError:
+                scale = 1.0
+            result[unit_id] = (model, scale if scale > 0.0 else 1.0)
+    if not result or len(result) > 50:
+        raise SystemExit(f"unexpected trail hero roster: {len(result)}")
+    return result
+
+
+def text_mod(field: str, value: str):
+    return (field, 3, 0, 0, value.encode("utf-8"), b"\0\0\0\0")
+
+
+def int_mod(field: str, value: int):
+    return (field, 0, 0, 0, value, b"\0\0\0\0")
+
+
+def real_mod(field: str, value: float):
+    return (field, 1, 0, 0, value, b"\0\0\0\0")
+
+
+def prepare_trail_dummies(
+    work: Path,
+    object_source: Path,
+) -> tuple[Path, dict[str, str]]:
+    out_dir = work / "_weapon_objects"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    used = set(DOBJ.GameBase(locale="zhcn", balance=None).table("unit"))
+    archive = W.MPQArchive(str(object_source))
+    try:
+        unit_data = archive.read_file("war3map.w3u")
+    finally:
+        archive.close()
+    if unit_data:
+        _version, entries, _consumed = DOBJ.read_objects_bytes(
+            unit_data, False, fname="war3map.w3u", with_end=True
+        )
+        used.update(entry[2].replace("\0", "") for entry in entries)
+
+    hero_models = trail_hero_models()
+    allocated = []
+    for number in range(1000):
+        candidate = f"x{number:03d}"
+        if candidate not in used:
+            allocated.append(candidate)
+            if len(allocated) == len(hero_models):
+                break
+    if len(allocated) != len(hero_models):
+        raise SystemExit("cannot allocate generic charge trail dummy IDs")
+
+    mapping = {}
+    entries = []
+    for hero_id, dummy_id in zip(sorted(hero_models), allocated):
+        model, scale = hero_models[hero_id]
+        mods = [
+            text_mod("unam", f"charge trail {hero_id}"),
+            text_mod("umdl", model),
+            real_mod("usca", scale),
+            text_mod("umvt", "foot"),
+            int_mod("umvs", 0),
+            real_mod("umvh", 0.0),
+            int_mod("ufoo", 0),
+            text_mod("uabi", "Aloc,Avul"),
+            real_mod("ucol", 0.0),
+            text_mod("ushu", ""),
+            real_mod("ushw", 0.0),
+            real_mod("ushh", 0.0),
+            text_mod("usei", ""),
+        ]
+        entries.append((1, "ewsp", dummy_id, tuple(mods)))
+        mapping[hero_id] = dummy_id
+    w3u_path = out_dir / "trail_dummy_units.w3u"
+    w3u_path.write_bytes(DOBJ.write_objects_bytes(2, entries, False))
+    table_path = out_dir / "warglaive_dummy_table.j"
+    lines = ["function WGL_InitDummyTable takes nothing returns nothing"]
+    for hero_id, dummy_id in sorted(mapping.items()):
+        lines.append(
+            f"    call SaveInteger(WGL_DUMMY_HT, '{hero_id}', 0, '{dummy_id}')"
+        )
+    lines.append("endfunction")
+    table_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return w3u_path, mapping
+
+
 def run(args: list[object], env: dict[str, str] | None = None) -> None:
     text = [str(value) for value in args]
     print(">>>", " ".join(text), flush=True)
@@ -69,6 +172,18 @@ def build_warglaive_module(work: Path, item_id: str) -> Path:
     new = ("'%s'" % item_id).encode("ascii")
     for filename in ("f.j", "g.j", "m.j"):
         data = (WGL_DIR / filename).read_bytes()
+        if filename == "f.j":
+            data = data.replace(b"\r\n", b"\n")
+            table_path = work / "_weapon_objects" / "warglaive_dummy_table.j"
+            if table_path.is_file():
+                empty = (
+                    b"function WGL_InitDummyTable takes nothing returns nothing\n"
+                    b"endfunction"
+                )
+                table = table_path.read_bytes().rstrip()
+                if data.count(empty) != 1:
+                    raise SystemExit("warglaive f.j dummy-table stub count is not one")
+                data = data.replace(empty, table, 1)
         (output / filename).write_bytes(data.replace(old, new))
     return output
 
@@ -145,6 +260,8 @@ def build_sources(
         level=1, column=0, value=charge_buff_id,
     )
     ITEM.patch_frostmourne_source(sources)
+    trail_w3u, _trail_mapping = prepare_trail_dummies(work, object_source)
+    sources["w3u"] = trail_w3u
     item_ids = item_ids or {
         "frostmourne": "I105",
         "warglaive": "I106",

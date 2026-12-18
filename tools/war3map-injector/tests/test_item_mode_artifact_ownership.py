@@ -38,7 +38,12 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
         ]
         self.assertNotIn("UnitRemoveAbility", item_branch)
         self.assertNotIn("BlzUnitHideAbility", item_branch)
-        self.assertIn("if WGL_ITEM_ACTIVE then\n        return", sync)
+        self.assertIn(
+            "if WGL_ITEM_ACTIVE then\n"
+            "        return",
+            sync,
+        )
+        self.assertNotIn("function WGL_GetItemOfType takes", script)
         self.assertLess(
             sync.index("if WGL_ITEM_ACTIVE then"),
             sync.index("set hasFull = WGL_HasFullWarglaive(u)"),

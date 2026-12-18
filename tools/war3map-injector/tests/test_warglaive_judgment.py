@@ -15,6 +15,7 @@ sys.path.insert(0, str(DOCTOR))
 
 import add_warglaive_lt30 as WGL  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
+from doctor.data import objects as DOBJ  # noqa: E402
 
 
 def _objects_by_id(entries: list[tuple]) -> dict[str, tuple]:
@@ -245,7 +246,17 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         ).read_bytes()
         self.assertNotIn(b"EVTS", silent)
 
-    def test_item_mode_marks_the_active_ability_as_item_owned(self) -> None:
+    def test_native_deepsea_bag_item_active_contract(self) -> None:
+        game = DOBJ.GameBase(locale="zhcn", balance=None)
+        deepsea_bag = game.table("item")["edbw"]
+        shockwave = game.table("ability")["Adbw"]
+        self.assertEqual(deepsea_bag.get("abillist"), "Adbw")
+        self.assertEqual(shockwave.get("code"), "AUcs")
+        self.assertEqual(shockwave.get("order"), "channel")
+        self.assertEqual(shockwave.get("item"), "0")
+        self.assertEqual(shockwave.get("hero"), "0")
+
+    def test_item_mode_carries_deepsea_style_active_in_iabi(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             work = Path(temp_name)
             sources = ITEM.extract_object_sources(work)
@@ -290,8 +301,12 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(item_fields["iequ"], "Trinket")
         self.assertEqual(item_fields["iusa"], "0")
         self.assertEqual(charge_fields["aite"], "1")
+        self.assertEqual(charge_fields["aher"], "0")
         self.assertEqual(abilities["A113"][1], "ANcl")
         self.assertEqual(charge_fields["aord"], "channel")
+        self.assertEqual(charge_fields["Ncl5"], "1")
+        self.assertEqual(charge_fields["Ncl6"], "channel")
+        self.assertEqual(charge_fields["aran"], "100000.0")
 
     def test_command_mode_keeps_active_on_hero_ability(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
@@ -340,6 +355,9 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(charge_fields["aite"], "0")
         self.assertEqual(abilities["A113"][1], "ANcl")
         self.assertEqual(charge_fields["aord"], "channel")
+        self.assertEqual(charge_fields["Ncl5"], "1")
+        self.assertEqual(charge_fields["Ncl6"], "channel")
+        self.assertEqual(charge_fields["aran"], "100000.0")
 
 
 if __name__ == "__main__":

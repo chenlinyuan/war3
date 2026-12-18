@@ -3,13 +3,13 @@
     boolean WGL_INITED = false
     boolean WGL_APPLYING_JUDGMENT_DAMAGE = false
     trigger WGL_CAST_TRIGGER = null
-    trigger WGL_ORDER_TRIGGER = null
     trigger WGL_GROWTH_TRIGGER = null
     trigger WGL_LEVEL_TRIGGER = null
     trigger WGL_JUDGMENT_TRIGGER = null
     hashtable WGL_FX_HT = null
     hashtable WGL_CHARGE_HT = null
     hashtable WGL_CASTER_HT = null
+    hashtable WGL_DUMMY_HT = null
     hashtable WGL_STACK_HT = null
     hashtable WGL_STACK_TIMER_HT = null
     hashtable WGL_COOLDOWN_HT = null
@@ -23,11 +23,14 @@
     real WGL_GROWTH_ATTACK_GUARD = 0.12
     real WGL_CHARGE_BASE_DISTANCE = 100.0
     real WGL_CHARGE_AGI_MULT = 10.0
-    real WGL_CHARGE_MAX_DISTANCE = 2000.0
+    real WGL_CHARGE_MAX_DISTANCE = 1200.0
     real WGL_CHARGE_STEP = 50.0
     real WGL_CHARGE_INTERVAL = 0.05
     real WGL_CHARGE_RADIUS = 150.0
     real WGL_CHARGE_COOLDOWN = 16.0
+    real WGL_CHARGE_WINDUP = 0.20
+    real WGL_TREE_CLEAR_RADIUS = 90.0
+    real WGL_TRAIL_BACK_DISTANCE = 55.0
     real WGL_STACK_DURATION = 7.0
     integer WGL_STACK_MAX = 20
     real WGL_JUDGMENT_BASE_DAMAGE = 100.0
@@ -35,3 +38,11 @@
     real WGL_JUDGMENT_DAMAGE_WINDOW = 1.0
     real WGL_JUDGMENT_PATH_LENGTH = 900.0
     real WGL_JUDGMENT_PATH_RADIUS = 300.0
+    timer WGL_FADE_TIMER = null
+    boolean WGL_FADE_RUNNING = false
+    unit array WGL_TRAIL_UNITS
+    integer array WGL_TRAIL_ALPHA
+    real WGL_SEG_X1 = 0.0
+    real WGL_SEG_Y1 = 0.0
+    real WGL_SEG_X2 = 0.0
+    real WGL_SEG_Y2 = 0.0

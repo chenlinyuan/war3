@@ -123,7 +123,7 @@ CHARGE_DISABLED_ICON_PATH = (
 )
 CHARGE_DESCRIPTION = (
     "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害。"
-    "冲锋距离：100+敏捷×10，最高2000。"
+    "冲锋距离：100+敏捷×10，最高1200。"
     "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 )
 STACK_STATUS_TEXT = (
@@ -224,6 +224,7 @@ def warglaive_ability_specs():
         mod("acat", ""),
         mod("aeat", ""),
         mod("atat", ""),
+        mod("abuf", ""),
         mod("aani", "attack slam"),
         mod("abpx", 2),
         mod("abpy", 1),
@@ -636,7 +637,7 @@ WGL_V3_GLOBALS = """
     real WGL_GROWTH_ATTACK_GUARD = 0.12
     real WGL_CHARGE_BASE_DISTANCE = 100.0
     real WGL_CHARGE_AGI_MULT = 10.0
-    real WGL_CHARGE_MAX_DISTANCE = 2000.0
+    real WGL_CHARGE_MAX_DISTANCE = 1200.0
     real WGL_CHARGE_STEP = 50.0
     real WGL_CHARGE_INTERVAL = 0.05
     real WGL_CHARGE_RADIUS = 150.0
@@ -1980,7 +1981,7 @@ def assert_patched(archive):
         b"call WGL_AddChargeStack(caster)",
         b"real WGL_CHARGE_BASE_DISTANCE = 100.0",
         b"real WGL_CHARGE_AGI_MULT = 10.0",
-        b"real WGL_CHARGE_MAX_DISTANCE = 2000.0",
+        b"real WGL_CHARGE_MAX_DISTANCE = 1200.0",
         b"set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT)",
         b"real WGL_CHARGE_STEP = 50.0",
         b"real WGL_CHARGE_INTERVAL = 0.05",
@@ -2012,7 +2013,7 @@ def assert_patched(archive):
         b"function WGL_Init takes nothing returns nothing",
         b"call WGL_Init(  )",
         b"real WGL_CHARGE_BASE_DISTANCE = 100.0",
-        b"real WGL_CHARGE_MAX_DISTANCE = 2000.0",
+        b"real WGL_CHARGE_MAX_DISTANCE = 1200.0",
         b"hashtable WGL_STACK_TIMER_HT = null",
         b"hashtable WGL_COOLDOWN_HT = null",
     ):

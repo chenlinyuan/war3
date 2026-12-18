@@ -1304,7 +1304,9 @@ def build(args: argparse.Namespace) -> int:
     combined_sources = {}
     for extension in ("w3a", "w3t", "w3u", "w3h"):
         inputs = []
-        if extension in ("w3a", "w3t"):
+        if extension in ("w3a", "w3t") or (
+            extension == "w3u" and extension in weapon_sources
+        ):
             inputs.append(weapon_sources[extension])
         wing_name = {
             "w3a": "_wing.w3a",

@@ -2482,6 +2482,76 @@ class OfflineBuilder:
                                     "%s: %s command-card position is not 2,1"
                                     % (name, ident)
                                 )
+                        charge_fields = ability_fields.get("A113", {})
+                        expected_charge_base = "ANcl"
+                        if ability_origins.get("A113") != expected_charge_base:
+                            raise OfflineToolError(
+                                "%s: A113 base=%r, expected %s"
+                                % (
+                                    name,
+                                    ability_origins.get("A113"),
+                                    expected_charge_base,
+                                )
+                            )
+                        if (
+                            int(charge_fields.get("abpx", -1)) != 2
+                            or int(charge_fields.get("abpy", -1)) != 1
+                        ):
+                            raise OfflineToolError(
+                                "%s: A113 command-card position is not 2,1"
+                                % name
+                            )
+                        charge_order = charge_fields.get("aord", b"")
+                        if isinstance(charge_order, bytes):
+                            charge_order = charge_order.decode(
+                                "utf-8", "replace"
+                            )
+                        expected_charge_order = "channel"
+                        if charge_order != expected_charge_order:
+                            raise OfflineToolError(
+                                "%s: A113.aord=%r, expected %s"
+                                % (
+                                    name,
+                                    charge_order,
+                                    expected_charge_order,
+                                )
+                            )
+                        for field_id, expected in {
+                            "Ncl1": 1.16,
+                            "Ncl2": 2,
+                            "Ncl3": 1,
+                            "Ncl4": 1.16,
+                            "Ncl5": 1,
+                        }.items():
+                            actual = float(
+                                charge_fields.get(field_id, -1)
+                            )
+                            if abs(actual - expected) > 0.0001:
+                                raise OfflineToolError(
+                                    "%s: A113.%s=%r, expected %r"
+                                    % (
+                                        name,
+                                        field_id,
+                                        charge_fields.get(field_id),
+                                        expected,
+                                    )
+                                )
+                        channel_order = charge_fields.get("Ncl6", b"")
+                        if isinstance(channel_order, bytes):
+                            channel_order = channel_order.decode(
+                                "utf-8", "replace"
+                            )
+                        if channel_order != "channel":
+                            raise OfflineToolError(
+                                "%s: A113.Ncl6 must use channel" % name
+                            )
+                        if abs(
+                            float(charge_fields.get("aran", -1))
+                            - 100000.0
+                        ) > 0.0001:
+                            raise OfflineToolError(
+                                "%s: A113 range is not 100000" % name
+                            )
                         for ident in (
                             "A101", "A102", "W091",
                             "A106", "A108", "A109",

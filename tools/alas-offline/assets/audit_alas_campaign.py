@@ -295,7 +295,7 @@ def lua_runtime_failures(name: str, script: str) -> list[str]:
         "FR_SOUL_HERO_CHANCE = 0.50",
         "WGL_CHARGE_BASE_DISTANCE = 100.0",
         "WGL_CHARGE_AGI_MULT = 10.0",
-        "WGL_CHARGE_MAX_DISTANCE = 2000.0",
+        "WGL_CHARGE_MAX_DISTANCE = 1200.0",
         "WGL_CHARGE_STEP = 50.0",
         "WGL_CHARGE_INTERVAL = 0.05",
         "WGL_CHARGE_RADIUS = 150.0",
@@ -768,20 +768,19 @@ def audit(
                         if new.replace("\0", "")
                     }
                     ability_fields = all_ability_fields.get("A113", {})
-                    if ability_origins.get("A113") != "ANcl":
+                    expected_charge_base = "ANcl"
+                    if ability_origins.get("A113") != expected_charge_base:
                         failures.append(
                             f"{name}: A113 base is "
-                            f"{ability_origins.get('A113')!r}, expected ANcl"
+                            f"{ability_origins.get('A113')!r}, "
+                            f"expected {expected_charge_base}"
                         )
                     expected_charge_strings = {
                         "alev": "1",
                         "aite": "1" if item_active else "0",
                         "ahky": "C",
-                        "Ncl2": "2",
-                        "Ncl3": "1",
-                        "Ncl5": "1",
-                        "Ncl6": "channel",
-                        "atar": "",
+                        "aord": "channel",
+                        "abuf": "",
                         "amcs": "70",
                     }
                     for field, expected in expected_charge_strings.items():
@@ -792,9 +791,8 @@ def audit(
                                 f"expected {expected!r}"
                             )
                     expected_charge_numbers = {
-                        "Ncl1": 1.16,
-                        "Ncl4": 1.16,
                         "aran": 100000.0,
+                        "aare": 150.0,
                         "acdn": 16.0,
                     }
                     for field, expected in expected_charge_numbers.items():
@@ -807,10 +805,20 @@ def audit(
                                 f"{name}: A113.{field}={actual!r}, "
                                 f"expected {expected!r}"
                             )
-                    if "abuf" in ability_fields:
-                        failures.append(
-                            f"{name}: A113 must not inherit a native charge buff"
-                        )
+                    for field, expected in {
+                        "Ncl1": "1.16",
+                        "Ncl2": "2",
+                        "Ncl3": "1",
+                        "Ncl4": "1.16",
+                        "Ncl5": "1",
+                        "Ncl6": "channel",
+                    }.items():
+                        if ability_fields.get(field) != expected:
+                            failures.append(
+                                f"{name}: A113.{field}="
+                                f"{ability_fields.get(field)!r}, "
+                                f"expected {expected!r}"
+                            )
                     if (
                         ability_fields.get("abpx") != "2"
                         or ability_fields.get("abpy") != "1"
@@ -1120,11 +1128,13 @@ def audit(
                     for token in (() if lua_data else (
                         "function WGL_ShowTimedEffect takes",
                         "StormfallRed.mdx",
-                        'PlaySound("Abilities\\\\Spells\\\\Human\\\\ThunderClap\\\\ThunderClapCaster.wav")',
+                        'AddSpecialEffectTarget("Abilities\\\\Spells\\\\Human\\\\ValiantCharge\\\\ValiantCharge.mdl", caster, "origin")',
+                        "SaveEffectHandle(WGL_CHARGE_HT, timerId, 9, chargeEffect)",
+                        "DestroyEffect(chargeEffect)",
                         "DemonBoltImpactSilent.mdx",
                         "real WGL_CHARGE_BASE_DISTANCE = 100.0",
                         "real WGL_CHARGE_AGI_MULT = 10.0",
-                        "real WGL_CHARGE_MAX_DISTANCE = 2000.0",
+                        "real WGL_CHARGE_MAX_DISTANCE = 1200.0",
                         "set chargeDistance = RMinBJ("
                         "WGL_CHARGE_MAX_DISTANCE, "
                         "WGL_CHARGE_BASE_DISTANCE + "
@@ -1134,7 +1144,6 @@ def audit(
                         "real WGL_CHARGE_RADIUS = 150.0",
                         "real WGL_STACK_DURATION = 7.0",
                         "function WGL_OnCharge takes",
-                        "function WGL_OnChargeOrder takes",
                         "function WGL_ChargeTick takes",
                         "function WGL_FinishCharge takes",
                         "function WGL_AddChargeStack takes",
@@ -1164,15 +1173,13 @@ def audit(
                         "BlzStartUnitAbilityCooldown(caster, 'A113', "
                         "WGL_CHARGE_COOLDOWN)",
                         "BlzGetUnitAbilityCooldownRemaining(caster, 'A113')",
-                        "GetIssuedOrderId() == OrderId(\"channel\")",
+                        "function WGL_WindupTick takes",
+                        "function WGL_CreateAfterimage takes",
+                        "function WGL_BreakTreesOnPath takes",
+                        'CreateSound("Abilities\\\\Spells\\\\Orc\\\\MirrorImage\\\\MirrorImage.ogg"',
                         "real WGL_CHARGE_COOLDOWN = 16.0",
                         "TriggerRegisterAnyUnitEventBJ(WGL_CAST_TRIGGER, "
                         "EVENT_PLAYER_UNIT_SPELL_EFFECT)",
-                        "TriggerRegisterAnyUnitEventBJ(WGL_ORDER_TRIGGER, "
-                        "EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER)",
-                        'SetUnitAnimation(caster, "attack slam")',
-                        "TimerStart(t, WGL_CHARGE_INTERVAL, true, "
-                        "function WGL_ChargeTick)",
                         "set traveled = I2R(step) * WGL_CHARGE_STEP",
                         "not IsUnitInGroup(victim, hitGroup)",
                         "call WGL_AddChargeStack(caster)",

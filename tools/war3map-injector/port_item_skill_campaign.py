@@ -1541,7 +1541,9 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
             )
     if charge[1] != "ANcl":
         raise SystemExit("A113 base must be ANcl, got %r" % charge[1])
-    if "abuf" in charge_fields:
+    if decode_value(charge_fields.get("aord", b"")) != "channel":
+        raise SystemExit("A113 must use the channel order")
+    if decode_value(charge_fields.get("abuf", b"")) != "":
         raise SystemExit("A113 must not reference native charge buffs")
     for ident in ("A110", "A111", "A112", "A114", "A116"):
         entry = next(
@@ -2214,8 +2216,12 @@ def validate_managed_chapter_objects(
             raise SystemExit("missing managed ability " + ident)
     if abilities["A105"][0] != "AOws":
         raise SystemExit("A105 must use the non-Channel War Stomp shell")
-    if abilities["A113"][0] != "ANcl":
-        raise SystemExit("A113 does not use the managed charge base")
+    expected_charge_base = "ANcl"
+    if abilities["A113"][0] != expected_charge_base:
+        raise SystemExit(
+            "A113 base=%r, expected %s"
+            % (abilities["A113"][0], expected_charge_base)
+        )
     a105_fields = {
         mod[0]: mod[4] for mod in abilities["A105"][1]
     }
@@ -2248,6 +2254,32 @@ def validate_managed_chapter_objects(
                 "%s.aite=%r, expected %d"
                 % (ident, fields.get("aite"), expected_aite)
             )
+    charge_order = field_values(abilities["A113"][1], "aord")[-1]
+    expected_charge_order = "channel"
+    if charge_order != expected_charge_order:
+        raise SystemExit(
+            "A113.aord=%r, expected %s"
+            % (charge_order, expected_charge_order)
+        )
+    charge_fields = {
+        mod[0]: mod[4] for mod in abilities["A113"][1]
+    }
+    for field_id, expected in {
+        "Ncl1": 1.16,
+        "Ncl2": 2,
+        "Ncl3": 1,
+        "Ncl4": 1.16,
+        "Ncl5": 1,
+    }.items():
+        if abs(float(charge_fields.get(field_id, -1)) - expected) > 0.0001:
+            raise SystemExit(
+                "A113.%s=%r, expected %r"
+                % (field_id, charge_fields.get(field_id), expected)
+            )
+    if field_values(abilities["A113"][1], "Ncl6")[-1] != "channel":
+        raise SystemExit("A113.Ncl6 must use channel")
+    if abs(float(charge_fields.get("aran", -1)) - 100000.0) > 0.0001:
+        raise SystemExit("A113 must use 100000 cast range")
     for ident in (
         "A101", "A102", "W091",
         "A106", "A108", "A109",

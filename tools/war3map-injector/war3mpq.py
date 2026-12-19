@@ -295,19 +295,40 @@ class MPQArchive:
         """尝试用多种密钥解密表，返回最像未加密表的版本。"""
         # 候选密钥类型：0=HASH_TABLE_OFFSET, 1=HASH_NAME_A, 2=HASH_NAME_B, 3=HASH_FILE_KEY
         candidates = []
+        is_hash_table = table_name == "(hash table)"
+        file_size = os.fstat(self.file.fileno()).st_size
+
+        def table_score(data):
+            valid = 0
+            for i in range(size):
+                entry = struct.unpack_from("<IIII", data, i * 16)
+                if is_hash_table:
+                    # Empty/deleted slots and live slots pointing at a real
+                    # block are structural evidence. This also distinguishes
+                    # a raw completely full hash table from incorrectly
+                    # decrypted data: a full table has no EMPTY slots.
+                    if (
+                        entry[0]
+                        in (MPQ_HASH_ENTRY_EMPTY, MPQ_HASH_ENTRY_DELETED)
+                        or entry[3] < self.block_table_size
+                    ):
+                        valid += 1
+                else:
+                    off, csize, fsize, flags = entry
+                    if (
+                        flags
+                        & (MPQ_FILE_EXISTS | MPQ_FILE_DELETE_MARKER)
+                    ) and off <= file_size and csize > 0 and fsize > 0:
+                        valid += 1
+            return valid
+
         for htype in (3, 1, 0, 2):
             key = _hash_string(table_name, htype)
             dec = _decrypt(raw, key)
-            empties = sum(
-                1 for i in range(size) if struct.unpack_from("<I", dec, i * 16)[0] == MPQ_HASH_ENTRY_EMPTY
-            )
-            candidates.append((empties, dec))
+            candidates.append((table_score(dec), dec))
         # 原样（未加密）
-        empties = sum(
-            1 for i in range(size) if struct.unpack_from("<I", raw, i * 16)[0] == MPQ_HASH_ENTRY_EMPTY
-        )
-        candidates.append((empties, raw))
-        # 选 EMPTY 最多的
+        candidates.append((table_score(raw), raw))
+        # 选结构最完整的候选
         candidates.sort(key=lambda x: x[0], reverse=True)
         return candidates[0][1]
 

@@ -29,6 +29,7 @@ import war3mpq as W  # noqa: E402
 
 ALIGN = 512
 WRITE_FLAGS = W.MPQ_FILE_EXISTS | W.MPQ_FILE_COMPRESS
+PENDING_BLOCK_INDEX = 0xFFFFFFFF
 
 
 def compact_archive_enabled() -> bool:
@@ -129,18 +130,64 @@ def expand_hash_table(ar, hash_tbl, incoming_names, load_limit=0.70):
                 W._hash_string(name, W.MPQ_HASH_NAME_B))
         if pair in live_pairs:
             name_by_pair[pair] = name
-    missing = live_pairs - set(name_by_pair)
-    if missing:
-        raise SystemExit(
-            "哈希表需要扩容，但有 %d 个条目无法从 listfile 和标准内部名反查，"
-            "为避免损坏归档已停止写入" % len(missing)
-        )
-
     new_size = 1
     minimum = max(256, int(required / load_limit) + 1)
     while new_size < minimum:
         new_size <<= 1
     empty = (W.MPQ_HASH_ENTRY_EMPTY,) * 4
+    missing = live_pairs - set(name_by_pair)
+    if missing:
+        # Protected campaigns can contain unnamed live entries. Rehashing those
+        # entries would require their original names, but Storm treats a hash
+        # table without EMPTY slots as a full probe sequence and still resolves
+        # every entry by its (hashA, hashB) pair. Preserve every old entry and
+        # reserve placeholder slots for incoming names; a completely filled
+        # table keeps all lookups valid without guessing the missing names.
+        new_table = [None] * new_size
+        for index, entry in enumerate(live):
+            new_table[index] = entry
+        occupied_pairs = set(live_pairs)
+        slot = len(live)
+        for name in sorted(set(incoming_names), key=str.casefold):
+            pair = (
+                W._hash_string(name, W.MPQ_HASH_NAME_A),
+                W._hash_string(name, W.MPQ_HASH_NAME_B),
+            )
+            if pair in occupied_pairs:
+                continue
+            if slot >= new_size:
+                raise SystemExit(
+                    "哈希表扩容空间不足：无法保留 %d 个未知条目并为新文件预留槽位"
+                    % len(missing)
+                )
+            new_table[slot] = (pair[0], pair[1], 0, PENDING_BLOCK_INDEX)
+            occupied_pairs.add(pair)
+            slot += 1
+        counter = 1
+        while slot < new_size:
+            pair = (
+                (counter * 2654435761) & 0xFFFFFFFF,
+                (counter * 2246822519) & 0xFFFFFFFF,
+            )
+            counter += 1
+            if (
+                pair[0] in (
+                    W.MPQ_HASH_ENTRY_EMPTY,
+                    W.MPQ_HASH_ENTRY_DELETED,
+                )
+                or pair in occupied_pairs
+            ):
+                continue
+            new_table[slot] = (pair[0], pair[1], 0, 0)
+            occupied_pairs.add(pair)
+            slot += 1
+        print(
+            "   哈希表扩容: %d -> %d 槽（保留 %d 个未命名条目，满表兼容布局）"
+            % (len(hash_tbl), new_size, len(missing)),
+            flush=True,
+        )
+        return new_table, new_size
+
     new_table = [empty] * new_size
     for entry in live:
         name = name_by_pair[(entry[0], entry[1])]
@@ -452,6 +499,10 @@ def patch(map_path, patches, out_path=None, backup=True, store=(),
         if internal.lower().startswith("(listfile)"):
             raise SystemExit("不写 (listfile)：写不完整清单反而会让 HKE 类工具丢文件")
         hi, ha, hb = find_hash(internal)
+        pending_slot = None
+        if hi is not None and hash_tbl[hi][3] == PENDING_BLOCK_INDEX:
+            pending_slot = hi
+            hi = None
         if hi is not None:
             bi = hash_tbl[hi][3]
             flags = block_tbl[bi][3]
@@ -492,9 +543,15 @@ def patch(map_path, patches, out_path=None, backup=True, store=(),
                 off = len(body) - header_offset
                 body += fdata
                 block_tbl.append((off, csize, len(data), wflags))
-            idx = W._hash_string(internal, W.MPQ_HASH_TABLE_OFFSET) % hash_size
-            while hash_tbl[idx][0] != W.MPQ_HASH_ENTRY_EMPTY:
-                idx = (idx + 1) % hash_size
+            if pending_slot is not None:
+                idx = pending_slot
+            else:
+                idx = W._hash_string(
+                    internal,
+                    W.MPQ_HASH_TABLE_OFFSET,
+                ) % hash_size
+                while hash_tbl[idx][0] != W.MPQ_HASH_ENTRY_EMPTY:
+                    idx = (idx + 1) % hash_size
             hash_tbl[idx] = (ha, hb, 0, bi)
             print("   新增 %-26s 块 %-5d %d 字节（哈希槽 %d）%s"
                   % (internal, bi, len(data), idx, "（原样存储）" if wflags == W.MPQ_FILE_EXISTS else ""))

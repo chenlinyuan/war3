@@ -48,6 +48,7 @@ import universal_talents as TALENT_BUNDLE  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
 import war3mpq as W  # noqa: E402
 import compact_campaign as COMPACT  # noqa: E402
+import reforged_ability_slk as ABILITY_SLK  # noqa: E402
 
 PY = sys.executable
 WING_DIR = ROOT / "scripts" / "wings"
@@ -1335,6 +1336,31 @@ def build(args: argparse.Namespace) -> int:
         object_payloads = merge_chapter_objects(
             chapter, work, combined_sources
         )
+        slk_patch = None
+        if args.new_backpack:
+            slk_patch = ABILITY_SLK.prepare_archive_patch(
+                chapter,
+                work / "_abilitydata_slk",
+            )
+            if slk_patch is not None:
+                object_payloads.append((
+                    slk_patch.local_path,
+                    slk_patch.internal_name,
+                ))
+                stats = slk_patch.stats
+                print(
+                    "   abilitydata.slk: %d -> %d 列，"
+                    "%d -> %d 行（基础补全 %d，保留自定义 %d）"
+                    % (
+                        stats["columns_before"],
+                        stats["columns_after"],
+                        stats["rows_before"],
+                        stats["rows_after"],
+                        stats["base_rows_added"],
+                        stats["map_only_rows"],
+                    ),
+                    flush=True,
+                )
         loading_patches: list[tuple[Path, str]] = []
         chapter_loading_record = None
         if not args.skip_loading_art:
@@ -1549,6 +1575,8 @@ def build(args: argparse.Namespace) -> int:
             campaign_loot=chapter_loot is not None,
             talent_cache_counts=talent_cache_counts,
         )
+        if slk_patch is not None:
+            ABILITY_SLK.verify_archive(chapter)
         validate_extra_script(chapter, extra_script)
         if unit_info_script is not None:
             validate_unit_info_script(chapter)

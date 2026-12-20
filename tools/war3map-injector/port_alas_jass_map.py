@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
 import re
 import shutil
 import stat
@@ -353,6 +354,7 @@ def build_lua_map(
     warglaive_module = WPN.build_warglaive_module(
         work,
         weapon_ids["warglaive"],
+        debug_logging=os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1",
     )
     ITEM.patch_frostmourne_source(weapon_sources)
     ITEM.patch_warglaive_sources(weapon_sources)
@@ -615,7 +617,9 @@ def build(args: argparse.Namespace) -> int:
         work, weapon_ids["frostmourne"]
     )
     warglaive = WPN.build_warglaive_module(
-        work, weapon_ids["warglaive"]
+        work,
+        weapon_ids["warglaive"],
+        debug_logging=os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1",
     )
     item_active = ITEM.selected_equipment_mode() == "item"
     prepare_scripts = (

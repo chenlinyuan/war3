@@ -2,6 +2,12 @@
     boolean WGL_ITEM_ACTIVE = false
     boolean WGL_INITED = false
     boolean WGL_APPLYING_JUDGMENT_DAMAGE = false
+    boolean WGL_ROUTE_DEBUG = false
+    string WGL_ROUTE_LOG_FILE = "ALAS-WarglaiveRouteLog.txt"
+    integer WGL_ROUTE_LOG_SIZE = 96
+    integer WGL_ROUTE_LOG_COUNT = 0
+    integer WGL_ROUTE_LOG_SEQ = 0
+    string array WGL_ROUTE_LOG_LINES
     trigger WGL_CAST_TRIGGER = null
     trigger WGL_GROWTH_TRIGGER = null
     trigger WGL_LEVEL_TRIGGER = null
@@ -32,13 +38,62 @@
     real WGL_CHARGE_RADIUS = 150.0
     real WGL_CHARGE_COOLDOWN = 16.0
     integer WGL_TERRAIN_MODE_STOP = 0
-    integer WGL_TERRAIN_MODE_ROUTE = 1
+    integer WGL_TERRAIN_MODE_ROUTE1 = 1
     integer WGL_TERRAIN_MODE_THROUGH = 2
+    integer WGL_TERRAIN_MODE_ROUTE2 = 3
     integer WGL_MAX_PLAYERS = 24
     integer array WGL_TERRAIN_MODES
-    real WGL_ROUTE_CLEARANCE = 32.0
-    real WGL_ROUTE_TURN_45 = 0.785398163
-    real WGL_ROUTE_TURN_90 = 1.570796327
+    real WGL_ROUTE_TANGENT_LOOKBACK = 96.0
+    integer WGL_PATH_CELL_SIZE = 32
+    integer WGL_PATH_BOUND_MARGIN = 8
+    integer WGL_PATH_MAX_NODES = 512
+    integer WGL_LOCAL_DIRECTION_COUNT = 11
+    integer WGL_LOCAL_MAX_LEGS = 3
+    real WGL_LOCAL_STEP = 16.0
+    integer WGL_PATH_MAX_CELLS = 8000
+    integer WGL_PATH_HEAP_CAP = 4096
+    integer WGL_PATH_MIN_X = 0
+    integer WGL_PATH_MIN_Y = 0
+    integer WGL_PATH_WIDTH = 0
+    integer WGL_PATH_HEIGHT = 0
+    integer WGL_PATH_GOAL_X = 0
+    integer WGL_PATH_GOAL_Y = 0
+    integer WGL_PATH_HEAP_SIZE = 0
+    integer WGL_PATH_WAYPOINT_COUNT = 0
+    integer WGL_PATH_FAILURE = 0
+    integer WGL_PATH_EXPLORED = 0
+    real WGL_PATH_LENGTH = 0.0
+    integer array WGL_PATH_G
+    integer array WGL_PATH_PARENT
+    integer array WGL_PATH_STATE
+    integer array WGL_PATH_PASSABLE
+    integer array WGL_PATH_HEAP_NODE
+    integer array WGL_PATH_HEAP_F
+    integer array WGL_PATH_RESULT_X
+    integer array WGL_PATH_RESULT_Y
+    integer array WGL_PATH_COMP_X
+    integer array WGL_PATH_COMP_Y
+    integer array WGL_PATH_DIR_X
+    integer array WGL_PATH_DIR_Y
+    integer array WGL_PATH_DIR_COST
+    real array WGL_PATH_WAYPOINT_X
+    real array WGL_PATH_WAYPOINT_Y
+    integer WGL_ROUTE_PATH_COUNT = 0
+    real WGL_ROUTE_PATH_LENGTH = 0.0
+    real array WGL_ROUTE_PATH_X
+    real array WGL_ROUTE_PATH_Y
+    boolean WGL_ROUTE_PASSED_TARGET = false
+    integer WGL_ROUTE_STAGE1_FAILURE = 0
+    integer WGL_ROUTE_STAGE1_EXPLORED = 0
+    integer WGL_ROUTE_STAGE1_MAX_NODES = 0
+    integer WGL_ROUTE_STAGE1_MARGIN = 0
+    integer WGL_ROUTE_STAGE1_MIN_X = 0
+    integer WGL_ROUTE_STAGE1_MIN_Y = 0
+    integer WGL_ROUTE_STAGE1_WIDTH = 0
+    integer WGL_ROUTE_STAGE1_HEIGHT = 0
+    integer WGL_ROUTE_STAGE1_RETRY = 0
+    integer WGL_ROUTE_CONTINUATION_MODE = 0
+    real WGL_ROUTE_REMAINING_AFTER_B = 0.0
     integer WGL_SEALED_CHARGE_ABILITY = 'A190'
     integer WGL_SEALED_STUN_ABILITY = 'A192'
     integer WGL_SEALED_AGILITY_ABILITY = 'A183'

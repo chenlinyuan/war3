@@ -316,13 +316,26 @@ def replace_rawcode(text: str, old_id: str, new_id: str) -> str:
     return text.replace("'%s'" % old_id, "'%s'" % new_id)
 
 
-def build_warglaive_module(work: Path, item_id: str) -> Path:
+def build_warglaive_module(
+    work: Path,
+    item_id: str,
+    *,
+    debug_logging: bool = False,
+) -> Path:
     output = work / "warglaive"
     output.mkdir(parents=True, exist_ok=True)
     old = b"'I106'"
     new = ("'%s'" % item_id).encode("ascii")
     for filename in ("f.j", "g.j", "m.j"):
         data = (WGL_DIR / filename).read_bytes()
+        if filename == "g.j" and debug_logging:
+            disabled = b"boolean WGL_ROUTE_DEBUG = false"
+            enabled = b"boolean WGL_ROUTE_DEBUG = true"
+            if data.count(disabled) != 1:
+                raise SystemExit(
+                    "warglaive route debug flag is missing or duplicated"
+                )
+            data = data.replace(disabled, enabled, 1)
         if filename == "f.j":
             data = data.replace(b"\r\n", b"\n")
             table_path = work / "_weapon_objects" / "warglaive_dummy_table.j"

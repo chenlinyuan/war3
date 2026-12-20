@@ -772,7 +772,12 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertNotIn("WGL_DiagLog", runtime)
         self.assertNotIn("WGL_DIAG_LOG_FILE", globals_text)
         self.assertNotIn("ALAS-WarglaiveLog.txt", runtime)
-        self.assertNotIn("PreloadGenEnd", runtime)
+        self.assertIn("boolean WGL_ROUTE_DEBUG = false", globals_text)
+        self.assertIn(
+            'string WGL_ROUTE_LOG_FILE = "ALAS-WarglaiveRouteLog.txt"',
+            globals_text,
+        )
+        self.assertIn("PreloadGenEnd(WGL_ROUTE_LOG_FILE)", runtime)
 
     def test_sealed_frostmourne_adds_active_nova_and_keeps_renamed_proc(
         self,
@@ -944,7 +949,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         finish = warglaive[
             warglaive.index("function WGL_FinishCharge takes"):
-            warglaive.index("function WGL_ChargeTick takes")
+            warglaive.index("function WGL_CancelChargeForUnit takes")
         ]
         self.assertNotIn("T504", finish)
         self.assertNotIn("16.0", finish)
@@ -969,9 +974,10 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             warglaive,
         )
         self.assertIn(
-            "if traveled >= chargeDistance or routeFinished then",
+            "if WGL_IsRouteMode(terrainMode) then",
             warglaive,
         )
+        self.assertIn("elseif traveled >= chargeDistance then", warglaive)
         warglaive_globals = (
             ROOT / "scripts" / "warglaive" / "g.j"
         ).read_text(encoding="utf-8")

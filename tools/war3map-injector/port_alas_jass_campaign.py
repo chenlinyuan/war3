@@ -1242,7 +1242,9 @@ def build(args: argparse.Namespace) -> int:
     run([PY, HERE / "port_wings_campaign.py", "ib",
          "--work", work, "--config", config, "--mounts", "none"], env)
     warglaive_dir = WPN.build_warglaive_module(
-        work, weapon_ids["warglaive"]
+        work,
+        weapon_ids["warglaive"],
+        debug_logging=os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1",
     )
     frostmourne_dir = WPN.build_frostmourne_module(
         work, weapon_ids["frostmourne"]

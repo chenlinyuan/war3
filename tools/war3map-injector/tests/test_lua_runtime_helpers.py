@@ -41,10 +41,15 @@ class LuaRuntimeHelpersTest(unittest.TestCase):
             ).read_text(encoding="utf-8"),
             "frostmourne-lua-contract",
         )
+        warglaive_dir = ROOT / "scripts" / "warglaive"
+        warglaive_source = (
+            "globals\n"
+            + (warglaive_dir / "g.j").read_text(encoding="utf-8")
+            + "\nendglobals\n"
+            + (warglaive_dir / "f.j").read_text(encoding="utf-8")
+        )
         warglaive = LUA_PORT.transpile(
-            (
-                ROOT / "scripts" / "warglaive" / "_combined.j"
-            ).read_text(encoding="utf-8"),
+            warglaive_source,
             "warglaive-lua-contract",
         )
 

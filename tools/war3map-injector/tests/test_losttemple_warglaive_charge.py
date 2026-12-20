@@ -296,22 +296,26 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
                 r"units\custom\BaseHeroOverride.mdx",
             )
 
-    def test_embedded_runtime_supports_five_second_charge_stun(
+    def test_canonical_runtime_supports_five_second_charge_stun(
         self,
     ) -> None:
-        runtime = WGL.WGL_V3_FUNCTIONS
-        runtime_globals = WGL.WGL_V3_GLOBALS
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
         self.assertIn(
             "function WGL_StunChargeVictim takes unit caster, "
-            "unit victim returns nothing",
+            "unit victim, boolean sealedCharge returns nothing",
             runtime,
         )
         self.assertIn(
-            "call WGL_StunChargeVictim(caster, victim)",
+            "call WGL_StunChargeVictim(caster, victim, sealedCharge)",
             runtime,
         )
         self.assertIn(
-            "call UnitAddAbility(dummy, WGL_CHARGE_STUN_ABILITY)",
+            "call UnitAddAbility(dummy, stunAbility)",
             runtime,
         )
         self.assertIn("call ShowUnit(dummy, false)", runtime)
@@ -324,8 +328,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime,
         )
         self.assertIn(
-            "call BlzStartUnitAbilityCooldown(caster, 'A113', "
-            "WGL_CHARGE_COOLDOWN)",
+            "call BlzStartUnitAbilityCooldown("
+            "caster, abilityId, cooldownDuration)",
             runtime,
         )
         self.assertIn(
@@ -337,16 +341,129 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime_globals,
         )
         self.assertIn(
-            "if WGL_ITEM_ACTIVE then\n"
-            '        call SetUnitAnimation(caster, "spell")\n'
-            '        call QueueUnitAnimation(caster, "stand")',
+            "if WGL_ITEM_ACTIVE then",
             runtime,
         )
+        self.assertIn('call SetUnitAnimation(caster, "spell")', runtime)
+        self.assertIn('call QueueUnitAnimation(caster, "stand")', runtime)
         self.assertIn(
             "function WGL_BeginChargeTick takes nothing returns nothing",
             runtime,
         )
         self.assertNotIn("ResetUnitAnimation(caster)", runtime)
+
+    def test_charge_stops_before_unwalkable_step(self) -> None:
+        script = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        charge_tick = script[
+            script.index("function WGL_ChargeTick takes"):
+            script.index("function WGL_BeginChargeMove takes")
+        ]
+        path_check = charge_tick.index(
+            "if terrainMode != WGL_TERRAIN_MODE_THROUGH "
+            "and IsTerrainPathable("
+            "x, y, PATHING_TYPE_WALKABILITY) then"
+        )
+        finish = charge_tick.index("call WGL_FinishCharge(t)", path_check)
+        stop_return = charge_tick.index("return", finish)
+        set_x = charge_tick.index("call SetUnitX(caster, x)", path_check)
+
+        self.assertLess(path_check, finish)
+        self.assertLess(finish, stop_return)
+        self.assertLess(stop_return, set_x)
+        self.assertLess(
+            charge_tick.index(
+                "call WGL_BreakTreesOnPath("
+                "previousX, previousY, x, y)"
+            ),
+            path_check,
+        )
+
+    def test_warglaive_runtime_has_one_canonical_source(self) -> None:
+        runtime_globals, runtime_functions = WGL.load_warglaive_runtime()
+        self.assertEqual(
+            runtime_globals,
+            (
+                ROOT / "scripts" / "warglaive" / "g.j"
+            ).read_text(encoding="utf-8"),
+        )
+        self.assertEqual(
+            runtime_functions,
+            (
+                ROOT / "scripts" / "warglaive" / "f.j"
+            ).read_text(encoding="utf-8"),
+        )
+        self.assertFalse(hasattr(WGL, "WGL_V3_GLOBALS"))
+        self.assertFalse(hasattr(WGL, "WGL_V3_FUNCTIONS"))
+        self.assertFalse(
+            (ROOT / "scripts" / "warglaive" / "_combined.j").exists()
+        )
+
+    def test_terrain_mode_command_defaults_to_stop(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("integer WGL_TERRAIN_MODE_STOP = 0", runtime_globals)
+        self.assertIn("integer WGL_TERRAIN_MODE_ROUTE = 1", runtime_globals)
+        self.assertIn("integer WGL_TERRAIN_MODE_THROUGH = 2", runtime_globals)
+        self.assertIn("integer array WGL_TERRAIN_MODES", runtime_globals)
+        self.assertIn(
+            "set WGL_TERRAIN_MODES[i] = WGL_TERRAIN_MODE_STOP",
+            runtime,
+        )
+        self.assertIn(
+            'TriggerRegisterPlayerChatEvent(t, Player(i), '
+            '"wgl terrain", false)',
+            runtime,
+        )
+        self.assertIn('if arg == "stop" then', runtime)
+        self.assertIn('elseif arg == "route" then', runtime)
+        self.assertIn('elseif arg == "through" then', runtime)
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 13, "
+            "WGL_GetTerrainMode(caster))",
+            runtime,
+        )
+        self.assertIn(
+            "terrainMode != WGL_TERRAIN_MODE_THROUGH "
+            "and IsTerrainPathable",
+            runtime,
+        )
+
+    def test_route_mode_uses_local_clearance_checks(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "function WGL_FindRouteAngle takes real x, real y, "
+            "real preferred, integer side, real step returns real",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_RoutePointClear takes real x, real y "
+            "returns boolean",
+            runtime,
+        )
+        self.assertIn("x + r", runtime)
+        self.assertIn("x - r", runtime)
+        self.assertIn("y + r", runtime)
+        self.assertIn("y - r", runtime)
+        for token in (
+            "preferred + WGL_ROUTE_TURN_45",
+            "preferred - WGL_ROUTE_TURN_45",
+            "preferred + WGL_ROUTE_TURN_90",
+            "preferred - WGL_ROUTE_TURN_90",
+        ):
+            self.assertIn(token, runtime)
+        self.assertIn(
+            "set routeSide = WGL_RouteSide(preferredAngle, chosenAngle)",
+            runtime,
+        )
 
     def test_canonical_warglaive_module_uses_accepted_charge(self) -> None:
         module = (
@@ -449,7 +566,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             module.index("function WGL_BeginChargeMove takes")
         ]
         self.assertIn(
-            "if traveled >= chargeDistance then",
+            "if traveled >= chargeDistance or routeFinished then",
             charge_tick,
         )
         self.assertIn("call WGL_FinishCharge(t)", charge_tick)

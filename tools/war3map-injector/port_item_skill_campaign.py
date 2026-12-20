@@ -69,6 +69,7 @@ OFFLINE_ICON_DIR = ROOT / "tools" / "alas-offline" / "assets" / "generated"
 BROWSER_DIR = ROOT / "scripts" / "item-browser"
 WING_DIR = ROOT / "scripts" / "wings"
 FR_DIR = ROOT / "scripts" / "frostmourne"
+WGL_DIR = ROOT / "scripts" / "warglaive"
 WING_CONFIG = "wings_config_forsaken_301"
 
 WEAPON_ITEM_IDS = {"I105", "I106"}
@@ -2096,8 +2097,8 @@ def build_lua_module(
         wgl_globals = (warglaive_dir / "g.j").read_text(encoding="utf-8")
         wgl_functions = (warglaive_dir / "f.j").read_text(encoding="utf-8")
     else:
-        wgl_globals = WGL.WGL_V3_GLOBALS
-        wgl_functions = WGL.WGL_V3_FUNCTIONS
+        wgl_globals = (WGL_DIR / "g.j").read_text(encoding="utf-8")
+        wgl_functions = (WGL_DIR / "f.j").read_text(encoding="utf-8")
     wgl_globals = wgl_globals.replace(
         "boolean WGL_ITEM_ACTIVE = false",
         "boolean WGL_ITEM_ACTIVE = " + ("true" if item_active else "false"),

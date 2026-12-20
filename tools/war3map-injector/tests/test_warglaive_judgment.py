@@ -119,7 +119,7 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             / "warglaive"
             / "f.j"
         ).read_text(encoding="utf-8")
-        for runtime in (script, WGL.WGL_V3_FUNCTIONS):
+        for runtime in (script,):
             judgment_runtime = runtime
             if runtime is script:
                 judgment_runtime = script[
@@ -178,16 +178,16 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             / "warglaive"
             / "g.j"
         ).read_text(encoding="utf-8")
-        for runtime in (globals_text, WGL.WGL_V3_GLOBALS):
+        for runtime in (globals_text,):
             self.assertNotIn("WGL_LOG_FILE", runtime)
             self.assertNotIn("WGL_LOG_TIMER", runtime)
             self.assertNotIn("WGL_LOG_SAMPLE_HT", runtime)
-            self.assertNotIn("WGL_LogAppend", WGL.WGL_V3_FUNCTIONS)
+            self.assertNotIn("WGL_LogAppend", script)
             self.assertIn("WGL_JUDGMENT_DAMAGE_WINDOW = 1.0", runtime)
             self.assertIn("WGL_JUDGMENT_BASE_DAMAGE = 100.0", runtime)
             self.assertIn("WGL_JUDGMENT_PATH_LENGTH = 900.0", runtime)
 
-        legacy = WGL.WGL_V3_FUNCTIONS
+        legacy = script
         self.assertNotIn(
             "call UnitRemoveAbility(u, 'A116')",
             legacy,

@@ -4,6 +4,7 @@ Usage:
     python validate_dir.py <script_dir>
 """
 import os, subprocess, sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(os.path.dirname(HERE))
@@ -35,11 +36,16 @@ def main():
     m = open(os.path.join(d, "m.j"), encoding="utf-8", errors="replace").read()
     combined = "globals\n" + g + "\nendglobals\n" + f + \
         "\nfunction main takes nothing returns nothing\n" + m + "\nendfunction\n"
-    out = os.path.join(d, "_combined.j")
-    open(out, "w", encoding="utf-8", errors="replace").write(combined)
-    print("wrote", out, len(combined), "bytes")
     compat = os.path.join(HERE, "reforged_compat.j")
-    r = subprocess.run([PJASS, COMMON, BLIZZ, compat, out], capture_output=True)
+    with tempfile.TemporaryDirectory(prefix="war3-validate-") as temp_dir:
+        out = os.path.join(temp_dir, "combined.j")
+        with open(out, "w", encoding="utf-8", errors="replace") as handle:
+            handle.write(combined)
+        print("wrote", out, len(combined), "bytes")
+        r = subprocess.run(
+            [PJASS, COMMON, BLIZZ, compat, out],
+            capture_output=True,
+        )
     print("returncode", r.returncode)
     for stream in (r.stdout, r.stderr):
         txt = stream.decode("utf-8", "replace")

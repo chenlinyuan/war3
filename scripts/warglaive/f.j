@@ -829,6 +829,184 @@ function WGL_CancelChargeForUnit takes unit u returns nothing
     set t = null
 endfunction
 
+function WGL_TerrainModeName takes integer mode returns string
+    if mode == WGL_TERRAIN_MODE_ROUTE then
+        return "route"
+    endif
+    if mode == WGL_TERRAIN_MODE_THROUGH then
+        return "through"
+    endif
+    return "stop"
+endfunction
+
+function WGL_RoutePointClear takes real x, real y returns boolean
+    local real r = WGL_ROUTE_CLEARANCE
+    if IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) then
+        return false
+    endif
+    if IsTerrainPathable(x + r, y, PATHING_TYPE_WALKABILITY) then
+        return false
+    endif
+    if IsTerrainPathable(x - r, y, PATHING_TYPE_WALKABILITY) then
+        return false
+    endif
+    if IsTerrainPathable(x, y + r, PATHING_TYPE_WALKABILITY) then
+        return false
+    endif
+    if IsTerrainPathable(x, y - r, PATHING_TYPE_WALKABILITY) then
+        return false
+    endif
+    return true
+endfunction
+
+function WGL_RouteAngleClear takes real x, real y, real angle, real step returns boolean
+    return WGL_RoutePointClear(x + step * Cos(angle), y + step * Sin(angle))
+endfunction
+
+function WGL_FindRouteAngle takes real x, real y, real preferred, integer side, real step returns real
+    local real candidate
+    if WGL_RouteAngleClear(x, y, preferred, step) then
+        return preferred
+    endif
+    if side > 0 then
+        set candidate = preferred + WGL_ROUTE_TURN_45
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred + WGL_ROUTE_TURN_90
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred - WGL_ROUTE_TURN_45
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred - WGL_ROUTE_TURN_90
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+    elseif side < 0 then
+        set candidate = preferred - WGL_ROUTE_TURN_45
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred - WGL_ROUTE_TURN_90
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred + WGL_ROUTE_TURN_45
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred + WGL_ROUTE_TURN_90
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+    else
+        set candidate = preferred + WGL_ROUTE_TURN_45
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred - WGL_ROUTE_TURN_45
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred + WGL_ROUTE_TURN_90
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+        set candidate = preferred - WGL_ROUTE_TURN_90
+        if WGL_RouteAngleClear(x, y, candidate, step) then
+            return candidate
+        endif
+    endif
+    return 999.0
+endfunction
+
+function WGL_RouteSide takes real preferred, real chosen returns integer
+    local real delta = chosen - preferred
+    if delta > 0.0001 then
+        return 1
+    endif
+    if delta < -0.0001 then
+        return -1
+    endif
+    return 0
+endfunction
+
+function WGL_GetTerrainMode takes unit u returns integer
+    local integer playerId
+    if u == null or GetUnitTypeId(u) == 0 then
+        return WGL_TERRAIN_MODE_STOP
+    endif
+    set playerId = GetPlayerId(GetOwningPlayer(u))
+    if playerId < 0 or playerId >= WGL_MAX_PLAYERS then
+        return WGL_TERRAIN_MODE_STOP
+    endif
+    return WGL_TERRAIN_MODES[playerId]
+endfunction
+
+function WGL_TrimCommandArgument takes string s returns string
+    loop
+        exitwhen s == ""
+        exitwhen SubString(s, 0, 1) != " "
+        set s = SubString(s, 1, StringLength(s))
+    endloop
+    return s
+endfunction
+
+function WGL_OnTerrainCommand takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    local string s = GetEventPlayerChatString()
+    local string arg = ""
+    local integer playerId = GetPlayerId(p)
+    local integer mode
+    if StringLength(s) > 11 then
+        set arg = WGL_TrimCommandArgument(SubString(s, 11, StringLength(s)))
+    endif
+    set arg = StringCase(arg, false)
+    if arg == "" then
+        call DisplayTextToPlayer(p, 0, 0, "蛋刀地形模式：" + WGL_TerrainModeName(WGL_TERRAIN_MODES[playerId]))
+        return
+    endif
+    if arg == "stop" then
+        set mode = WGL_TERRAIN_MODE_STOP
+    elseif arg == "route" then
+        set mode = WGL_TERRAIN_MODE_ROUTE
+    elseif arg == "through" then
+        set mode = WGL_TERRAIN_MODE_THROUGH
+    else
+        call DisplayTextToPlayer(p, 0, 0, "用法：wgl terrain [stop|route|through]")
+        return
+    endif
+    if playerId >= 0 and playerId < WGL_MAX_PLAYERS then
+        set WGL_TERRAIN_MODES[playerId] = mode
+        call DisplayTextToPlayer(p, 0, 0, "蛋刀地形模式已切换为：" + WGL_TerrainModeName(mode))
+    endif
+endfunction
+
+function WGL_InitTerrainModes takes nothing returns nothing
+    local integer i = 0
+    loop
+        exitwhen i >= WGL_MAX_PLAYERS
+        set WGL_TERRAIN_MODES[i] = WGL_TERRAIN_MODE_STOP
+        set i = i + 1
+    endloop
+endfunction
+
+function WGL_RegisterTerrainCommands takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    local integer i = 0
+    loop
+        exitwhen i >= WGL_MAX_PLAYERS
+        call TriggerRegisterPlayerChatEvent(t, Player(i), "wgl terrain", false)
+        set i = i + 1
+    endloop
+    call TriggerAddAction(t, function WGL_OnTerrainCommand)
+    set WGL_COMMAND_TRIGGER = t
+    set t = null
+endfunction
+
 function WGL_ChargeTick takes nothing returns nothing
     local timer t = GetExpiredTimer()
     local integer timerId = GetHandleId(t)
@@ -848,6 +1026,16 @@ function WGL_ChargeTick takes nothing returns nothing
     local real x
     local real y
     local boolean sealedCharge = LoadInteger(WGL_CHARGE_HT, timerId, 11) != 0
+    local integer terrainMode = LoadInteger(WGL_CHARGE_HT, timerId, 13)
+    local integer routeSide
+    local real targetX
+    local real targetY
+    local real preferredAngle
+    local real chosenAngle
+    local real remaining
+    local real moveStep
+    local real distanceToTarget
+    local boolean routeFinished = false
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
         call WGL_FinishCharge(t)
         set caster = null
@@ -881,11 +1069,72 @@ function WGL_ChargeTick takes nothing returns nothing
     if traveled > chargeDistance then
         set traveled = chargeDistance
     endif
-    set x = startX + traveled * Cos(angle)
-    set y = startY + traveled * Sin(angle)
     set previousX = GetUnitX(caster)
     set previousY = GetUnitY(caster)
-    call WGL_BreakTreesOnPath(previousX, previousY, x, y)
+    if terrainMode == WGL_TERRAIN_MODE_ROUTE then
+        set routeSide = LoadInteger(WGL_CHARGE_HT, timerId, 15)
+        set targetX = startX + chargeDistance * Cos(angle)
+        set targetY = startY + chargeDistance * Sin(angle)
+        set distanceToTarget = SquareRoot((targetX - previousX) * (targetX - previousX) + (targetY - previousY) * (targetY - previousY))
+        if distanceToTarget <= 0.5 then
+            call WGL_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        set remaining = chargeDistance - I2R(step - 1) * WGL_CHARGE_STEP
+        if remaining <= 0.0 then
+            call WGL_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        set moveStep = RMinBJ(WGL_CHARGE_STEP, RMinBJ(remaining, distanceToTarget))
+        if moveStep <= 0.001 then
+            call WGL_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        if distanceToTarget <= moveStep + 0.001 then
+            set routeFinished = true
+        endif
+        set preferredAngle = Atan2(targetY - previousY, targetX - previousX)
+        set chosenAngle = WGL_FindRouteAngle(previousX, previousY, preferredAngle, routeSide, moveStep)
+        if chosenAngle > 900.0 then
+            call WGL_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        set routeSide = WGL_RouteSide(preferredAngle, chosenAngle)
+        set x = previousX + moveStep * Cos(chosenAngle)
+        set y = previousY + moveStep * Sin(chosenAngle)
+        call WGL_BreakTreesOnPath(previousX, previousY, x, y)
+        if IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) then
+            call WGL_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        call SaveInteger(WGL_CHARGE_HT, timerId, 15, routeSide)
+    else
+        set x = startX + traveled * Cos(angle)
+        set y = startY + traveled * Sin(angle)
+        call WGL_BreakTreesOnPath(previousX, previousY, x, y)
+        if terrainMode != WGL_TERRAIN_MODE_THROUGH and IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) then
+            call WGL_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+    endif
     call SetUnitX(caster, x)
     call SetUnitY(caster, y)
     call WGL_CreateAfterimage(caster, x, y)
@@ -907,7 +1156,7 @@ function WGL_ChargeTick takes nothing returns nothing
     endloop
     call DestroyGroup(candidates)
     call SaveInteger(WGL_CHARGE_HT, timerId, 2, step)
-    if traveled >= chargeDistance then
+    if traveled >= chargeDistance or routeFinished then
         call WGL_FinishCharge(t)
     endif
     set candidates = null
@@ -1038,6 +1287,8 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
         call SaveInteger(WGL_CHARGE_HT, timerId, 11, 0)
     endif
     call SaveInteger(WGL_CHARGE_HT, timerId, 12, abilityId)
+    call SaveInteger(WGL_CHARGE_HT, timerId, 13, WGL_GetTerrainMode(caster))
+    call SaveInteger(WGL_CHARGE_HT, timerId, 15, 0)
     call SetUnitPathing(caster, false)
     call SetUnitFacingTimed(caster, angle * bj_RADTODEG, 0.0)
     if WGL_ITEM_ACTIVE then
@@ -1212,6 +1463,8 @@ function WGL_Init takes nothing returns nothing
     call TimerStart(WGL_COOLDOWN_CLOCK, 8640000.0, false, function WGL_CooldownClockTick)
     set WGL_FADE_TIMER = CreateTimer()
     call WGL_InitDummyTable()
+    call WGL_InitTerrainModes()
+    call WGL_RegisterTerrainCommands()
     set itemTrigger = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(itemTrigger, EVENT_PLAYER_UNIT_PICKUP_ITEM)
     call TriggerAddAction(itemTrigger, function WGL_OnItemEvent)

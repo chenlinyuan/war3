@@ -968,7 +968,10 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             'IssueImmediateOrder(caster, "stop")',
             warglaive,
         )
-        self.assertIn("if traveled >= chargeDistance then", warglaive)
+        self.assertIn(
+            "if traveled >= chargeDistance or routeFinished then",
+            warglaive,
+        )
         warglaive_globals = (
             ROOT / "scripts" / "warglaive" / "g.j"
         ).read_text(encoding="utf-8")

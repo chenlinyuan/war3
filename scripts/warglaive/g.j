@@ -6,6 +6,7 @@
     trigger WGL_GROWTH_TRIGGER = null
     trigger WGL_LEVEL_TRIGGER = null
     trigger WGL_JUDGMENT_TRIGGER = null
+    trigger WGL_COMMAND_TRIGGER = null
     hashtable WGL_FX_HT = null
     hashtable WGL_CHARGE_HT = null
     hashtable WGL_CASTER_HT = null
@@ -30,6 +31,14 @@
     real WGL_CHARGE_INTERVAL = 0.05
     real WGL_CHARGE_RADIUS = 150.0
     real WGL_CHARGE_COOLDOWN = 16.0
+    integer WGL_TERRAIN_MODE_STOP = 0
+    integer WGL_TERRAIN_MODE_ROUTE = 1
+    integer WGL_TERRAIN_MODE_THROUGH = 2
+    integer WGL_MAX_PLAYERS = 24
+    integer array WGL_TERRAIN_MODES
+    real WGL_ROUTE_CLEARANCE = 32.0
+    real WGL_ROUTE_TURN_45 = 0.785398163
+    real WGL_ROUTE_TURN_90 = 1.570796327
     integer WGL_SEALED_CHARGE_ABILITY = 'A190'
     integer WGL_SEALED_STUN_ABILITY = 'A192'
     integer WGL_SEALED_AGILITY_ABILITY = 'A183'

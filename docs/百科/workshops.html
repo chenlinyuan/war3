@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="六座宝库、秘石合成、部署核心和工程终端。">
+  <title>宝库与工程 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html">百科首页</a>
+<a href="quick-start.html">快速上手</a>
+<a href="modules.html">功能与依赖</a>
+<a href="talents.html">天赋图鉴</a>
+<a href="equipment.html">神器与装备</a>
+<a href="workshops.html" class="is-current" aria-current="page">宝库与工程</a>
+<a href="reference.html">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="page-intro">
+  <p class="eyebrow">TREASURY & ENGINEERING</p>
+  <h1>从基础商品到四翼的六座宝库</h1>
+  <p class="lead">宝库、秘石合成和工程终端构成游戏内长期成长链路。部署核心只负责把建造入口交给规划师，实际建造仍使用原版放置交互。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">六座宝库</p>
+    <h2>四座物品宝库，两座配方宝库</h2>
+  </div>
+  <div class="shop-grid">
+    <article class="shop-card"><span>01</span><h3>初级宝库</h3><p>提供开局即可使用的基础属性与功能物品。</p></article>
+    <article class="shop-card"><span>02</span><h3>中级宝库</h3><p>汇集鞋子、护符、戒指与多色元素宝珠。</p></article>
+    <article class="shop-card"><span>03</span><h3>高级宝库</h3><p>提供更成熟的中后期物品与队伍增益。</p></article>
+    <article class="shop-card"><span>04</span><h3>终极宝库</h3><p>提供高阶装备、属性书、重修之书与天赋重修之书。</p></article>
+    <article class="shop-card shop-card-accent"><span>05</span><h3>进阶配方宝库</h3><p>展示同类升阶与混合终阶公式，并提供秘石。</p></article>
+    <article class="shop-card shop-card-accent"><span>06</span><h3>神器合成宝库</h3><p>展示最终材料与四翼公式，并提供秘石。</p></article>
+  </div>
+</section>
+
+<section class="section-block split-section">
+  <div>
+    <p class="eyebrow">部署入口</p>
+    <h2>宝库部署核心与规划师</h2>
+  </div>
+  <div class="prose-card">
+    <p><code>宝库部署核心</code>可移动、可丢弃，使用后选择永久规划师；没有现成规划师时会在英雄身边创建。规划师使用原版建造列表和放置预览，直接提供六座宝库，不改变原版建筑的落点与建造交互。</p>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">秘石合成</p>
+    <h2>一次只处理一个标准六格配方</h2>
+  </div>
+  <div class="rule-grid">
+    <article class="rule-card"><span>六格</span><p>点击秘石时只扫描英雄的标准六格物品栏；扩展背包与装备栏不参与材料匹配。</p></article>
+    <article class="rule-card"><span>五件</span><p>每个配方最多使用 5 件材料；秘石本身不能继续作为材料。</p></article>
+    <article class="rule-card"><span>一次</span><p>一次使用只执行一个配方；材料不足或没有匹配时不消耗秘石。</p></article>
+    <article class="rule-card"><span>四翼</span><p>四翼公式同时写入任务日志；同一英雄已经拥有对应翅膀时，会跳过该公式。</p></article>
+  </div>
+  <div class="recipe-examples">
+    <div><span>升阶</span><strong>优越之戒 ×2 → 贵族头环</strong></div>
+    <div><span>武器</span><strong>攻击之爪+4 ×2 → 攻击之爪+8</strong></div>
+    <div><span>终阶</span><strong>巨人力量腰带 + 奎尔萨拉斯之靴 → 勇气头盔</strong></div>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">工程终端</p>
+    <h2>一条天赋路线，带来长期工程能力</h2>
+  </div>
+  <div class="card-grid card-grid-three">
+    <article class="info-card"><h3>Alpha 工程终端</h3><p>神器契约第 2 层 T502 发放，解锁 Delta 与 Alpha 工程科技，并召唤 Alpha 工程机器人。</p></article>
+    <article class="info-card"><h3>卓越工程终端</h3><p>选择 T503 后，持有 Alpha 终端时原位升级，开放更高阶工程科技与卓越机器人。</p></article>
+    <article class="info-card"><h3>战略设施</h3><p>工程机器人可建造自定义金矿与威能之泉，完工后沿用对应原版设施能力。</p></article>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">工程资源</p>
+    <h2>按地图经济选择资源模式</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>模式</th><th>规则</th><th>适用情况</th></tr></thead>
+      <tbody>
+        <tr><td>自动检测</td><td>读取源地图可用资源。</td><td>默认推荐。</td></tr>
+        <tr><td>金币 + 木材</td><td>工程塔与科技同时消耗两种资源。</td><td>源地图保留完整双资源经济。</td></tr>
+        <tr><td>仅金币</td><td>木材需求按 1:2 折算为金币。</td><td>没有木材或希望统一为单资源。</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<aside class="callout callout-info"><strong>运行期排障日志默认关闭</strong><p>战役掉落与工程终端的运行期日志会增加磁盘写入。仅在排查具体问题时打开，完成后再关闭。</p></aside>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

@@ -103,6 +103,7 @@ class CampaignDropProfile:
 class CampaignDropBundle:
     root: Path
     manifest: Path
+    debug_logging: bool
     campaign_level_cap: int
     profiles: tuple[CampaignDropProfile, ...]
     object_sources: dict[str, Path]
@@ -333,8 +334,32 @@ function WED_QualityName takes integer tier returns string
     endif
     return "orange"
 endfunction
+"""
 
-function WED_CreateCampaignDrop takes integer tier, real x, real y, string source, string reason, unit victim, integer chance, integer roll returns nothing
+
+def _campaign_create_drop_function(*, debug_logging: bool) -> str:
+    if not debug_logging:
+        return r"""function WED_CreateCampaignDrop takes integer tier, real x, real y, string source, string reason, unit victim, integer chance, integer roll returns nothing
+    local integer ident = 0
+    local item it = null
+    if tier == 1 then
+        set ident = WED_POOL_WHITE[GetRandomInt(0, WED_POOL_WHITE_COUNT - 1)]
+    elseif tier == 2 then
+        set ident = WED_POOL_GREEN[GetRandomInt(0, WED_POOL_GREEN_COUNT - 1)]
+    elseif tier == 3 then
+        set ident = WED_POOL_BLUE[GetRandomInt(0, WED_POOL_BLUE_COUNT - 1)]
+    elseif tier == 4 then
+        set ident = WED_POOL_PURPLE[GetRandomInt(0, WED_POOL_PURPLE_COUNT - 1)]
+    else
+        set ident = WED_POOL_ORANGE[GetRandomInt(0, WED_POOL_ORANGE_COUNT - 1)]
+    endif
+    if ident != 0 then
+        set it = CreateItem(ident, x, y)
+    endif
+    set it = null
+endfunction
+"""
+    return r"""function WED_CreateCampaignDrop takes integer tier, real x, real y, string source, string reason, unit victim, integer chance, integer roll returns nothing
     local integer ident = 0
     local integer victimId = 0
     local integer victimLevel = 0
@@ -380,6 +405,39 @@ function WED_CreateCampaignDrop takes integer tier, real x, real y, string sourc
     set it = null
 endfunction
 """
+
+
+def _remove_lines_containing(text: str, markers: tuple[str, ...]) -> str:
+    return "\n".join(
+        line
+        for line in text.splitlines()
+        if not any(marker in line for marker in markers)
+    ) + "\n"
+
+
+def _strip_campaign_logging(script: str) -> str:
+    """Remove file-log code without touching campaign drop gameplay."""
+    script = _remove_lines_containing(
+        script,
+        (
+            "call WED_LogAppend(",
+            "call WED_LogFlushNow()",
+            "WED_LOG_",
+            "WED_STAT_",
+        ),
+    )
+    for forbidden in (
+        "WED_Log",
+        "WED_LOG_",
+        "WED_STAT_",
+        "PreloadGenEnd",
+        "ALAS-DropLog",
+    ):
+        if forbidden in script:
+            raise ValueError(
+                "campaign drops: disabled logging remains: " + forbidden
+            )
+    return script.rstrip() + "\n"
 
 
 def _text(value: object) -> str:
@@ -706,6 +764,8 @@ def _pool_globals(
     counts: dict[str, int],
     level_cap: int,
     campaign: CampaignDropProfile | None = None,
+    *,
+    debug_logging: bool = False,
 ) -> str:
     lines = [
         "integer array WED_POOL_WHITE",
@@ -738,25 +798,29 @@ def _pool_globals(
                 str(value) for value in campaign.hero_boss_weights
             ),
             "hashtable WED_HERO_DROPS = null",
-            'string WED_LOG_FILE = "ALAS-DropLog-%d.txt"'
-            % campaign.chapter_index,
-            "integer WED_LOG_SIZE = 2048",
-            "integer WED_LOG_SEQ = 0",
-            "integer WED_LOG_NEXT = 0",
-            "integer WED_LOG_COUNT = 0",
-            "boolean WED_LOG_DIRTY = false",
-            "string array WED_LOG_LINES",
-            "timer WED_LOG_CLOCK = null",
-            "timer WED_LOG_TIMER = null",
-            "integer WED_LOG_CHAPTER = %d" % campaign.chapter_index,
-            "integer WED_LOG_CHAPTER_COUNT = %d" % campaign.chapter_count,
-            "integer WED_STAT_NEUTRAL_KILLS = 0",
-            "integer WED_STAT_NEUTRAL_DROPS = 0",
-            "integer WED_STAT_HERO_KILLS = 0",
-            "integer WED_STAT_HERO_DROPS = 0",
-            "integer WED_STAT_DROPS_TOTAL = 0",
-            "integer WED_STAT_CREATE_FAIL = 0",
         ])
+        if debug_logging:
+            lines.extend([
+                'string WED_LOG_FILE = "ALAS-DropLog-%d.txt"'
+                % campaign.chapter_index,
+                "integer WED_LOG_SIZE = 2048",
+                "integer WED_LOG_SEQ = 0",
+                "integer WED_LOG_NEXT = 0",
+                "integer WED_LOG_COUNT = 0",
+                "boolean WED_LOG_DIRTY = false",
+                "string array WED_LOG_LINES",
+                "timer WED_LOG_CLOCK = null",
+                "timer WED_LOG_TIMER = null",
+                "integer WED_LOG_CHAPTER = %d" % campaign.chapter_index,
+                "integer WED_LOG_CHAPTER_COUNT = %d"
+                % campaign.chapter_count,
+                "integer WED_STAT_NEUTRAL_KILLS = 0",
+                "integer WED_STAT_NEUTRAL_DROPS = 0",
+                "integer WED_STAT_HERO_KILLS = 0",
+                "integer WED_STAT_HERO_DROPS = 0",
+                "integer WED_STAT_DROPS_TOTAL = 0",
+                "integer WED_STAT_CREATE_FAIL = 0",
+            ])
     return "\n".join(lines) + "\n"
 
 
@@ -896,15 +960,22 @@ endfunction
 def _campaign_script_functions(
     pools: dict[str, list[str]],
     profile: CampaignDropProfile,
+    *,
+    debug_logging: bool = False,
 ) -> str:
     common = _script_functions(pools).split(
         "function WED_OnDeath",
         1,
     )[0]
-    return (
+    script = (
         common
         + _neutral_quality_ladder_functions()
-        + _campaign_logging_functions()
+        + (
+            _campaign_logging_functions()
+            if debug_logging
+            else ""
+        )
+        + _campaign_create_drop_function(debug_logging=debug_logging)
         + _weighted_roll_function("WED_HeroTier", profile.hero_weights)
         + _weighted_roll_function(
             "WED_HeroBossTier",
@@ -1023,6 +1094,9 @@ function WED_Init takes nothing returns nothing
 endfunction
 """
     )
+    if not debug_logging:
+        script = _strip_campaign_logging(script)
+    return script
 
 
 def _prepare_art(
@@ -1110,6 +1184,7 @@ def prepare_campaign_bundle(
     *,
     import_art: bool = True,
     game_root: Path | None = None,
+    debug_logging: bool = False,
 ) -> CampaignDropBundle:
     if not chapters:
         raise ValueError("campaign drops: campaign has no chapters")
@@ -1243,11 +1318,16 @@ def prepare_campaign_bundle(
                         counts,
                         campaign_level_cap,
                         profile,
+                        debug_logging=debug_logging,
                     ),
                     encoding="utf-8",
                 )
                 (script_dir / "f.j").write_text(
-                    _campaign_script_functions(pools, profile),
+                    _campaign_script_functions(
+                        pools,
+                        profile,
+                        debug_logging=debug_logging,
+                    ),
                     encoding="utf-8",
                 )
                 (script_dir / "m.j").write_text(
@@ -1270,6 +1350,7 @@ def prepare_campaign_bundle(
         json.dumps(
             {
                 "source": str(source),
+                "debug_logging": debug_logging,
                 "campaign_level_cap": campaign_level_cap,
                 "object_bundle": {
                     "catalog": str(object_bundle.catalog_path),
@@ -1336,6 +1417,7 @@ def prepare_campaign_bundle(
     return CampaignDropBundle(
         root=root,
         manifest=manifest,
+        debug_logging=debug_logging,
         campaign_level_cap=campaign_level_cap,
         profiles=tuple(profiles),
         object_sources=object_bundle.object_sources,
@@ -1458,6 +1540,7 @@ def load_campaign_manifest(manifest: Path) -> CampaignDropBundle:
     return CampaignDropBundle(
         root=root,
         manifest=manifest.resolve(),
+        debug_logging=bool(data.get("debug_logging", True)),
         campaign_level_cap=int(
             data.get(
                 "campaign_level_cap",
@@ -1825,18 +1908,9 @@ def verify_campaign_bundle(
                 "WED_HERO_WEIGHTS",
                 "WED_HERO_BOSS_WEIGHTS",
                 "GetUnitLevel(victim) >= WED_HERO_BOSS_LEVEL",
-                "function WED_LogAppend",
                 "function WED_CreateCampaignDrop",
                 "function WED_NeutralQuality",
-                "event=INIT version=drop-log-v3",
-                "event=ROLL source=neutral",
-                "event=ROLL source=enemy_hero",
                 "reason=hero_first_kill",
-                "event=DROP source=",
-                "PreloadGenEnd(WED_LOG_FILE)",
-                "originalMapDrops=not_attributed",
-                "oneItemPerKill=true",
-                "heroFirstKill=true",
             )
             for marker in required:
                 if marker not in script:
@@ -1844,6 +1918,36 @@ def verify_campaign_bundle(
                         "campaign drops: %s missing %s"
                         % (profile.chapter, marker)
                     )
+            if bundle.debug_logging:
+                for marker in (
+                    "function WED_LogAppend",
+                    "event=INIT version=drop-log-v3",
+                    "event=ROLL source=neutral",
+                    "event=ROLL source=enemy_hero",
+                    "event=DROP source=",
+                    "PreloadGenEnd(WED_LOG_FILE)",
+                    "originalMapDrops=not_attributed",
+                    "oneItemPerKill=true",
+                    "heroFirstKill=true",
+                ):
+                    if marker not in script:
+                        raise ValueError(
+                            "campaign drops: %s missing debug log marker %s"
+                            % (profile.chapter, marker)
+                        )
+            else:
+                for marker in (
+                    "WED_Log",
+                    "WED_LOG_",
+                    "WED_STAT_",
+                    "PreloadGenEnd",
+                    "ALAS-DropLog",
+                ):
+                    if marker in script:
+                        raise ValueError(
+                            "campaign drops: %s debug logging remains: %s"
+                            % (profile.chapter, marker)
+                        )
             if "WED_HeroOrangeChance" in script:
                 raise ValueError(
                     "campaign drops: %s still uses a second orange roll"

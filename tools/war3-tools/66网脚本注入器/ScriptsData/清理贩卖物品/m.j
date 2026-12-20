@@ -1,1 +1,0 @@
-call InitTrig_QC()

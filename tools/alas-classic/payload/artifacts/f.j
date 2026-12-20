@@ -56,7 +56,7 @@ function AC_HasItem takes unit u, integer itemId returns boolean
 endfunction
 
 function AC_WingIndex takes integer itemId returns integer
-    local integer i = 0
+    local integer i = 1
     loop
         exitwhen i >= AC_WING_COUNT
         if AC_WING_ITEMS[i] == itemId then
@@ -72,7 +72,10 @@ function AC_HasManagedEquipment takes unit u returns boolean
     if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
         return false
     endif
-    if AC_HasItem(u, AC_HAND_ITEM) or AC_HasItem(u, AC_FROST_ITEM) then
+    if AC_HasItem(u, AC_HAND_ITEM) or AC_HasItem(u, AC_FROST_ITEM) or AC_HasItem(u, AC_WARGLAIVE_ITEM) then
+        return true
+    endif
+    if AC_HasItem(u, AC_TERMINAL_ITEM) or AC_HasItem(u, AC_EXCELLENT_TERMINAL_ITEM) then
         return true
     endif
     loop
@@ -83,6 +86,91 @@ function AC_HasManagedEquipment takes unit u returns boolean
         set i = i + 1
     endloop
     return false
+endfunction
+
+function AC_PlayerHasExcellentTerminal takes player p returns boolean
+    local group g = CreateGroup()
+    local unit u
+    call GroupEnumUnitsOfPlayer(g, p, null)
+    loop
+        set u = FirstOfGroup(g)
+        exitwhen u == null
+        call GroupRemoveUnit(g, u)
+        if AC_HasItem(u, AC_EXCELLENT_TERMINAL_ITEM) then
+            call DestroyGroup(g)
+            set g = null
+            set u = null
+            return true
+        endif
+    endloop
+    call DestroyGroup(g)
+    set g = null
+    set u = null
+    return false
+endfunction
+
+function AC_SyncEngineeringAuthorization takes player p returns nothing
+    local integer allowed = 0
+    local integer playerId
+    if p == null then
+        return
+    endif
+    set playerId = GetPlayerId(p)
+    if AC_PlayerHasExcellentTerminal(p) then
+        set allowed = 1
+        set AC_ENGINEERING_AUTH_ACTIVE[playerId] = true
+    elseif not AC_ENGINEERING_AUTH_ACTIVE[playerId] then
+        return
+    else
+        set AC_ENGINEERING_AUTH_ACTIVE[playerId] = false
+    endif
+    call SetPlayerTechMaxAllowed(p, AC_ENGINEERING_AUTH_TECH, 1)
+    call SetPlayerTechResearched(p, AC_ENGINEERING_AUTH_TECH, allowed)
+    call SetPlayerTechMaxAllowed(p, AC_ENGINEERING_SIGMA_TECH, allowed)
+    call SetPlayerTechMaxAllowed(p, AC_ENGINEERING_EXCELLENT_TECH, allowed)
+    call SetPlayerTechMaxAllowed(p, AC_ENGINEERING_OMEGA_TECH, allowed)
+    set p = null
+endfunction
+
+function AC_ClearWarglaiveStack takes unit u returns nothing
+    local integer unitId
+    local timer t
+    if u == null or AC_WGL_STACK_TABLE == null then
+        return
+    endif
+    set unitId = GetHandleId(u)
+    set t = LoadTimerHandle(AC_WGL_STACK_TABLE, unitId, 1)
+    if t != null then
+        call PauseTimer(t)
+        call FlushChildHashtable(AC_WGL_STACK_TIMER_TABLE, GetHandleId(t))
+        call DestroyTimer(t)
+    endif
+    call FlushChildHashtable(AC_WGL_STACK_TABLE, unitId)
+    if GetUnitTypeId(u) != 0 and GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) > 0 then
+        call SetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK, 1)
+    endif
+    set t = null
+endfunction
+
+function AC_WarglaiveSyncUnit takes unit u returns nothing
+    local boolean hasItem
+    if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
+        return
+    endif
+    set hasItem = AC_HasItem(u, AC_WARGLAIVE_ITEM)
+    if hasItem then
+        if GetUnitAbilityLevel(u, AC_WARGLAIVE_BOOK) == 0 then
+            call UnitAddAbility(u, AC_WARGLAIVE_BOOK)
+            call UnitMakeAbilityPermanent(u, true, AC_WARGLAIVE_BOOK)
+        endif
+        call SetPlayerAbilityAvailable(GetOwningPlayer(u), AC_WARGLAIVE_BOOK, false)
+    else
+        call AC_ClearWarglaiveStack(u)
+        if GetUnitAbilityLevel(u, AC_WARGLAIVE_BOOK) > 0 then
+            call UnitMakeAbilityPermanent(u, false, AC_WARGLAIVE_BOOK)
+            call UnitRemoveAbility(u, AC_WARGLAIVE_BOOK)
+        endif
+    endif
 endfunction
 
 function AC_TrackUnit takes unit u returns nothing
@@ -149,6 +237,8 @@ function AC_SyncUnit takes unit u returns nothing
         set i = i + 1
     endloop
     call AC_FingerSync(u)
+    call AC_WarglaiveSyncUnit(u)
+    call AC_SyncEngineeringAuthorization(GetOwningPlayer(u))
     call AC_TrackUnit(u)
 endfunction
 
@@ -346,6 +436,350 @@ function AC_ShowTimedEffect takes string path, real x, real y, real duration ret
     call TimerStart(t, duration, false, function AC_DestroyTimedEffect)
     set fx = null
     set t = null
+endfunction
+
+function AC_ShowWarglaiveGrowthText takes unit u returns nothing
+    local texttag tt = CreateTextTag()
+    call SetTextTagText(tt, "埃辛诺斯战刃·邪魂淬炼：敏捷 +1", 0.023)
+    call SetTextTagPosUnit(tt, u, 96.0)
+    call SetTextTagColor(tt, 120, 255, 140, 255)
+    call SetTextTagVelocity(tt, 0.0, 0.035)
+    call SetTextTagPermanent(tt, false)
+    call SetTextTagLifespan(tt, 1.2)
+    call SetTextTagFadepoint(tt, 0.8)
+    call SetTextTagVisibility(tt, GetLocalPlayer() == GetOwningPlayer(u))
+    set tt = null
+endfunction
+
+function AC_WarglaiveStackTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local integer unitId = LoadInteger(AC_WGL_STACK_TIMER_TABLE, timerId, 0)
+    local unit u = LoadUnitHandle(AC_WGL_STACK_TABLE, unitId, 0)
+    local real remaining
+    if u == null or GetUnitTypeId(u) == 0 or GetWidgetLife(u) <= 0.405 then
+        if u != null and GetUnitTypeId(u) != 0 and GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) > 0 then
+            call SetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK, 1)
+        endif
+        call FlushChildHashtable(AC_WGL_STACK_TIMER_TABLE, timerId)
+        call FlushChildHashtable(AC_WGL_STACK_TABLE, unitId)
+        call DestroyTimer(t)
+    else
+        set remaining = LoadReal(AC_WGL_STACK_TABLE, unitId, 3) - 0.10
+        if remaining <= 0.0 then
+            if GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) > 0 then
+                call SetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK, 1)
+            endif
+            call FlushChildHashtable(AC_WGL_STACK_TIMER_TABLE, timerId)
+            call FlushChildHashtable(AC_WGL_STACK_TABLE, unitId)
+            call DestroyTimer(t)
+        else
+            call SaveReal(AC_WGL_STACK_TABLE, unitId, 3, remaining)
+        endif
+    endif
+    set u = null
+    set t = null
+endfunction
+
+function AC_WarglaiveAddStack takes unit u returns nothing
+    local integer unitId
+    local integer stacks
+    local timer t
+    if u == null or GetUnitTypeId(u) == 0 or not AC_HasItem(u, AC_WARGLAIVE_ITEM) then
+        return
+    endif
+    set unitId = GetHandleId(u)
+    set stacks = LoadInteger(AC_WGL_STACK_TABLE, unitId, 2) + 1
+    if stacks > AC_WGL_STACK_MAX then
+        set stacks = AC_WGL_STACK_MAX
+    endif
+    if GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) == 0 then
+        call AC_WarglaiveSyncUnit(u)
+    endif
+    if GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) > 0 then
+        call SetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK, stacks + 1)
+    endif
+    call SaveUnitHandle(AC_WGL_STACK_TABLE, unitId, 0, u)
+    call SaveInteger(AC_WGL_STACK_TABLE, unitId, 2, stacks)
+    call SaveReal(AC_WGL_STACK_TABLE, unitId, 3, AC_WGL_STACK_DURATION)
+    set t = LoadTimerHandle(AC_WGL_STACK_TABLE, unitId, 1)
+    if t == null then
+        set t = CreateTimer()
+        call SaveTimerHandle(AC_WGL_STACK_TABLE, unitId, 1, t)
+        call SaveInteger(AC_WGL_STACK_TIMER_TABLE, GetHandleId(t), 0, unitId)
+        call TimerStart(t, 0.10, true, function AC_WarglaiveStackTick)
+    endif
+    set t = null
+endfunction
+
+function AC_WarglaiveIsChargeTarget takes unit caster, unit target returns boolean
+    if target == null or GetUnitTypeId(target) == 0 then
+        return false
+    endif
+    if target == caster or GetWidgetLife(target) <= 0.405 then
+        return false
+    endif
+    if not IsUnitEnemy(target, GetOwningPlayer(caster)) then
+        return false
+    endif
+    return not IsUnitType(target, UNIT_TYPE_STRUCTURE)
+endfunction
+
+function AC_WarglaiveFinishCharge takes timer t returns nothing
+    local integer timerId = GetHandleId(t)
+    local integer unitId
+    local unit caster = LoadUnitHandle(AC_WGL_CHARGE_TABLE, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_WGL_CHARGE_TABLE, timerId, 1)
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        set unitId = GetHandleId(caster)
+        if LoadTimerHandle(AC_WGL_CASTER_TABLE, unitId, 0) == t then
+            call FlushChildHashtable(AC_WGL_CASTER_TABLE, unitId)
+        endif
+        call PauseUnit(caster, false)
+        call SetUnitPathing(caster, true)
+        call IssueImmediateOrder(caster, "stop")
+        call ResetUnitAnimation(caster)
+    endif
+    if hitGroup != null then
+        call DestroyGroup(hitGroup)
+    endif
+    call FlushChildHashtable(AC_WGL_CHARGE_TABLE, timerId)
+    call DestroyTimer(t)
+    set caster = null
+    set hitGroup = null
+endfunction
+
+function AC_WarglaiveChargeTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_WGL_CHARGE_TABLE, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_WGL_CHARGE_TABLE, timerId, 1)
+    local group candidates
+    local unit victim
+    local integer step = LoadInteger(AC_WGL_CHARGE_TABLE, timerId, 2)
+    local real startX = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 3)
+    local real startY = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 4)
+    local real angle = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 5)
+    local real damage = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 6)
+    local real chargeDistance = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 7)
+    local real traveled
+    local real x
+    local real y
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or not AC_HasItem(caster, AC_WARGLAIVE_ITEM) then
+        call AC_WarglaiveFinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    if not IsUnitPaused(caster) or IsUnitType(caster, UNIT_TYPE_STUNNED) then
+        call AC_WarglaiveFinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    set step = step + 1
+    set traveled = I2R(step) * AC_WGL_CHARGE_STEP
+    if traveled > chargeDistance then
+        set traveled = chargeDistance
+    endif
+    set x = startX + traveled * Cos(angle)
+    set y = startY + traveled * Sin(angle)
+    call SetUnitX(caster, x)
+    call SetUnitY(caster, y)
+    call SetUnitFacing(caster, angle * bj_RADTODEG)
+    call AC_ShowTimedEffect("StormfallRed.mdx", x, y, 0.55)
+    set candidates = CreateGroup()
+    call GroupEnumUnitsInRange(candidates, x, y, AC_WGL_CHARGE_RADIUS, null)
+    loop
+        set victim = FirstOfGroup(candidates)
+        exitwhen victim == null
+        call GroupRemoveUnit(candidates, victim)
+        if not IsUnitInGroup(victim, hitGroup) and AC_WarglaiveIsChargeTarget(caster, victim) then
+            call GroupAddUnit(hitGroup, victim)
+            call AC_WarglaiveAddStack(caster)
+            call UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
+            call AC_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+        endif
+    endloop
+    call DestroyGroup(candidates)
+    call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 2, step)
+    if traveled >= chargeDistance then
+        call AC_WarglaiveFinishCharge(t)
+    endif
+    set candidates = null
+    set victim = null
+    set caster = null
+    set hitGroup = null
+    set t = null
+endfunction
+
+function AC_WarglaiveStartCharge takes unit caster, real targetX, real targetY returns nothing
+    local integer unitId
+    local integer timerId
+    local timer previous
+    local timer t
+    local group hitGroup
+    local real startX
+    local real startY
+    local real dx
+    local real dy
+    local real angle
+    local real chargeDistance
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        return
+    endif
+    if not AC_HasItem(caster, AC_WARGLAIVE_ITEM) then
+        return
+    endif
+    set unitId = GetHandleId(caster)
+    set previous = LoadTimerHandle(AC_WGL_CASTER_TABLE, unitId, 0)
+    if previous != null then
+        set previous = null
+        return
+    endif
+    call PlaySound("Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.wav")
+    set startX = GetUnitX(caster)
+    set startY = GetUnitY(caster)
+    set dx = targetX - startX
+    set dy = targetY - startY
+    if dx * dx + dy * dy < 1.0 then
+        set angle = GetUnitFacing(caster) * bj_DEGTORAD
+    else
+        set angle = Atan2(dy, dx)
+    endif
+    set t = CreateTimer()
+    set timerId = GetHandleId(t)
+    set hitGroup = CreateGroup()
+    call SaveUnitHandle(AC_WGL_CHARGE_TABLE, timerId, 0, caster)
+    call SaveGroupHandle(AC_WGL_CHARGE_TABLE, timerId, 1, hitGroup)
+    call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 2, 0)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 3, startX)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 4, startY)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 5, angle)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 6, I2R(GetHeroAgi(caster, true)) * AC_WGL_CHARGE_DAMAGE_MULT)
+    set chargeDistance = RMinBJ(AC_WGL_CHARGE_MAX_DISTANCE, AC_WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * AC_WGL_CHARGE_AGI_MULT)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 7, chargeDistance)
+    call SaveTimerHandle(AC_WGL_CASTER_TABLE, unitId, 0, t)
+    call SetUnitPathing(caster, false)
+    call SetUnitFacing(caster, angle * bj_RADTODEG)
+    call SetUnitAnimation(caster, "attack slam")
+    call PauseUnit(caster, true)
+    call TimerStart(t, AC_WGL_CHARGE_INTERVAL, true, function AC_WarglaiveChargeTick)
+    set previous = null
+    set t = null
+    set hitGroup = null
+endfunction
+
+function AC_OnWarglaiveCharge takes nothing returns nothing
+    if GetSpellAbilityId() != AC_WARGLAIVE_CHARGE then
+        return
+    endif
+    call AC_WarglaiveStartCharge(GetTriggerUnit(), GetSpellTargetX(), GetSpellTargetY())
+endfunction
+
+function AC_WarglaiveJudgment takes unit attacker, unit victim returns nothing
+    local group scan = CreateGroup()
+    local group targets = CreateGroup()
+    local unit target
+    local player owner = GetOwningPlayer(attacker)
+    local real startX = GetUnitX(attacker)
+    local real startY = GetUnitY(attacker)
+    local real targetX = GetUnitX(victim)
+    local real targetY = GetUnitY(victim)
+    local real dx = targetX - startX
+    local real dy = targetY - startY
+    local real distance = SquareRoot(dx * dx + dy * dy)
+    local real dirX
+    local real dirY
+    local real relX
+    local real relY
+    local real forward
+    local real lateral
+    local real damage = AC_WGL_JUDGMENT_BASE_DAMAGE + I2R(GetHeroAgi(attacker, true))
+    local integer i = 0
+    if distance < 1.0 then
+        set dirX = Cos(GetUnitFacing(attacker) * bj_DEGTORAD)
+        set dirY = Sin(GetUnitFacing(attacker) * bj_DEGTORAD)
+    else
+        set dirX = dx / distance
+        set dirY = dy / distance
+    endif
+    call GroupEnumUnitsInRange(scan, startX, startY, AC_WGL_JUDGMENT_PATH_LENGTH + AC_WGL_JUDGMENT_PATH_RADIUS, null)
+    loop
+        set target = FirstOfGroup(scan)
+        exitwhen target == null
+        call GroupRemoveUnit(scan, target)
+        if target != attacker and GetWidgetLife(target) > 0.405 and IsUnitEnemy(target, owner) and not IsUnitType(target, UNIT_TYPE_FLYING) then
+            set relX = GetUnitX(target) - startX
+            set relY = GetUnitY(target) - startY
+            set forward = relX * dirX + relY * dirY
+            set lateral = RAbsBJ(relX * dirY - relY * dirX)
+            if forward >= -64.0 and forward <= AC_WGL_JUDGMENT_PATH_LENGTH and lateral <= AC_WGL_JUDGMENT_PATH_RADIUS then
+                call GroupAddUnit(targets, target)
+            endif
+        endif
+        set target = null
+    endloop
+    if victim != null and GetWidgetLife(victim) > 0.405 and IsUnitEnemy(victim, owner) and not IsUnitInGroup(victim, targets) then
+        call GroupAddUnit(targets, victim)
+    endif
+    loop
+        exitwhen i > 5
+        call AC_ShowTimedEffect("StormfallRed.mdx", startX + dirX * I2R(i * 150), startY + dirY * I2R(i * 150), 0.55)
+        set i = i + 1
+    endloop
+    loop
+        set target = FirstOfGroup(targets)
+        exitwhen target == null
+        call GroupRemoveUnit(targets, target)
+        call UnitDamageTarget(attacker, target, damage, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
+        call AC_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(target), GetUnitY(target), 0.8)
+        set target = null
+    endloop
+    call DestroyGroup(scan)
+    call DestroyGroup(targets)
+    set scan = null
+    set targets = null
+    set target = null
+    set owner = null
+endfunction
+
+function AC_OnWarglaiveAttack takes nothing returns nothing
+    local unit attacker = GetAttacker()
+    local unit victim = GetTriggerUnit()
+    local integer chance
+    if attacker == null or victim == null or GetUnitTypeId(attacker) == 0 then
+        set attacker = null
+        set victim = null
+        return
+    endif
+    if not IsUnitType(attacker, UNIT_TYPE_HERO) or not AC_HasItem(attacker, AC_WARGLAIVE_ITEM) then
+        set attacker = null
+        set victim = null
+        return
+    endif
+    if not AC_IsValidEnemy(attacker, victim) then
+        set attacker = null
+        set victim = null
+        return
+    endif
+    if not IsUnitType(victim, UNIT_TYPE_STRUCTURE) and not IsUnitType(victim, UNIT_TYPE_MECHANICAL) then
+        if GetRandomInt(1, 100) <= AC_WGL_GROWTH_CHANCE then
+            call SetHeroAgi(attacker, GetHeroAgi(attacker, false) + 1, true)
+            call AC_ShowWarglaiveGrowthText(attacker)
+        endif
+    endif
+    set chance = AC_WGL_JUDGMENT_NORMAL_CHANCE
+    if IsUnitType(victim, UNIT_TYPE_HERO) then
+        set chance = AC_WGL_JUDGMENT_HERO_CHANCE
+    endif
+    if GetRandomInt(1, 100) <= chance then
+        call AC_WarglaiveJudgment(attacker, victim)
+    endif
+    set attacker = null
+    set victim = null
 endfunction
 
 function AC_ClearFreeze takes unit u returns nothing
@@ -739,6 +1173,21 @@ function AC_OnAshFall takes nothing returns nothing
     set fx = null
 endfunction
 
+function AC_OnStrategicConstructFinish takes nothing returns nothing
+    local unit built = GetTriggerUnit()
+    if built != null and GetUnitTypeId(built) == 'hB0I' then
+        if GetUnitAbilityLevel(built, 'ACnr') == 0 then
+            call UnitAddAbility(built, 'ACnr')
+            call UnitMakeAbilityPermanent(built, true, 'ACnr')
+        endif
+        if GetUnitAbilityLevel(built, 'ANre') == 0 then
+            call UnitAddAbility(built, 'ANre')
+            call UnitMakeAbilityPermanent(built, true, 'ANre')
+        endif
+    endif
+    set built = null
+endfunction
+
 function AC_OnRobotSummon takes nothing returns nothing
     local unit caster = GetTriggerUnit()
     local player owner
@@ -940,6 +1389,10 @@ function AC_Init takes nothing returns nothing
     set AC_ASH_TABLE = InitHashtable()
     set AC_NOVA_SOURCE_TABLE = InitHashtable()
     set AC_ROBOT_TABLE = InitHashtable()
+    set AC_WGL_CHARGE_TABLE = InitHashtable()
+    set AC_WGL_CASTER_TABLE = InitHashtable()
+    set AC_WGL_STACK_TABLE = InitHashtable()
+    set AC_WGL_STACK_TIMER_TABLE = InitHashtable()
     set AC_FX_TABLE = InitHashtable()
 
     set t = CreateTrigger()
@@ -954,16 +1407,23 @@ function AC_Init takes nothing returns nothing
     call TriggerAddAction(t, function AC_OnFrostSpell)
     call TriggerAddAction(t, function AC_OnAshFall)
     call TriggerAddAction(t, function AC_OnRobotSummon)
+    call TriggerAddAction(t, function AC_OnWarglaiveCharge)
     set t = null
 
     set t = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(t, EVENT_PLAYER_UNIT_ATTACKED)
     call TriggerAddAction(t, function AC_OnFrostAttack)
+    call TriggerAddAction(t, function AC_OnWarglaiveAttack)
     set t = null
 
     set t = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(t, EVENT_PLAYER_UNIT_DEATH)
     call TriggerAddAction(t, function AC_OnDeath)
+    set t = null
+
+    set t = CreateTrigger()
+    call TriggerRegisterAnyUnitEventBJ(t, EVENT_PLAYER_UNIT_CONSTRUCT_FINISH)
+    call TriggerAddAction(t, function AC_OnStrategicConstructFinish)
     set t = null
 
     set t = CreateTrigger()

@@ -500,7 +500,7 @@ def assert_patched(archive):
     if nova is None or nova["old"] != "AUfn":
         raise RuntimeError("Frost Nova A170 is missing")
     nova_fields = {mod[0]: mod[4] for mod in nova["mods"]}
-    expected_nova = {"aare": 250.0, "Ufn1": 50.0, "Ufn2": 100.0, "adur": 4.0}
+    expected_nova = {"aare": 250.0, "Ufn1": 0.0, "Ufn2": 0.0, "adur": 4.0}
     for field_id, expected in expected_nova.items():
         if abs(float(nova_fields[field_id]) - expected) > 0.0001:
             raise RuntimeError("A170.%s is not synchronized" % field_id)
@@ -541,15 +541,13 @@ def assert_patched(archive):
     for field_id in ("utub", "ides"):
         text = item_fields[field_id]
         for required in ("攻击力 +30", "攻击速度 +50%", "魔法恢复 +100%",
-                         "冰封践踏", "霜冻新星", "30% 概率",
-                         "噬魂", "5%", "50%"):
+                         "霜冻新星", "30% 概率", "攻击英雄时为45%",
+                         "暴击时为45%",
+                         "100+力量×2", "噬魂", "5%", "50%"):
             if required not in text:
                 raise RuntimeError("I105.%s lacks %s" % (field_id, required))
         if "攻击减速 65%" in text:
             raise RuntimeError("I105 still advertises the old attack slow")
-    for required in ("装备后获得技能：冰封践踏（D）。", "100 + 4×力量", "冰冻 5 秒"):
-        if required not in item_fields["utub"]:
-            raise RuntimeError("I105 tooltip lacks " + required)
     for forbidden in ("耗魔 100", "冷却 10 秒", "消耗 100 魔法"):
         if forbidden in item_fields["utub"]:
             raise RuntimeError("I105 tooltip still duplicates " + forbidden)

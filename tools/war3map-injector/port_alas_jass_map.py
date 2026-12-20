@@ -278,6 +278,18 @@ def combine_extra_script(work: Path, script_dirs: list[str]) -> Path | None:
     return target
 
 
+def patch_lua_shop_stock(
+    source: Path,
+    object_dir: Path,
+    merged: dict[str, bytes],
+) -> None:
+    if not SYNTHESIS.is_lost_temple_source(source):
+        return
+    merged_w3t = object_dir / "merged.w3t"
+    SYNTHESIS.patch_shop_item_stock(merged_w3t)
+    merged["war3map.w3t"] = merged_w3t.read_bytes()
+
+
 def build_lua_map(
     source: Path,
     output: Path,
@@ -324,11 +336,23 @@ def build_lua_map(
     )
 
     wing_sources = ITEM.prepare_wings(work, config_name)
+    trail_sources = [source]
+    if wing_sources.get("w3u"):
+        trail_sources.append(wing_sources["w3u"])
+    for spec in extra_objects:
+        extension, separator, source_text = spec.partition("=")
+        if separator and extension == "w3u":
+            trail_sources.append(Path(source_text).resolve())
     weapon_sources = WPN.build_sources(
         work,
         object_source,
         weapon_ids,
         config.BUFFS["warglaive_charge"],
+        trail_sources=trail_sources,
+    )
+    warglaive_module = WPN.build_warglaive_module(
+        work,
+        weapon_ids["warglaive"],
     )
     ITEM.patch_frostmourne_source(weapon_sources)
     ITEM.patch_warglaive_sources(weapon_sources)
@@ -380,17 +404,15 @@ def build_lua_map(
     assets.extend(missing_extra_assets(source, extra_assets))
     asset_names = [internal for _path, internal in assets]
     item_active = ITEM.selected_equipment_mode() == "item"
+    object_dir = work / "_obj_item_skill_map"
     merged = ITEM.merge_chapter_objects(
         source,
-        work / "_obj_item_skill_map",
+        object_dir,
         sources,
         asset_names,
         item_active,
     )
-    if SYNTHESIS.is_lost_temple_source(source):
-        for local, internal in merged:
-            if internal == "war3map.w3t":
-                SYNTHESIS.patch_shop_item_stock(local)
+    patch_lua_shop_stock(source, object_dir, merged)
     extra_script = combine_extra_script(work, extra_scripts)
     module = ITEM.build_lua_module(
         work,
@@ -398,6 +420,7 @@ def build_lua_map(
         item_active,
         output_suffix=source.stem,
         extra_script=extra_script,
+        warglaive_dir=warglaive_module,
     )
     if extra_script is not None:
         extra_functions = (
@@ -561,11 +584,16 @@ def build(args: argparse.Namespace) -> int:
         extra_sources.setdefault("w3t", []).append(backpack_item)
 
     wing_sources = ITEM.prepare_wings(work, config_name)
+    trail_sources = [source]
+    if wing_sources.get("w3u"):
+        trail_sources.append(wing_sources["w3u"])
+    trail_sources.extend(extra_sources.get("w3u", []))
     weapon_sources = WPN.build_sources(
         work,
         object_source,
         weapon_ids,
         config.BUFFS["warglaive_charge"],
+        trail_sources=trail_sources,
     )
     extra_object_items: list[tuple[str, str]] = []
     for path in extra_sources.get("w3t", []):

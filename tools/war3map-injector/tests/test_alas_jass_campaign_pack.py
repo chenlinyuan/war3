@@ -19,6 +19,57 @@ import port_wings_campaign as PACK  # noqa: E402
 
 
 class AlasJassCampaignPackTests(unittest.TestCase):
+    def test_human02_name_alone_does_not_enable_garithos_skip_repair(
+        self,
+    ) -> None:
+        script = (
+            b"function Trig_Unrelated_Human02 takes nothing returns nothing\n"
+            b"endfunction\n"
+        )
+
+        patched = CAMPAIGN.patch_known_source_script(
+            "human02.w3m",
+            script,
+        )
+
+        self.assertEqual(patched, script)
+        self.assertFalse(
+            CAMPAIGN.has_garithos_dwarf_skip_trigger(script)
+        )
+
+    def test_garithos_skip_repair_rejects_changed_known_trigger(self) -> None:
+        script = (
+            b"set gg_trg_Dwarf_Sacrifice_Cinematic_Cancel = CreateTrigger()\n"
+        )
+
+        with self.assertRaisesRegex(
+            SystemExit,
+            "0 Garithos dwarf-skip reset anchors",
+        ):
+            CAMPAIGN.patch_known_source_script("human02.w3m", script)
+        self.assertTrue(
+            CAMPAIGN.has_garithos_dwarf_skip_trigger(script)
+        )
+
+    def test_garithos_skip_repair_replaces_exact_anchor(self) -> None:
+        anchor = (
+            b"    call ForGroupBJ( GetUnitsInRectAll(GetPlayableMapRect()), "
+            b"function Trig_Dwarf_Sacrifice_Cinematic_Cancel_Func014002 )"
+        )
+        script = (
+            b"set gg_trg_Dwarf_Sacrifice_Cinematic_Cancel = CreateTrigger()\n"
+            + anchor
+            + b"\n"
+        )
+
+        patched = CAMPAIGN.patch_known_source_script(
+            "human02.w3m",
+            script,
+        )
+
+        self.assertIn(CAMPAIGN.KNOWN_GARITHOS_SKIP_FIX, patched)
+        self.assertNotIn(anchor, patched)
+
     def test_campaign_audit_tracks_current_soul_steal_function(self) -> None:
         audit = (
             INJECTOR.parent / "alas-offline" / "assets"

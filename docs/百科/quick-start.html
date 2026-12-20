@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从选择源地图到检查成品的完整构建流程。">
+  <title>快速上手 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html">百科首页</a>
+<a href="quick-start.html" class="is-current" aria-current="page">快速上手</a>
+<a href="modules.html">功能与依赖</a>
+<a href="talents.html">天赋图鉴</a>
+<a href="equipment.html">神器与装备</a>
+<a href="workshops.html">宝库与工程</a>
+<a href="reference.html">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="page-intro">
+  <p class="eyebrow">QUICK START</p>
+  <h1>从选图到成品，六步完成一次构建</h1>
+  <p class="lead">第一次使用时保持选项克制：先预检查，再选择源文件真正支持的模块。工具运行时不会启动 Warcraft III 或 World Editor。</p>
+</section>
+
+<div class="steps">
+  <article class="step-card"><span>01</span><div><h2>选择源文件</h2><p>选择 <code>.w3n</code> 战役、<code>.w3x/.w3m</code> 单图，或一个包含多张地图的文件夹。选择后工具会自动识别脚本类型并开始预检查。</p></div></article>
+  <article class="step-card"><span>02</span><div><h2>确认成品路径</h2><p>单图填写目标文件，战役填写目标路径；批量源文件夹使用 ALAS-output 目录。需要替换旧成品时勾选“允许归档替换同名成品”。</p></div></article>
+  <article class="step-card"><span>03</span><div><h2>等待预检查结果</h2><p>只有预检查通过的功能才能勾选。若目标客户端、脚本类型或旧版 map-info 不符合条件，对应选项会保持禁用。</p></div></article>
+  <article class="step-card"><span>04</span><div><h2>按依赖组合功能</h2><p>新背包是天赋栏的基础；通用天赋需要新背包与天赋栏；神器契约属于通用天赋的一种方案。装备、掉落和工程模块按源文件能力补充。</p></div></article>
+  <article class="step-card"><span>05</span><div><h2>开始构建并查看日志</h2><p>点击“开始构建”。日志区会显示阶段、对象合并、脚本注入和校验结果。构建期间不要重复点击；需要中止时使用“停止”。</p></div></article>
+  <article class="step-card"><span>06</span><div><h2>检查成品</h2><p>使用“打开成品目录”查看输出。静态构建完成只证明归档和生成步骤通过；游戏内表现仍应按你的测试流程验证。</p></div></article>
+</div>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">推荐起点</p>
+    <h2>第一张图的稳妥配置</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>项目</th><th>建议</th><th>原因</th></tr></thead>
+      <tbody>
+        <tr><td>目标客户端</td><td>Reforged</td><td>完整模块可用；需要经典版时再切到 Classic。</td></tr>
+        <tr><td>基础压缩</td><td>开启</td><td>默认推荐，兼顾构建速度与体积。</td></tr>
+        <tr><td>自动修复存档</td><td>开启</td><td>避免新脚本与现有存档不一致。</td></tr>
+        <tr><td>深度压缩</td><td>按需开启</td><td>更慢，适合准备发布时使用。</td></tr>
+        <tr><td>Map Doctor</td><td>发现问题时开启</td><td>属于额外深度检查，默认关闭以缩短迭代。</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">命令行示例</p>
+    <h2>一条命令生成神器契约版</h2>
+    <p>CLI 与 GUI 使用同一套构建参数。路径请替换为实际文件。</p>
+  </div>
+  <div class="code-block">
+    <button class="copy-button" type="button">复制</button>
+    <pre><code>ALAS-Offline-CLI.exe ^
+  --target-client reforged ^
+  --source "输入地图.w3x" ^
+  --output "输出地图.w3x" ^
+  --new-backpack ^
+  --new-backpack-panels inventory,stats,equipment,talents ^
+  --universal-talents ^
+  --talent-tree sealed-artifact-contract</code></pre>
+  </div>
+</section>
+
+<aside class="callout callout-warning"><strong>构建成功不等于实机验收</strong><p>静态检查可以确认对象、脚本、资源和归档结构；聊天命令响应、技能动画、掉落可见性与天赋面板仍需要进入游戏后由使用者确认。</p></aside>
+
+<section class="section-block next-links">
+  <a class="link-card" href="modules.html"><h3>下一步：核对模块依赖</h3><p>查看每个选项会注入什么，以及哪些选项互相依赖。</p></a>
+  <a class="link-card" href="reference.html"><h3>遇到问题：查看排错</h3><p>按禁用选项、输出路径、脚本类型和百科入口逐项排查。</p></a>
+</section>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

@@ -169,6 +169,71 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertEqual(text.count("    EEB_RobotInit()"), 1)
         self.assertEqual(text.count("    EET_FireLogInit()"), 1)
 
+    def test_runtime_debug_logs_are_opt_in(self) -> None:
+        source = (
+            "globals\nendglobals\n"
+            "function main takes nothing returns nothing\n"
+            "    call RunInitializationTriggers()\n"
+            "endfunction\n"
+        ).encode("utf-8")
+        clean = EET.patch_script(source)
+        logged = EET.patch_script(source, debug_logging=True)
+
+        EET.validate_script(clean)
+        EET.validate_script(logged, debug_logging=True)
+        clean_text = clean.decode("utf-8")
+        logged_text = logged.decode("utf-8")
+        for marker in (
+            "EEB_OvertimeClock",
+            "EEB_OvertimeLog",
+            "EEB_OvertimeTrace",
+            "EEB_OvertimeCheckpoint",
+            "PreloadGenEnd",
+            "ALAS-OvertimeLog.txt",
+            "ALAS-EngineeringSummonLog.txt",
+        ):
+            self.assertNotIn(marker, clean_text)
+        for marker in (
+            "function EEB_OvertimeLogFlush",
+            "function EEB_OvertimeCheckpoint",
+            'PreloadGenEnd("ALAS-OvertimeLog.txt")',
+            'PreloadGenEnd("ALAS-EngineeringSummonLog.txt")',
+        ):
+            self.assertIn(marker, logged_text)
+        self.assertIn(
+            "function EEB_ProcessRobotSummon",
+            clean_text,
+        )
+        self.assertIn(
+            "call EEB_OvertimeApply(u)",
+            clean_text,
+        )
+        self.assertIn(
+            "TimerStart(EEB_RobotSummonTimer, 0.05, false, "
+            "function EEB_FinishRobotSummon)",
+            clean_text,
+        )
+
+        lua_source = b"function main()\nend\n"
+        clean_lua = EET.patch_lua_script(lua_source)
+        logged_lua = EET.patch_lua_script(
+            lua_source,
+            debug_logging=True,
+        )
+        EET.validate_lua_script(clean_lua)
+        EET.validate_lua_script(
+            logged_lua,
+            debug_logging=True,
+        )
+        self.assertNotIn(
+            b"ALAS-EngineeringSummonLog",
+            clean_lua,
+        )
+        self.assertIn(
+            b"ALAS-EngineeringSummonLog",
+            logged_lua,
+        )
+
     def test_lua_script_patch_replaces_existing_module(self) -> None:
         source = b"function main()\nend\n"
         patched_once = EET.patch_lua_script(source)
@@ -277,6 +342,87 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             text,
         )
 
+    def test_script_patch_accepts_init_custom_triggers_only(
+        self,
+    ) -> None:
+        source = (
+            "globals\r\nendglobals\r\n"
+            "function main takes nothing returns nothing\r\n"
+            "    call InitGlobals()\r\n"
+            "    call InitCustomTriggers()\r\n"
+            "endfunction\r\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+        text = patched.decode("utf-8")
+
+        self.assertEqual(patched.count(b"call EEB_RobotInit()"), 1)
+        self.assertEqual(patched.count(b"call EET_FireLogInit()"), 1)
+        self.assertIn(
+            "    call InitCustomTriggers()\r\n"
+            "    call EEB_RobotInit()\r\n"
+            "    call EET_FireLogInit()\r\n",
+            text,
+        )
+
+    def test_script_patch_accepts_terminal_custom_start_call(
+        self,
+    ) -> None:
+        source = (
+            "globals\r\nendglobals\r\n"
+            "function main takes nothing returns nothing\r\n"
+            "    call InitBlizzard()\r\n"
+            "    call JF_SubStart()\r\n"
+            "endfunction\r\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+        text = patched.decode("utf-8")
+
+        self.assertEqual(patched.count(b"call EEB_RobotInit()"), 1)
+        self.assertEqual(patched.count(b"call EET_FireLogInit()"), 1)
+        self.assertIn(
+            "    call JF_SubStart()\r\n"
+            "    call EEB_RobotInit()\r\n"
+            "    call EET_FireLogInit()\r\n",
+            text,
+        )
+
+    def test_script_patch_rejects_unrecognized_terminal_call(self) -> None:
+        source = (
+            "globals\nendglobals\n"
+            "function main takes nothing returns nothing\n"
+            "    call InitBlizzard()\n"
+            "    call ShowInterface(false, 0.0)\n"
+            "endfunction\n"
+        ).encode("utf-8")
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "初始化锚点数量异常",
+        ):
+            EET.patch_script(source)
+
+    def test_script_patch_preserves_unrelated_preload_generation(
+        self,
+    ) -> None:
+        source = (
+            "globals\nendglobals\n"
+            "function SaveChapterLog takes nothing returns nothing\n"
+            '    call PreloadGenEnd("Logs\\\\JFch1.txt")\n'
+            "endfunction\n"
+            "function main takes nothing returns nothing\n"
+            "    call RunInitializationTriggers()\n"
+            "endfunction\n"
+        ).encode("utf-8")
+        patched = EET.patch_script(source)
+
+        EET.validate_script(patched)
+        self.assertEqual(
+            patched.count(
+                b'call PreloadGenEnd("Logs\\\\JFch1.txt")'
+            ),
+            1,
+        )
+
     def test_script_patch_rejects_multiple_generated_initialization_calls(
         self,
     ) -> None:
@@ -376,9 +522,13 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         )
         self.assertEqual(patched.count(b"call EEB_RobotInit()"), 1)
 
-    def test_buildable_list_contains_hub_and_all_towers(self) -> None:
-        expected = EET.HUB_ID + "," + ",".join(
-            row[0] for row in EET.TOWER_DEFINITIONS
+    def test_buildable_list_contains_engineering_and_strategic_buildings(
+        self,
+    ) -> None:
+        expected = ",".join(
+            (EET.HUB_ID,)
+            + tuple(row[0] for row in EET.TOWER_DEFINITIONS)
+            + (EET.GOLD_MINE_SITE_ID, EET.POWER_FOUNTAIN_SITE_ID)
         )
         self.assertEqual(EET.BUILDABLE_IDS, expected)
 
@@ -598,6 +748,136 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertNotIn("for unit_id in ranged:", source)
         self.assertNotIn("for unit_id in workers:", source)
 
+    def test_strategic_build_buttons_use_free_command_card_slots(self) -> None:
+        self.assertEqual(
+            EET.STRATEGIC_BUILD_BUTTONS,
+            (
+                ("hB0H", (0, 2), "J"),
+                ("hB0I", (1, 2), "W"),
+            ),
+        )
+        self.assertEqual(EET.GOLD_MINE_SITE_ID, "hB0H")
+        self.assertEqual(EET.POWER_FOUNTAIN_UNIT_ID, "nfnp")
+        self.assertEqual(EET.POWER_FOUNTAIN_SITE_ID, "hB0I")
+        self.assertEqual(
+            EET.POWER_FOUNTAIN_COMPLETION_ABILITY_IDS,
+            ("ACnr", "ANre"),
+        )
+        self.assertEqual(EET.GOLD_MINE_BUILD_TIME, 60)
+        self.assertEqual(EET.STRATEGIC_BUILD_GOLD, 600)
+        self.assertEqual(EET.STRATEGIC_BUILD_LUMBER, 300)
+        self.assertEqual(EET.POWER_FOUNTAIN_BUILD_TIME, 45)
+        self.assertEqual(
+            EET.GOLD_MINE_MODEL,
+            r"buildings\other\GoldMine\GoldMine",
+        )
+        source = (
+            APP_DIR / "build_engineering_terminal.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            '"机器人可以建造工程枢纽、五座工程防御塔、金矿与威能之泉，"',
+            source,
+        )
+        self.assertIn(
+            '"可建造工程枢纽、五座工程防御塔、金矿与威能之泉，"',
+            source,
+        )
+        self.assertEqual(
+            EET.STRATEGIC_BUILD_TEXT,
+            {
+                "hB0H": (
+                    ("unam", "金矿"),
+                    ("utip", "建造金矿"),
+                    ("utub", ""),
+                ),
+                "hB0I": (
+                    ("unam", "威能之泉"),
+                    ("utip", "建造威能之泉"),
+                    ("utub", ""),
+                ),
+            },
+        )
+        self.assertIn(
+            "function EEB_OnStrategicConstructFinish",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertIn(
+            "call UnitAddAbility(mine, 'Agld')",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertIn(
+            "call UnitAddAbility(mine, 'Avul')",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertIn(
+            "call SetResourceAmount(mine, 12500)",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        for ability_id in ("ACnr", "ANre"):
+            self.assertIn(
+                "call UnitAddAbility(mine, '%s')" % ability_id,
+                EET.ROBOT_SCRIPT_MODULE,
+            )
+            self.assertIn(
+                "call UnitMakeAbilityPermanent(mine, true, '%s')"
+                % ability_id,
+                EET.ROBOT_SCRIPT_MODULE,
+            )
+        self.assertNotIn(
+            "CreateUnit(owner, 'ngol'",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+        self.assertNotIn(
+            "UnitSetConstructionProgress",
+            EET.ROBOT_SCRIPT_MODULE,
+        )
+
+    def test_ui_copy_layout_guard_rejects_known_regressions(self) -> None:
+        for unit_id, copy_fields in EET.STRATEGIC_BUILD_TEXT.items():
+            self.assertEqual(
+                dict(copy_fields).get("utub"),
+                "",
+                unit_id,
+            )
+            for field_id, value in copy_fields:
+                EET.validate_ui_copy_layout(
+                    value,
+                    unit_id + "." + field_id,
+                    allow_line_breaks=False,
+                    allow_empty=(field_id == "utub"),
+                )
+        invalid = (
+            "工程机器人的金矿工地。|n施工时间为60秒。",
+            "施工时间为 60 秒。",
+            "攻击速度 +100%。",
+            "第一行\n第二行",
+            "第一行\\n第二行",
+            "第一行|n|n|n第二行",
+            "|cff00ff00未闭合",
+        )
+        for text in invalid:
+            with self.subTest(text=text):
+                with self.assertRaises(RuntimeError):
+                    EET.validate_ui_copy_layout(
+                        text,
+                        "test",
+                        allow_line_breaks=False,
+                    )
+        with self.assertRaises(RuntimeError):
+            EET.validate_ui_copy_layout(
+                "先说明，|n然后继续。",
+                "test",
+                allow_line_breaks=True,
+            )
+        with self.assertRaises(RuntimeError):
+            EET.validate_ui_copy_layout("", "test.utub")
+        EET.validate_ui_copy_layout(
+            "",
+            "test.utub",
+            allow_line_breaks=False,
+            allow_empty=True,
+        )
+
     def test_robot_repair_avoids_reforged_only_target_art(self) -> None:
         source = (
             APP_DIR / "build_engineering_terminal.py"
@@ -743,6 +1023,14 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
             EET.resource_cost(145, 55, EET.RESOURCE_MODE_GOLD_LUMBER),
             (145, 55),
         )
+        self.assertEqual(
+            EET.resource_cost(
+                EET.STRATEGIC_BUILD_GOLD,
+                EET.STRATEGIC_BUILD_LUMBER,
+                EET.RESOURCE_MODE_GOLD_ONLY,
+            ),
+            (1200, 0),
+        )
         with self.assertRaises(RuntimeError):
             EET.resource_cost(145, 55, EET.RESOURCE_MODE_AUTO)
 
@@ -785,6 +1073,19 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn(b"ABILITY_ILF_GOLD_CAPACITY", patched)
         self.assertIn(b"ABILITY_ILF_LUMBER_CAPACITY", patched)
         self.assertNotIn(b"UnitSetConstructionProgress", patched)
+        self.assertIn(
+            b"call UnitAddAbility(mine, 'Agld')",
+            patched,
+        )
+        self.assertIn(
+            b"call UnitAddAbility(mine, 'ACnr')",
+            patched,
+        )
+        self.assertIn(
+            b"call UnitAddAbility(mine, 'ANre')",
+            patched,
+        )
+        self.assertNotIn(b"CreateUnit(owner, 'ngol'", patched)
         self.assertNotIn(b"EET_ApplyUnitAcquireRange", patched)
         self.assertNotIn(b"EET_ApplyBuildingAcquireRange", patched)
         self.assertNotIn(b"EVENT_PLAYER_UNIT_RESEARCH_FINISH", patched)
@@ -1195,10 +1496,14 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         build_map_body = source[source.index("def build_map("):]
 
-        self.assertIn("patch_script(source_script)", build_map_body)
-        self.assertIn("patch_lua_script(source_script)", build_map_body)
-        self.assertIn("validate_script(patched_script)", build_map_body)
-        self.assertIn("validate_lua_script(patched_script)", build_map_body)
+        self.assertIn("patch_script(", build_map_body)
+        self.assertIn("patch_lua_script(", build_map_body)
+        self.assertIn("validate_script(", build_map_body)
+        self.assertIn("validate_lua_script(", build_map_body)
+        self.assertGreaterEqual(
+            build_map_body.count("debug_logging=debug_logging"),
+            4,
+        )
         self.assertIn("(script_internal, patched_script)", build_map_body)
         self.assertIn("EEB_OnRobotSummon", EET.ROBOT_SCRIPT_MODULE)
         self.assertIn("GroupEnumUnitsOfPlayer", EET.ROBOT_SCRIPT_MODULE)
@@ -1392,6 +1697,29 @@ class EngineeringObjectDataTests(unittest.TestCase):
             EET.RESOURCE_MODE_GOLD_LUMBER,
         )
 
+    def test_power_fountain_does_not_activate_auras_during_construction(
+        self,
+    ) -> None:
+        _, unit_orig, units = EET.parse_object_data(
+            self.files["war3map.w3u"],
+            "w3u",
+        )
+        self.assertNotIn(
+            EET.POWER_FOUNTAIN_UNIT_ID,
+            {str(row["new"]) for row in unit_orig},
+        )
+        by_id = {
+            str(row["new"]): EET._fields(row)
+            for row in units
+        }
+        site = by_id[EET.POWER_FOUNTAIN_SITE_ID]
+        self.assertEqual(
+            site["uabi"],
+            "Avul",
+        )
+        self.assertNotIn("ACnr", site["uabi"].split(","))
+        self.assertNotIn("ANre", site["uabi"].split(","))
+
     def test_each_tower_has_six_named_levels(self) -> None:
         _, _, units = EET.parse_object_data(
             self.files["war3map.w3u"],
@@ -1576,6 +1904,43 @@ class EngineeringObjectDataTests(unittest.TestCase):
         )
 
         EET.verify_object_files(files, EET.RESOURCE_MODE_GOLD_LUMBER)
+
+    def test_existing_map_gold_mine_override_is_preserved_and_allowed(
+        self,
+    ) -> None:
+        existing = {
+            "w3u": EET.O.build_bytes(
+                2,
+                [
+                    EET.entry(
+                        "ngol",
+                        "ngol",
+                        [
+                            EET.mod(
+                                "uhpm",
+                                9000,
+                                kind=EET.O.T_INT,
+                            )
+                        ],
+                    )
+                ],
+                [],
+                "w3u",
+            )
+        }
+        merged = EET.merge_or_replace_object_files(existing, self.files)
+        EET.verify_object_files(
+            merged,
+            EET.RESOURCE_MODE_GOLD_LUMBER,
+        )
+        _, original, _ = EET.parse_object_data(
+            merged["war3map.w3u"],
+            "w3u",
+        )
+        gold_mine = next(
+            row for row in original if str(row["old"]) == "ngol"
+        )
+        self.assertEqual(EET._fields(gold_mine).get("uhpm"), 9000)
 
     def test_tower_levels_have_independent_costs_and_requirements(self) -> None:
         _, _, units = EET.parse_object_data(
@@ -1831,8 +2196,6 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     "areq",
                     "arqa",
                     "atar",
-                    "Blo1",
-                    "Blo2",
                     "aran",
                     "adur",
                     "acdn",
@@ -1855,8 +2218,6 @@ class EngineeringObjectDataTests(unittest.TestCase):
                     "air,ground,friend,organic,mechanical,"
                     "self,neutral,vuln,invu"
                 ),
-                "Blo1": 0.50,
-                "Blo2": 0.20,
                 "aran": EET.OVERTIME_CAST_RANGE,
                 "adur": 60.0,
                 "acdn": 10.0,
@@ -1878,6 +2239,8 @@ class EngineeringObjectDataTests(unittest.TestCase):
                 "auhk": "G",
             },
         )
+        self.assertAlmostEqual(fields["Blo1"], 0.50, delta=1e-6)
+        self.assertAlmostEqual(fields["Blo2"], 0.2, delta=1e-6)
 
         overtime_buff = buffs_by_id[EET.ROBOT_OVERTIME_BUFF_ID]
         self.assertEqual(overtime_buff["old"], "Bfzy")

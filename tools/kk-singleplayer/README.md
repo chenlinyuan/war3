@@ -1,16 +1,17 @@
 # KK 地图单机化工具
 
-桌面入口面向 `.w3n` KK/KKWE 战役，底层复用
-`tools/war3map-injector/campaign_singleplayer.py`。
+桌面入口支持 KK/KKWE 战役（`.w3n`）以及非战役地图（`.w3x` / `.w3m`），
+底层复用 `tools/war3map-injector/campaign_singleplayer.py`。
 
-工具会从原始战役重新提取章节，不基于已注入的成品二次施工。默认流程包括：
+工具始终从原始地图或战役重新提取内容，不基于已注入的成品二次施工。默认流程包括：
 
 - 将 KKWE `kkmap.jc` 还原为 JASS；
 - 替换平台 native、拆除平台试玩/商城结束点；
 - 应用仓库维护的单机软锁与清场修复；
-- 对每章运行 pjass 和 Map Doctor；
-- 清除章节 MPQ 的 `wPlatform` 字段；
-- 重新打包 `.w3n`，并用游戏自带 Storm.dll 做静态归档校验。
+- 对每张地图/每个战役章节运行 pjass 和 Map Doctor；
+- 清除地图 MPQ 的 `wPlatform` 字段；
+- 战役重新打包 `.w3n`，单图直接发布为原扩展名的 `.w3x` / `.w3m`，并用游戏自带
+  Storm.dll 做静态归档校验。
 
 工具不会启动 Warcraft III、World Editor 或任何平台客户端。
 
@@ -22,21 +23,33 @@
 .\.venv\Scripts\pythonw.exe tools\kk-singleplayer\kk_singleplayer_gui.py
 ```
 
-选择一个战役目录，工具会读取其中的 `.w3n` 名称并显示为可多选列表；也可以继续使用单文件入口。勾选战役后再点击“开始转换”。如果本机存在
+选择一个目录，工具会读取其中的 `.w3n`、`.w3x`、`.w3m` 名称并显示为可多选列表；也可以继续使用单文件入口。勾选地图或战役后再点击“开始转换”。如果本机存在
 `H:\Games\War3\Campaigns`，图形工具默认把最终战役直接放进该目录，方便 1.27
-自定义战役列表直接显示；也可以手动改回源目录下的暂存目录。输出为：
+自定义战役列表直接显示；纯单图任务则优先放入 `H:\Games\War3\Maps`。也可以手动选择其他输出目录。输出为：
 
 ```text
-H:\Games\War3\Campaigns\<战役标题>（单机修复版）.w3n
+H:\Games\War3\Campaigns\alas <战役标题>.w3n
+H:\Games\War3\Maps\alas <地图标题>.w3x
+H:\Games\War3\Maps\alas <地图标题>.w3m
 <源目录>\_singleplayer_work\<战役ID>-<时间>-<PID>\
 ```
 
 其中 `reports\REPORT.md` 是逐章转换报告，`scripts\` 是还原并修复后的 JASS。
 
+## 非战役地图
+
+- `.w3x` / `.w3m` 的标题和作者读取自自身的 `war3map.w3i`，不要求存在
+  `war3campaign.w3f` 或 `HM3W` 头。
+- 单图按原扩展名输出，文件名和地图内标题统一使用 `alas <原地图标题>`。
+- 单图只处理自身对象表和脚本，不会查找或合并不存在的战役级对象。
+- 未登记来源策略的单图默认关闭未知商城 key；已按源 SHA-256 验证过的策略仍照常使用。
+- “只提取原图/章节”对单图会保留修复后的地图到工作目录，不发布到输出目录。
+
 ## 数据版本边界
 
 KK 图形工具固定保留源图的 `war3map.w3i` 和对象数据版本，不再要求在这里选择
-经典版或重制版。输出使用 `<战役标题>（提取版）.w3n`：
+经典版或重制版。战役输出使用 `alas <战役标题>.w3n`，单图输出使用
+`alas <地图标题>.w3x` / `.w3m`：
 
 ```text
 平台原图 -> KK 提取/单机兼容整理（保留源版本）
@@ -150,17 +163,17 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 
 快捷方式始终指向当前工作区的 `.venv\Scripts\pythonw.exe` 和图形入口，不依赖固定版本号。
 
-## 战役目录浏览
+## 地图与战役目录浏览
 
-图形工具现在以“选择战役目录”为主流程：
+图形工具现在以“选择目录”为主流程：
 
-- 递归扫描所选目录中的 `.w3n`，自动忽略 `_singleplayer_work`、`_replaced` 等生成目录；
-- 在列表中读取并显示战役内部名称、章节数、文件大小、修改时间和相对路径；
-- 支持单选、多选、全选和清空选择，只有列表中选中的战役会进入转换；
-- 战役标题按路径、大小和修改时间缓存，未变化的文件再次打开时无需重新解析；
+- 递归扫描所选目录中的 `.w3n`、`.w3x`、`.w3m`，自动忽略 `_singleplayer_work`、`_replaced` 等生成目录；
+- 在列表中读取并显示地图/战役内部名称、类型或章节数、文件大小、修改时间和相对路径；
+- 支持单选、多选、全选和清空选择，只有列表中选中的文件会进入转换；
+- 标题按路径、大小和修改时间缓存，未变化的文件再次打开时无需重新解析；
 - 列表身份读取不计算完整 SHA-256，真正开始转换时才计算和校验源文件。
 
-仍可通过“选择单个 W3N”保留单文件入口。
+仍可通过“选择单个地图/战役”保留单文件入口。
 
 ## 命令行
 
@@ -172,12 +185,19 @@ powershell -NoProfile -ExecutionPolicy Bypass `
   --clean-rederive
 ```
 
-在图形界面多选战役时，底层使用精确文件列表参数，不依赖标题或文件名模糊匹配：
+单张对战地图使用同一入口：
+
+```powershell
+.\.venv\Scripts\python.exe tools\war3map-injector\campaign_singleplayer.py `
+  "H:\Games\War3\Maps\(4)LostTemple.w3x" --overwrite
+```
+
+在图形界面多选地图或战役时，底层使用精确文件列表参数，不依赖标题或文件名模糊匹配：
 
 ```powershell
 python tools\war3map-injector\campaign_singleplayer.py "H:\Games\War3\Campaigns\dz" `
-  --campaign-file "H:\Games\War3\Campaigns\dz\194213.w3n" `
-  --campaign-file "H:\Games\War3\Campaigns\dz\209521.w3n"
+  --source-file "H:\Games\War3\Campaigns\dz\194213.w3n" `
+  --source-file "H:\Games\War3\Campaigns\dz\209521.w3n"
 ```
 
 运行游戏验证前，请按工作区规则停止并交给用户手动测试。

@@ -72,9 +72,9 @@ def named_function_blocks(script: bytes, prefix: bytes) -> bytes:
 
 
 def check_lore_last(text: str, lore_marker: str, name: str) -> None:
-    require(text.count(SKILL_ENTRY) == 1, name + ": skill entry count is not 1")
-    require(text.rfind(LORE_COLOR + lore_marker) > text.rfind(SKILL_ENTRY),
-            name + ": lore is missing its colour or is not last")
+    require(SKILL_ENTRY not in text, name + ": item still describes an active skill")
+    require(text.rfind(LORE_COLOR + lore_marker) > 0,
+            name + ": lore is missing its colour")
 
 
 def check_effect_layout(
@@ -91,8 +91,7 @@ def check_effect_layout(
         positions.append(position)
     require(positions == sorted(positions), name + ": passives are out of order")
     active = text.find(ACTIVE_COLOR + SKILL_ENTRY)
-    require(active >= 0, name + ": granted skill is missing active colour")
-    require(active > positions[-1], name + ": granted skill is before passives")
+    require(active < 0, name + ": item still describes an active skill")
     if lore_marker:
         check_lore_last(text, lore_marker, name)
 
@@ -290,9 +289,12 @@ def audit_archive(
     require(charge_fields.get("aite") == [expected_charge_aite],
             "A113 item ownership flag does not match I106")
     require(
-        abs(float(charge_fields.get("aran", ["nan"])[-1]) - 100000.0)
-        < 0.0001,
-        "A113 cast range must be 100000",
+        abs(
+            float(charge_fields.get("aran", ["nan"])[-1])
+            - ITEM.ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE
+        ) < 0.0001,
+        "A113 cast range must be "
+        + str(ITEM.ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE),
     )
     require(
         abs(float(charge_fields.get("aare", ["nan"])[-1]) - 150.0)
@@ -467,11 +469,9 @@ def main() -> None:
         (hand_tooltip, "Archimonde Hand.utub"),
         (hand_description, "Archimonde Hand.ides"),
     ):
-        require(text.count(SKILL_ENTRY) == 1, name + ": skill entry is duplicated")
+        require(SKILL_ENTRY not in text, name + ": active skill remains")
         require(text.count(soul_marker) == 1,
                 name + ": soul passive count is not 1")
-        require(text.rfind(soul_marker) < text.rfind(SKILL_ENTRY),
-                name + ": soul passive is not before skill entry")
         require("冷却和耗魔" not in text, name + ": active cost remains")
         require("对英雄造成" not in text, name + ": active damage remains")
     check_effect_layout(
@@ -491,8 +491,8 @@ def main() -> None:
             for field_id, _value_type, _level, _column, value in entry[2]
         }
         generated = fields["utub"]
-        require(generated.count(SKILL_ENTRY) == 1,
-                "generated I103 tooltip has duplicate skill entries")
+        require(SKILL_ENTRY not in generated,
+                "generated I103 tooltip still describes the active skill")
         require(generated.count(soul_marker) == 1,
                 "generated I103 tooltip soul passive count is not 1")
         check_effect_layout(
@@ -504,12 +504,10 @@ def main() -> None:
         tooltip = hand_data._canonical_hand_text(
             candidate.HAND_ITEM_TOOLTIP, skill, soul, True
         )
-        require(tooltip.count(SKILL_ENTRY) == 1,
-                config_name + ": skill entry is duplicated")
+        require(SKILL_ENTRY not in tooltip,
+                config_name + ": item still describes an active skill")
         require(tooltip.count(soul_marker) == 1,
                 config_name + ": soul passive count is not 1")
-        require(tooltip.rfind(soul_marker) < tooltip.rfind(SKILL_ENTRY),
-                config_name + ": soul passive is not before skill entry")
         lore_marker = (
             "魔神" if "魔神" in candidate.HAND_ITEM_TOOLTIP else "阿克蒙德"
         )

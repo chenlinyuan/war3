@@ -66,6 +66,23 @@ class CampaignPreviewTest(unittest.TestCase):
         self.assertNotIn("平台标题：", details)
         self.assertNotIn("|cFFFFFF00", details)
 
+    def test_standalone_map_uses_map_labels_and_type(self) -> None:
+        title, details = format_campaign_preview(
+            {
+                "kind": "map",
+                "filename": "(4)LostTemple.w3x",
+                "title": "Lost Temple LV",
+                "author": "Blizzard",
+                "hm3w_title": "",
+                "chapter_count": 1,
+                "source_sha256": "",
+            }
+        )
+
+        self.assertEqual(title, "地图名称：Lost Temple LV")
+        self.assertIn("类型：单张地图", details)
+        self.assertNotIn("章节：", details)
+
 
 if __name__ == "__main__":
     unittest.main()

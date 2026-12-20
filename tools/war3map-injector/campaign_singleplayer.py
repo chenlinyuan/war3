@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Repair KK/KKWE campaign chapters for standalone play.
+"""Repair KK/KKWE campaigns and standalone maps for offline play.
 
 The tool intentionally stops after single-player compatibility and known
 author-side game blockers.  It does not add items, wings, heroes, or other
 ALAS content.  Its `.w3n` output is meant to be used as the clean source for
-the ALAS offline builder.
+the ALAS offline builder; `.w3x` / `.w3m` sources are repaired into one
+standalone output archive.
 
 Usage:
     python campaign_singleplayer.py <campaign.w3n|directory>
+    python campaign_singleplayer.py <map.w3x|map.w3m>
     python campaign_singleplayer.py <directory> --output-dir <dir>
     python campaign_singleplayer.py <campaign.w3n> --extract-only
     python campaign_singleplayer.py <campaign.w3n> --target classic
@@ -100,11 +102,22 @@ import fix_hash_platform as HP  # noqa: E402
 import jass_gate  # noqa: E402
 from doctor.data import campaign_info  # noqa: E402
 from doctor.data import objects as OBJ  # noqa: E402
+from doctor.data import w3i as W3I  # noqa: E402
 from doctor.viewers import map_card  # noqa: E402
 
 
 MAP_SUFFIXES = (".w3x", ".w3m")
+SOURCE_SUFFIXES = (".w3n", *MAP_SUFFIXES)
 SCRIPT_NAMES = ("war3map.j", "scripts\\war3map.j", "Scripts\\war3map.j")
+MAP_OBJECT_FILES = (
+    "war3map.w3a",
+    "war3map.w3t",
+    "war3map.w3u",
+    "war3map.w3h",
+    "war3map.w3d",
+    "war3map.w3b",
+    "war3map.w3q",
+)
 CAMPAIGN_OBJECT_FILES = (
     ("war3campaign.w3a", "war3map.w3a"),
     ("war3campaign.w3t", "war3map.w3t"),
@@ -135,6 +148,7 @@ class CampaignIdentity:
     hm3w_title: str
     chapters: list[str]
     source_sha256: str
+    kind: str = "campaign"
 
 
 @dataclass
@@ -188,6 +202,19 @@ def select_campaign_profiles(
         if mall_profile is not None
         else (False if clean_rederive else True)
     )
+    return repair_profile, mall_profile, mall_default_true
+
+
+def select_map_profiles(
+    source_sha256: str,
+    clean_rederive: bool,
+) -> tuple[object | None, object | None, bool]:
+    """Use verified source policies while leaving unknown map keys closed."""
+    repair_profile, mall_profile, mall_default_true = (
+        select_campaign_profiles(source_sha256, clean_rederive)
+    )
+    if mall_profile is None:
+        mall_default_true = False
     return repair_profile, mall_profile, mall_default_true
 
 
@@ -410,6 +437,72 @@ def campaign_identity(
     )
 
 
+def is_campaign_source(path: Path) -> bool:
+    return Path(path).suffix.casefold() == ".w3n"
+
+
+def is_map_source(path: Path) -> bool:
+    return Path(path).suffix.casefold() in MAP_SUFFIXES
+
+
+def map_identity(
+    path: Path,
+    *,
+    include_hash: bool = True,
+) -> CampaignIdentity:
+    """Read title/author metadata from a standalone map's war3map.w3i."""
+    path = Path(path).resolve()
+    archive = W.MPQArchive(str(path))
+    try:
+        info_data = archive.read_file("war3map.w3i") or b""
+        wts_data = archive.read_file("war3map.wts") or b""
+    finally:
+        archive.close()
+    if not info_data:
+        raise BuildError("war3map.w3i is missing")
+    try:
+        model = W3I.parse_or_tolerant(info_data)
+    except Exception as exc:
+        raise BuildError("cannot parse war3map.w3i: %s" % exc) from exc
+    strings = split_wts(wts_data)
+
+    def resolve(raw: object) -> str:
+        if isinstance(raw, bytes):
+            value = raw.decode("utf-8", "replace")
+        else:
+            value = str(raw or "")
+        match = re.fullmatch(r"\s*TRIGSTR_0*(\d+)\s*", value, re.I)
+        if match:
+            return strings.get(int(match.group(1)), value)
+        return value
+
+    title = safe_title(resolve(model.get("name")))
+    author = safe_title(resolve(model.get("author")))
+    description = COLOR_TAG.sub("", resolve(model.get("description"))).strip()
+    return CampaignIdentity(
+        title=title,
+        author=author,
+        description=description,
+        hm3w_title="",
+        chapters=[path.name],
+        source_sha256=sha256_file(path) if include_hash else "",
+        kind="map",
+    )
+
+
+def source_identity(
+    path: Path,
+    *,
+    include_hash: bool = True,
+) -> CampaignIdentity:
+    path = Path(path).resolve()
+    if is_campaign_source(path):
+        return campaign_identity(path, include_hash=include_hash)
+    if is_map_source(path):
+        return map_identity(path, include_hash=include_hash)
+    raise BuildError("source must be a .w3n, .w3x, or .w3m file: %s" % path)
+
+
 def discover_campaigns(
     source: Path,
     selected_files: list[str] | tuple[str, ...] = (),
@@ -442,6 +535,52 @@ def discover_campaigns(
     if not campaigns:
         raise BuildError("no .w3n campaigns found in %s" % source)
     return campaigns
+
+
+def discover_sources(
+    source: Path,
+    selected_files: list[str] | tuple[str, ...] = (),
+) -> list[Path]:
+    """Resolve standalone maps and campaigns for a CLI or GUI batch."""
+    if selected_files:
+        sources: list[Path] = []
+        seen: set[Path] = set()
+        for value in selected_files:
+            path = Path(value).resolve()
+            if (
+                not path.is_file()
+                or path.suffix.casefold() not in SOURCE_SUFFIXES
+            ):
+                raise BuildError(
+                    "selected source is not a .w3n/.w3x/.w3m file: " + str(path)
+                )
+            if path not in seen:
+                seen.add(path)
+                sources.append(path)
+        if not sources:
+            raise BuildError("no source files were selected")
+        return sources
+
+    source = Path(source).resolve()
+    if source.is_file():
+        if source.suffix.casefold() not in SOURCE_SUFFIXES:
+            raise BuildError(
+                "source must be a .w3n/.w3x/.w3m file or a directory: %s"
+                % source
+            )
+        return [source]
+    if not source.is_dir():
+        raise BuildError("source does not exist: %s" % source)
+    sources = sorted(
+        path.resolve()
+        for path in source.iterdir()
+        if path.is_file() and path.suffix.casefold() in SOURCE_SUFFIXES
+    )
+    if not sources:
+        raise BuildError(
+            "no .w3n/.w3x/.w3m maps or campaigns found in %s" % source
+        )
+    return sources
 
 
 def first_script_name(archive: W.MPQArchive) -> str:
@@ -990,6 +1129,101 @@ def materialized_campaign_objects(
     return patches, records
 
 
+def materialized_map_objects(
+    raw_map: Path,
+    target: str,
+    output_title: str,
+    profile_name: str | None,
+) -> tuple[list[tuple[str, bytes]], list[dict[str, object]]]:
+    """Patch a standalone map without looking for campaign-level overlays."""
+    archive = W.MPQArchive(str(raw_map))
+    patches: list[tuple[str, bytes]] = []
+    records: list[dict[str, object]] = []
+    try:
+        map_strings = split_wts(archive.read_file("war3map.wts") or b"")
+        map_info = archive.read_file("war3map.w3i") or b""
+        prepared_info, migration_status = prepare_campaign_map_info(
+            map_info,
+            str(raw_map),
+            target,
+        )
+        titled_info = patch_map_info_title(prepared_info, output_title)
+        if titled_info != map_info:
+            patches.append(("war3map.w3i", titled_info))
+        records.append(
+            {
+                "source": "war3map.w3i",
+                "target": "war3map.w3i",
+                "origin": (
+                    "source-title"
+                    if target in (TARGET_SOURCE, TARGET_CLASSIC)
+                    else "reforged-migration-title"
+                ),
+                "status": migration_status,
+                "changed": titled_info != map_info,
+                "bytes": len(titled_info),
+            }
+        )
+        for map_name in MAP_OBJECT_FILES:
+            source = archive.read_file(map_name)
+            if not source:
+                continue
+            extension = map_name.rsplit(".", 1)[-1]
+            try:
+                data = MO.resolve_trigstr(source, extension, map_strings)
+            except Exception as exc:
+                raise BuildError(
+                    "cannot resolve strings in %s: %s" % (map_name, exc)
+                ) from exc
+            data, item_charge_records = ITEM_CHARGES.patch(data, extension)
+            data, campaign_object_records = CAMPAIGN_PATCHES.patch_objects(
+                profile_name,
+                data,
+                extension,
+                str(raw_map.name),
+            )
+            remaining_campaign_objects = CAMPAIGN_PATCHES.verify_objects(
+                profile_name,
+                data,
+                extension,
+                str(raw_map.name),
+                campaign_object_records,
+            )
+            if remaining_campaign_objects:
+                raise BuildError(
+                    "%s: campaign object repair missing: %s"
+                    % (map_name, remaining_campaign_objects[:5])
+                )
+            remaining_item_charges = ITEM_CHARGES.verify(
+                data,
+                extension,
+                item_charge_records,
+            )
+            if remaining_item_charges:
+                raise BuildError(
+                    "%s: permanent item charge repair missing: %s"
+                    % (map_name, remaining_item_charges[:5])
+                )
+            if data != source:
+                patches.append((map_name, data))
+            records.append(
+                {
+                    "source": map_name,
+                    "target": map_name,
+                    "origin": "map",
+                    "changed": data != source,
+                    "bytes": len(data),
+                    "trigstr_before": source.count(b"TRIGSTR_"),
+                    "trigstr_after": data.count(b"TRIGSTR_"),
+                    "permanent_item_charges": item_charge_records,
+                    "campaign_object_repairs": campaign_object_records,
+                }
+            )
+    finally:
+        archive.close()
+    return patches, records
+
+
 def inject_script(
     raw_map: Path,
     script_name: str,
@@ -1101,6 +1335,23 @@ def patch_w3f_title(data: bytes, title: str) -> bytes:
     return data[:12] + title.encode("utf-8") + b"\0" + data[end + 1:]
 
 
+def patch_map_info_title(data: bytes, title: str) -> bytes:
+    """Replace only the map-name field, preserving all other w3i bytes."""
+    if len(data) < 16:
+        raise BuildError("war3map.w3i is too short")
+    version = struct.unpack_from("<i", data, 0)[0]
+    name_offset = 12 + (16 if version >= 28 else 0)
+    end = data.find(b"\0", name_offset)
+    if end < 0:
+        raise BuildError("war3map.w3i name is not terminated")
+    return (
+        data[:name_offset]
+        + title.encode("utf-8")
+        + b"\0"
+        + data[end + 1:]
+    )
+
+
 def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -1127,6 +1378,10 @@ def aggregate_manifests(work_root: Path) -> list[dict[str, Any]]:
                 modified,
                 {
                     "source": source,
+                    "source_kind": (
+                        data.get("source_kind")
+                        or ("campaign" if is_campaign_source(Path(source)) else "map")
+                    ),
                     "target": target,
                     "clean_rederive": clean_rederive,
                     "output": data.get("output"),
@@ -1148,6 +1403,9 @@ def write_report(path: Path, result: BuildResult, identity: CampaignIdentity) ->
     lines = [
         "# " + identity.title,
         "",
+        "- Source type: **%s**" % (
+            "standalone map" if identity.kind == "map" else "campaign"
+        ),
         "- Export target: **%s**" % result.target,
         "- Clean-source re-derivation: **%s**" % (
             "yes" if result.clean_rederive else "no"
@@ -1200,6 +1458,191 @@ def write_report(path: Path, result: BuildResult, identity: CampaignIdentity) ->
         lines += ["", "## Release validation", "", "```json",
                   json.dumps(result.validation, ensure_ascii=False, indent=2), "```"]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def process_map_archive(
+    *,
+    raw_path: Path,
+    fixed_path: Path,
+    archive_name: str,
+    identity: CampaignIdentity,
+    profile: object | None,
+    profile_mall_false: set[str],
+    profile_mall_true: set[str],
+    profile_mall_default_true: bool,
+    clean_rederive: bool,
+    target: str,
+    add_disabled_icons: bool,
+    add_widescreen_loading_art: bool,
+    fix_reforged_portraits: bool,
+    doctor_checks: bool,
+    work: Path,
+    script_dir: Path,
+    disabled_icon_cache: dict[bytes, bytes],
+    outer: W.MPQArchive | None = None,
+    campaign_source: Path | None = None,
+    container_adapter: tuple[Path, object] | None = None,
+    container_outer: W.MPQArchive | None = None,
+) -> dict[str, Any]:
+    """Repair one map archive, either a campaign chapter or a standalone map."""
+    with tempfile.TemporaryDirectory(prefix="doctor-", dir=work) as temporary:
+        original_script, script_name, origin = recover_chapter_script(
+            raw_path,
+            Path(temporary),
+        )
+    text = original_script.decode("utf-8", "surrogateescape")
+    patched_text, stats = patch_chapter_script(
+        text,
+        archive_name,
+        chapter_strings(raw_path),
+        profile_mall_false,
+        profile_mall_true,
+        profile_mall_default_true,
+        profile.name if profile else None,
+        False if clean_rederive else None,
+        clean_rederive,
+        identity.source_sha256,
+    )
+    patched_script = patched_text.encode("utf-8", "surrogateescape")
+    script_path = script_dir / (Path(archive_name).stem + ".j")
+    script_path.write_bytes(patched_script)
+    pjass_ok, pjass_note, pjass_samples = pjass_check(
+        script_path,
+        patched_script,
+    )
+    if not pjass_ok:
+        raise BuildError(
+            "%s: pjass failed: %s\n%s"
+            % (archive_name, pjass_note, "\n".join(pjass_samples[:5]))
+        )
+
+    if outer is not None:
+        object_patches, object_records = materialized_campaign_objects(
+            outer,
+            raw_path,
+            work / "object-merge" / Path(archive_name).stem,
+            profile.name if profile else None,
+            target,
+        )
+    else:
+        output_title = campaign_output_title(
+            identity.title,
+            target,
+            clean_rederive,
+        )
+        object_patches, object_records = materialized_map_objects(
+            raw_path,
+            target,
+            output_title,
+            profile.name if profile else None,
+        )
+    if target == TARGET_REFORGED and add_widescreen_loading_art:
+        loading_patches, loading_record = (
+            LOADING_ART.chapter_loading_patches(raw_path)
+        )
+    else:
+        loading_patches, loading_record = [], None
+    chapter_disabled_icon_info = None
+    disabled_icon_patches: list[tuple[str, bytes]] = []
+    if add_disabled_icons:
+        if outer is not None and campaign_source is not None:
+            chapter_disabled_icon_info = DISABLED_ICONS.build_chapter_patch(
+                raw_path,
+                campaign_source,
+                disabled_icon_cache,
+            )
+        else:
+            chapter_disabled_icon_info = DISABLED_ICONS.build_patch(
+                raw_path,
+                disabled_icon_cache,
+            )
+        disabled_icon_patches = chapter_disabled_icon_info[4]
+    inject_script(
+        raw_path,
+        script_name,
+        patched_script,
+        fixed_path,
+        object_patches + loading_patches + disabled_icon_patches,
+    )
+    if container_outer is not None and container_adapter is not None:
+        donor_map = container_outer.read_file(archive_name)
+        if not donor_map:
+            raise BuildError(
+                "%s: compatibility container has no chapter" % archive_name
+            )
+        fixed_path.write_bytes(
+            container_adapter[1](
+                donor_map,
+                fixed_path.read_bytes(),
+            )
+        )
+    portrait_records: list[dict[str, object]] = []
+    if target == TARGET_REFORGED and fix_reforged_portraits:
+        portrait_records = PORTRAITS.patch(fixed_path)
+    clear_platform_flags(fixed_path)
+    platform = platform_entry_stats(fixed_path)
+    if platform["nonzero"]:
+        raise BuildError(
+            "%s: %d MPQ hash entries still have non-zero platform flags"
+            % (archive_name, platform["nonzero"])
+        )
+    verify = W.MPQArchive(str(fixed_path))
+    try:
+        read_back = verify.read_file(script_name)
+    finally:
+        verify.close()
+    if read_back != patched_script:
+        raise BuildError(
+            "%s: repaired script read-back mismatch" % archive_name
+        )
+    if chapter_disabled_icon_info is not None:
+        bad_chapter_icons = DISABLED_ICONS.verify_patch(
+            fixed_path,
+            chapter_disabled_icon_info[1],
+            chapter_disabled_icon_info[3],
+        )
+        if bad_chapter_icons:
+            raise BuildError(
+                "%s: disabled-icon validation failed: %s"
+                % (archive_name, bad_chapter_icons[:5])
+            )
+
+    checks: dict[str, Any] = {}
+    if doctor_checks:
+        checks["doctor_1_27"] = doctor_check(fixed_path, "1.27")
+        if target == TARGET_REFORGED:
+            checks["doctor_reforged"] = doctor_check(fixed_path, "")
+        for name, check in checks.items():
+            if not check["ok"]:
+                raise BuildError(
+                    "%s: %s failed: %s"
+                    % (archive_name, name, check["output_tail"])
+                )
+    chapter_result: dict[str, Any] = {
+        "chapter": archive_name,
+        "origin": origin,
+        "script_name": script_name,
+        "script_bytes": len(patched_script),
+        "script_sha256": hashlib.sha256(patched_script).hexdigest(),
+        "pjass_ok": pjass_ok,
+        "pjass_note": pjass_note,
+        "platform_hash": platform,
+        "materialized_objects": object_records,
+        "widescreen_loading_art": loading_record,
+        "reforged_portrait_cameras": portrait_records,
+        "disabled_icons": (
+            DISABLED_ICONS.summary(chapter_disabled_icon_info)
+            if chapter_disabled_icon_info is not None
+            else None
+        ),
+        "patch_stats": stats,
+        "doctor": checks,
+    }
+    if outer is not None:
+        chapter_result["materialized_campaign_objects"] = object_records
+    else:
+        chapter_result["materialized_map_objects"] = object_records
+    return chapter_result
 
 
 def build_campaign(
@@ -1304,138 +1747,40 @@ def build_campaign(
             fixed_path = fixed_dir / chapter_name
             fixed_path.parent.mkdir(parents=True, exist_ok=True)
 
-            with tempfile.TemporaryDirectory(prefix="doctor-", dir=work) as temporary:
-                original_script, script_name, origin = recover_chapter_script(
-                    raw_path, Path(temporary)
-                )
-            text = original_script.decode("utf-8", "surrogateescape")
-            patched_text, stats = patch_chapter_script(
-                text,
-                chapter_name,
-                chapter_strings(raw_path),
-                profile_mall_false,
-                profile_mall_true,
-                profile_mall_default_true,
-                profile.name if profile else None,
-                False if clean_rederive else None,
-                clean_rederive,
-                identity.source_sha256,
+            chapter_result = process_map_archive(
+                raw_path=raw_path,
+                fixed_path=fixed_path,
+                archive_name=chapter_name,
+                identity=identity,
+                profile=profile,
+                profile_mall_false=profile_mall_false,
+                profile_mall_true=profile_mall_true,
+                profile_mall_default_true=profile_mall_default_true,
+                clean_rederive=clean_rederive,
+                target=target,
+                add_disabled_icons=add_disabled_icons,
+                add_widescreen_loading_art=add_widescreen_loading_art,
+                fix_reforged_portraits=fix_reforged_portraits,
+                doctor_checks=doctor_checks,
+                work=work,
+                script_dir=script_dir,
+                disabled_icon_cache=disabled_icon_cache,
+                outer=outer,
+                campaign_source=source,
+                container_adapter=container_adapter,
+                container_outer=container_outer,
             )
-            patched_script = patched_text.encode("utf-8", "surrogateescape")
-            script_path = script_dir / (Path(chapter_name).stem + ".j")
-            script_path.write_bytes(patched_script)
-            pjass_ok, pjass_note, pjass_samples = pjass_check(script_path, patched_script)
-            if not pjass_ok:
-                raise BuildError(
-                    "%s: pjass failed: %s\n%s"
-                    % (chapter_name, pjass_note, "\n".join(pjass_samples[:5]))
-                )
-
-            object_patches, object_records = materialized_campaign_objects(
-                outer,
-                raw_path,
-                work / "object-merge" / Path(chapter_name).stem,
-                profile.name if profile else None,
-                target,
-            )
-            if target == TARGET_REFORGED and add_widescreen_loading_art:
-                loading_patches, loading_record = (
-                    LOADING_ART.chapter_loading_patches(raw_path)
-                )
-            else:
-                loading_patches, loading_record = [], None
-            chapter_disabled_icon_info = None
-            disabled_icon_patches: list[tuple[str, bytes]] = []
-            if add_disabled_icons:
-                chapter_disabled_icon_info = DISABLED_ICONS.build_chapter_patch(
-                    raw_path,
-                    source,
-                    disabled_icon_cache,
-                )
-                disabled_icon_patches = chapter_disabled_icon_info[4]
-            inject_script(
-                raw_path,
-                script_name,
-                patched_script,
-                fixed_path,
-                object_patches + loading_patches + disabled_icon_patches,
-            )
-            if container_outer is not None and container_adapter is not None:
-                donor_map = container_outer.read_file(chapter_name)
-                if not donor_map:
-                    raise BuildError(
-                        "%s: compatibility container has no chapter"
-                        % chapter_name
-                    )
-                fixed_path.write_bytes(
-                    container_adapter[1](
-                        donor_map,
-                        fixed_path.read_bytes(),
-                    )
-                )
-            portrait_records: list[dict[str, object]] = []
-            if target == TARGET_REFORGED and fix_reforged_portraits:
-                portrait_records = PORTRAITS.patch(fixed_path)
-            clear_platform_flags(fixed_path)
-            platform = platform_entry_stats(fixed_path)
-            if platform["nonzero"]:
-                raise BuildError(
-                    "%s: %d MPQ hash entries still have non-zero platform flags"
-                    % (chapter_name, platform["nonzero"])
-                )
-            verify = W.MPQArchive(str(fixed_path))
-            try:
-                read_back = verify.read_file(script_name)
-            finally:
-                verify.close()
-            if read_back != patched_script:
-                raise BuildError("%s: repaired script read-back mismatch" % chapter_name)
-            if chapter_disabled_icon_info is not None:
-                bad_chapter_icons = DISABLED_ICONS.verify_patch(
-                    fixed_path,
-                    chapter_disabled_icon_info[1],
-                    chapter_disabled_icon_info[3],
-                )
-                if bad_chapter_icons:
-                    raise BuildError(
-                        "%s: chapter disabled-icon validation failed: %s"
-                        % (chapter_name, bad_chapter_icons[:5])
-                    )
-
-            checks: dict[str, Any] = {}
-            if doctor_checks:
-                checks["doctor_1_27"] = doctor_check(fixed_path, "1.27")
-                if target == TARGET_REFORGED:
-                    checks["doctor_reforged"] = doctor_check(fixed_path, "")
-                for name, check in checks.items():
-                    if not check["ok"]:
-                        raise BuildError("%s: %s failed: %s" % (chapter_name, name, check["output_tail"]))
-            chapter_result = {
-                "chapter": chapter_name,
-                "origin": origin,
-                "script_name": script_name,
-                "script_bytes": len(patched_script),
-                "script_sha256": hashlib.sha256(patched_script).hexdigest(),
-                "pjass_ok": pjass_ok,
-                "pjass_note": pjass_note,
-                "platform_hash": platform,
-                "materialized_campaign_objects": object_records,
-                "widescreen_loading_art": loading_record,
-                "reforged_portrait_cameras": portrait_records,
-                "disabled_icons": (
-                    DISABLED_ICONS.summary(chapter_disabled_icon_info)
-                    if chapter_disabled_icon_info is not None
-                    else None
-                ),
-                "patch_stats": stats,
-                "doctor": checks,
-            }
             result.chapters.append(chapter_result)
             fixed_chapters[chapter_name] = fixed_path.read_bytes()
             print(
                 "    OK: %s, %d B, stubs=%d, platform-ends=%d, mall-wipes=%d"
-                % (origin, len(patched_script), stats["native_stubs"],
-                   stats["platform_end_calls"], stats["mall_welfare_wipes"]),
+                % (
+                    chapter_result["origin"],
+                    chapter_result["script_bytes"],
+                    chapter_result["patch_stats"]["native_stubs"],
+                    chapter_result["patch_stats"]["platform_end_calls"],
+                    chapter_result["patch_stats"]["mall_welfare_wipes"],
+                ),
                 flush=True,
             )
     finally:
@@ -1631,22 +1976,268 @@ def build_campaign(
     return result
 
 
+def map_output_name(
+    title: str,
+    target: str,
+    clean_rederive: bool,
+    source: Path,
+) -> str:
+    suffix = source.suffix.casefold()
+    if suffix not in MAP_SUFFIXES:
+        raise BuildError("unsupported map suffix: " + suffix)
+    return campaign_output_title(
+        title,
+        target,
+        clean_rederive,
+    ) + suffix
+
+
+def build_map(
+    source: Path,
+    run_root: Path,
+    output_dir: Path,
+    extract_only: bool,
+    overwrite: bool,
+    doctor_checks: bool,
+    storm_checks: bool,
+    add_disabled_icons: bool = True,
+    target: str = TARGET_SOURCE,
+    clean_rederive: bool = False,
+    add_widescreen_loading_art: bool = True,
+    fix_reforged_portraits: bool = True,
+) -> BuildResult:
+    """Repair one standalone .w3x/.w3m map without campaign wrappers."""
+    if target not in TARGET_CHOICES:
+        raise BuildError("unsupported export target: " + target)
+    source = source.resolve()
+    if not is_map_source(source):
+        raise BuildError("source is not a .w3x/.w3m map: " + str(source))
+    identity = map_identity(source)
+    profile, mall_profile, profile_mall_default_true = select_map_profiles(
+        identity.source_sha256,
+        clean_rederive,
+    )
+    profile_mall_false = set(mall_profile.mall_false) if mall_profile else set()
+    profile_mall_true = set(mall_profile.mall_true) if mall_profile else set()
+    output_title = campaign_output_title(
+        identity.title,
+        target,
+        clean_rederive,
+    )
+    output_name = map_output_name(
+        identity.title,
+        target,
+        clean_rederive,
+        source,
+    )
+    final_output = output_dir / output_name
+    result = BuildResult(
+        source=source,
+        output=None if extract_only else final_output,
+        target=target,
+        clean_rederive=clean_rederive,
+    )
+    if final_output.exists() and not overwrite and not extract_only:
+        result.error = "output already exists; use --overwrite: %s" % final_output
+        return result
+
+    stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + str(os.getpid())
+    work = run_root / (safe_title(source.stem) + "-" + stamp)
+    original_dir = work / "chapters" / "original"
+    fixed_dir = work / "chapters" / "fixed"
+    script_dir = work / "scripts"
+    report_dir = work / "reports"
+    for directory in (original_dir, fixed_dir, script_dir, report_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    result.work = work
+    write_json(report_dir / "manifest.partial.json", {
+        "source": str(source),
+        "source_kind": "map",
+        "target": target,
+        "clean_rederive": clean_rederive,
+        "identity": identity.__dict__,
+        "status": "building",
+    })
+
+    raw_path = original_dir / source.name
+    shutil.copyfile(source, raw_path)
+    fixed_path = fixed_dir / source.name
+    disabled_icon_cache: dict[bytes, bytes] = {}
+    print("[%s 1/1] %s" % (source.name, source.name), flush=True)
+    chapter_result = process_map_archive(
+        raw_path=raw_path,
+        fixed_path=fixed_path,
+        archive_name=source.name,
+        identity=identity,
+        profile=profile,
+        profile_mall_false=profile_mall_false,
+        profile_mall_true=profile_mall_true,
+        profile_mall_default_true=profile_mall_default_true,
+        clean_rederive=clean_rederive,
+        target=target,
+        add_disabled_icons=add_disabled_icons,
+        add_widescreen_loading_art=add_widescreen_loading_art,
+        fix_reforged_portraits=fix_reforged_portraits,
+        doctor_checks=doctor_checks,
+        work=work,
+        script_dir=script_dir,
+        disabled_icon_cache=disabled_icon_cache,
+    )
+    result.chapters.append(chapter_result)
+    print(
+        "    OK: %s, %d B, stubs=%d, platform-ends=%d, mall-wipes=%d"
+        % (
+            chapter_result["origin"],
+            chapter_result["script_bytes"],
+            chapter_result["patch_stats"]["native_stubs"],
+            chapter_result["patch_stats"]["platform_end_calls"],
+            chapter_result["patch_stats"]["mall_welfare_wipes"],
+        ),
+        flush=True,
+    )
+
+    if extract_only:
+        result.ok = True
+        result.validation = {
+            "extract_only": True,
+            "source_kind": "map",
+            "target": target,
+            "clean_rederive": clean_rederive,
+            "chapters": 1,
+            "fixed_directory": str(fixed_dir),
+        }
+    else:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        handle, temp_name = tempfile.mkstemp(
+            prefix=".singleplayer-",
+            suffix=source.suffix,
+            dir=output_dir,
+        )
+        os.close(handle)
+        partial = Path(temp_name)
+        try:
+            shutil.copyfile(fixed_path, partial)
+            verify = W.MPQArchive(str(partial))
+            try:
+                map_info = verify.read_file("war3map.w3i") or b""
+                attributes = verify.read_file("(attributes)")
+            finally:
+                verify.close()
+            if not map_info:
+                raise BuildError("published map has no war3map.w3i")
+            parsed_info = W3I.parse(map_info)
+            raw_name = parsed_info.get("name")
+            decoded_name = (
+                raw_name.decode("utf-8", "replace")
+                if isinstance(raw_name, bytes)
+                else str(raw_name or "")
+            )
+            if decoded_name != output_title:
+                raise BuildError("war3map.w3i title read-back mismatch")
+            if attributes and len(attributes) >= 8:
+                _version, flags = struct.unpack_from("<II", attributes)
+                if flags:
+                    raise BuildError("map (attributes) checksums were not disabled")
+            platform = platform_entry_stats(partial)
+            if platform["nonzero"]:
+                raise BuildError("map still has non-zero MPQ platform flags")
+
+            validation: dict[str, Any] = {
+                "source_kind": "map",
+                "target": target,
+                "clean_rederive": clean_rederive,
+                "chapters": 1,
+                "platform_hash": platform,
+                "attributes_disabled": (
+                    attributes is None
+                    or struct.unpack_from("<I", attributes, 4)[0] == 0
+                ),
+                "map_title": output_title,
+                "widescreen_loading_art": chapter_result.get(
+                    "widescreen_loading_art"
+                ),
+                "disabled_icons": chapter_result.get("disabled_icons"),
+                "reforged_portrait_cameras_removed": len(
+                    chapter_result.get("reforged_portrait_cameras") or ()
+                ),
+                "output_sha256": sha256_file(partial),
+                "output_bytes": partial.stat().st_size,
+            }
+            if storm_checks:
+                names = [
+                    name
+                    for name in (
+                        "war3map.w3i",
+                        str(chapter_result.get("script_name") or ""),
+                    )
+                    if name
+                ]
+                validation["storm_map_probe"] = storm_probe(partial, names)
+                if not validation["storm_map_probe"]["ok"]:
+                    raise BuildError("game Storm.dll cannot read map files")
+            result.validation = validation
+            if final_output.exists():
+                replaced = run_root / "_replaced" / stamp / final_output.name
+                replaced.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(final_output), str(replaced))
+                validation["replaced_previous"] = str(replaced)
+            os.replace(partial, final_output)
+            result.output = final_output
+            result.ok = True
+            print("Published: %s" % final_output, flush=True)
+        finally:
+            if partial.exists():
+                partial.unlink()
+
+    manifest = {
+        "source": str(source),
+        "source_kind": "map",
+        "target": target,
+        "clean_rederive": clean_rederive,
+        "identity": identity.__dict__,
+        "profile": {
+            "name": profile.name if profile else None,
+            "mall_policy_profile": mall_profile.name if mall_profile else None,
+            "mall_false": sorted(profile_mall_false),
+            "mall_true": sorted(profile_mall_true),
+            "mall_default_true": profile_mall_default_true,
+        },
+        "output": str(result.output) if result.output else None,
+        "work": str(work),
+        "status": "pass" if result.ok else "fail",
+        "chapters": result.chapters,
+        "validation": result.validation,
+    }
+    write_json(report_dir / "manifest.json", manifest)
+    write_report(report_dir / "REPORT.md", result, identity)
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Repair KK/KKWE campaigns for standalone play, without adding ALAS systems."
+        description=(
+            "Repair KK/KKWE campaigns and standalone maps for offline play, "
+            "without adding ALAS systems."
+        )
     )
-    parser.add_argument("source", type=Path, help=".w3n file or directory containing .w3n files")
+    parser.add_argument(
+        "source",
+        type=Path,
+        help=".w3n campaign, .w3x/.w3m map, or a directory containing them",
+    )
     parser.add_argument("--output-dir", type=Path,
-                        help="final .w3n directory; default: <source>/singleplayer")
+                        help="final map/campaign directory; default: <source>/singleplayer")
     parser.add_argument("--work-dir", type=Path,
                         help="extracted sources/scripts/reports; default: <source>/_singleplayer_work")
     parser.add_argument("--campaign", action="append", default=[],
-                        help="only build campaigns whose filename/title contains this text")
+                        help="only build sources whose filename/title contains this text")
     parser.add_argument(
         "--campaign-file",
+        "--source-file",
+        dest="source_files",
         action="append",
         default=[],
-        help="exact .w3n file selected in the campaign list; may be repeated",
+        help="exact map or campaign file selected in the list; may be repeated",
     )
     parser.add_argument("--chapters", default="",
                         help="comma-separated chapter names to process")
@@ -1692,7 +2283,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--inspect-json",
         action="store_true",
-        help="print campaign identity metadata as one JSON object and exit",
+        help="print map/campaign identity metadata as one JSON object and exit",
     )
     parser.add_argument(
         "--no-hash",
@@ -1700,25 +2291,29 @@ def main(argv: list[str] | None = None) -> int:
         help="with --inspect-json, skip the full-archive SHA-256 calculation",
     )
     parser.add_argument("--dry-run", action="store_true",
-                        help="print campaign/chapter inventory only")
+                        help="print map/campaign inventory only")
     args = parser.parse_args(argv)
 
     source = args.source.resolve()
     if args.inspect_json:
         if not source.is_file():
-            print("inspect-json requires a .w3n file", file=sys.stderr)
+            print(
+                "inspect-json requires a .w3n/.w3x/.w3m file",
+                file=sys.stderr,
+            )
             return 2
         try:
-            identity = campaign_identity(
+            identity = source_identity(
                 source,
                 include_hash=not args.no_hash,
             )
         except Exception as exc:
-            print("cannot inspect campaign: %s" % exc, file=sys.stderr)
+            print("cannot inspect source: %s" % exc, file=sys.stderr)
             return 2
         print(json.dumps({
             "source": str(source),
             "filename": source.name,
+            "kind": identity.kind,
             "title": identity.title,
             "author": identity.author,
             "hm3w_title": identity.hm3w_title,
@@ -1730,30 +2325,36 @@ def main(argv: list[str] | None = None) -> int:
     output_dir = (args.output_dir or (source if source.is_dir() else source.parent) / "singleplayer").resolve()
     work_root = (args.work_dir or (source if source.is_dir() else source.parent) / "_singleplayer_work").resolve()
     try:
-        campaigns = discover_campaigns(source, args.campaign_file)
+        sources = discover_sources(source, args.source_files)
     except BuildError as exc:
         parser.error(str(exc))
     wanted = [value.casefold() for value in args.campaign if value.strip()]
     selected: list[tuple[Path, CampaignIdentity]] = []
-    for campaign in campaigns:
+    for path in sources:
         try:
-            identity = campaign_identity(campaign)
+            identity = source_identity(path)
         except BuildError as exc:
-            print("SKIP %s: %s" % (campaign, exc), file=sys.stderr)
+            print("SKIP %s: %s" % (path, exc), file=sys.stderr)
             continue
-        haystack = (campaign.stem + " " + identity.title + " " + identity.hm3w_title).casefold()
+        haystack = (
+            path.stem + " " + identity.title + " " + identity.hm3w_title
+        ).casefold()
         if wanted and not any(value in haystack for value in wanted):
             continue
-        selected.append((campaign, identity))
+        selected.append((path, identity))
     if not selected:
-        print("No matching campaigns.", file=sys.stderr)
+        print("No matching maps or campaigns.", file=sys.stderr)
         return 2
 
-    print("Campaigns: %d" % len(selected))
+    print("Sources: %d" % len(selected))
     print("Export target: %s" % args.target)
     print("Clean-source re-derivation: %s" % ("yes" if args.clean_rederive else "no"))
-    for campaign, identity in selected:
-        print("  %-16s %-32s %d chapters" % (campaign.name, identity.title, len(identity.chapters)))
+    for path, identity in selected:
+        if identity.kind == "map":
+            detail = "map"
+        else:
+            detail = "%d chapters" % len(identity.chapters)
+        print("  %-16s %-32s %s" % (path.name, identity.title, detail))
     if args.dry_run:
         return 0
 
@@ -1766,29 +2367,46 @@ def main(argv: list[str] | None = None) -> int:
     } or None
     summary: list[dict[str, Any]] = []
     failures = 0
-    for campaign, _identity in selected:
-        print("\n=== %s ===" % campaign.name, flush=True)
+    for path, identity in selected:
+        print("\n=== %s ===" % path.name, flush=True)
         try:
-            result = build_campaign(
-                campaign,
-                work_root,
-                output_dir,
-                args.extract_only,
-                args.overwrite,
-                not args.no_doctor_check,
-                not args.no_storm_check,
-                not args.skip_disabled_icons,
-                chapter_filter,
-                args.limit,
-                args.target,
-                args.clean_rederive,
-                not args.skip_loading_art,
-                not args.skip_reforged_portraits,
-            )
+            if identity.kind == "map":
+                result = build_map(
+                    path,
+                    work_root,
+                    output_dir,
+                    args.extract_only,
+                    args.overwrite,
+                    not args.no_doctor_check,
+                    not args.no_storm_check,
+                    not args.skip_disabled_icons,
+                    args.target,
+                    args.clean_rederive,
+                    not args.skip_loading_art,
+                    not args.skip_reforged_portraits,
+                )
+            else:
+                result = build_campaign(
+                    path,
+                    work_root,
+                    output_dir,
+                    args.extract_only,
+                    args.overwrite,
+                    not args.no_doctor_check,
+                    not args.no_storm_check,
+                    not args.skip_disabled_icons,
+                    chapter_filter,
+                    args.limit,
+                    args.target,
+                    args.clean_rederive,
+                    not args.skip_loading_art,
+                    not args.skip_reforged_portraits,
+                )
             if not result.ok and result.error:
                 raise BuildError(result.error)
             summary.append({
                 "source": str(result.source),
+                "source_kind": identity.kind,
                 "target": result.target,
                 "clean_rederive": result.clean_rederive,
                 "output": str(result.output) if result.output else None,
@@ -1800,7 +2418,8 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             failures += 1
             summary.append({
-                "source": str(campaign),
+                "source": str(path),
+                "source_kind": identity.kind,
                 "target": args.target,
                 "clean_rederive": args.clean_rederive,
                 "status": "fail",
@@ -1827,19 +2446,25 @@ def main(argv: list[str] | None = None) -> int:
         for entry in combined
     }
     combined_by_target.update(current_by_target)
+    entries = [
+        combined_by_target[key]
+        for key in sorted(combined_by_target)
+    ]
     write_json(summary_path, {
         "source": str(source),
         "output_dir": str(output_dir),
+        "sources": entries,
         "campaigns": [
-            combined_by_target[key]
-            for key in sorted(combined_by_target)
+            entry
+            for entry in entries
+            if entry.get("source_kind", "campaign") == "campaign"
         ],
     })
     print("\nSummary: %s" % summary_path)
     if failures:
-        print("%d campaign(s) failed." % failures, file=sys.stderr)
+        print("%d source(s) failed." % failures, file=sys.stderr)
         return 1
-    print("All campaigns passed static validation.")
+    print("All maps/campaigns passed static validation.")
     return 0
 
 

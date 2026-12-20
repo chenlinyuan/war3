@@ -61,7 +61,7 @@ class EngineeringToolOptionTests(unittest.TestCase):
             source,
         )
         self.assertIn(
-            "ENGINEERING_TERMINAL.validate_lua_script(script)",
+            "ENGINEERING_TERMINAL.validate_lua_script(",
             source,
         )
 

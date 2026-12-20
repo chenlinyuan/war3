@@ -57,6 +57,7 @@ class TalentBundle:
     chapter_scripts: dict[str, Path]
     unit_object: Path | None = None
     workshop_id_map: dict[str, str] | None = None
+    backpack_base_id: str = TALENT.BACKPACK_ID_BASE
 
     def level_for(self, chapter: str | None = None) -> int:
         if chapter is None:
@@ -88,7 +89,7 @@ def _object_ids(
                 continue
             _version, entries, _consumed = DOBJ.read_objects_bytes(
                 data,
-                ext in ("w3a", "w3q"),
+                ext in ("w3a", "w3q", "w3d"),
                 fname=name,
                 with_end=True,
             )
@@ -287,6 +288,7 @@ def _generated_ids(
         TALENT.EXCELLENT_INCITING_AURA_BUFF_ID
     ),
     item_synthesis: bool = False,
+    backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
 ) -> tuple[set[str], set[str], set[str]]:
     abilities = {
         str(entry["new"])
@@ -304,6 +306,7 @@ def _generated_ids(
         for entry in TALENT.build_item_entries(
             artifact_contract,
             item_synthesis,
+            backpack_base_id=backpack_base_id,
         )
     }
     items.update(
@@ -325,6 +328,25 @@ def _generated_ids(
             )
         )
     return abilities, items, buffs
+
+
+def _backpack_end_id(backpack_base_id: str) -> str:
+    return "Z%03d" % (
+        int(backpack_base_id[1:]) + TALENT.HERO_POOL_SIZE - 1
+    )
+
+
+def _choose_backpack_base_id(existing: set[str]) -> str:
+    span = TALENT.HERO_POOL_SIZE
+    for start in range(0, 1000 - span + 1):
+        if all(
+            "Z%03d" % index not in existing
+            for index in range(start, start + span)
+        ):
+            return "Z%03d" % start
+    raise ValueError(
+        "universal talents require 64 free contiguous Zxxx backpack IDs"
+    )
 
 
 def _patch_talent_script_id(target: Path, breakthrough_buff_id: str) -> None:
@@ -356,6 +378,35 @@ def _patch_talent_script_id(target: Path, breakthrough_buff_id: str) -> None:
             raise ValueError(
                 "talent runtime still references the occupied buff ID"
             )
+
+
+def _patch_backpack_script_base(
+    target: Path,
+    backpack_base_id: str,
+) -> None:
+    if backpack_base_id == TALENT.BACKPACK_ID_BASE:
+        return
+    old_base = "'" + TALENT.BACKPACK_ID_BASE + "'"
+    old_end = "'" + TALENT.BACKPACK_ID_END + "'"
+    new_base = "'" + backpack_base_id + "'"
+    new_end = "'" + _backpack_end_id(backpack_base_id) + "'"
+    patched = 0
+    for path in sorted(target.glob("*.j")):
+        text = path.read_text(encoding="utf-8")
+        if old_base not in text and old_end not in text:
+            continue
+        updated = text.replace(old_end, new_end).replace(old_base, new_base)
+        path.write_text(updated, encoding="utf-8", newline="\n")
+        patched += text.count(old_base) + text.count(old_end)
+    if not patched:
+        raise ValueError("talent script has no backpack ID anchor")
+    runtime = (target / "f.j").read_text(encoding="utf-8")
+    if (
+        runtime.count(new_base) < 2
+        or runtime.count(new_end) < 1
+        or old_base in runtime
+    ):
+        raise ValueError("talent runtime backpack ID patch is incomplete")
 
 
 def patch_hero_replacements(
@@ -776,20 +827,28 @@ def _render_script(
     item_synthesis: bool = False,
     standard_item_names: dict[str, str] | None = None,
     workshop_id_map: dict[str, str] | None = None,
+    backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
 ) -> Path:
+    backpack_suffix = (
+        ""
+        if backpack_base_id == TALENT.BACKPACK_ID_BASE
+        else "-bag" + backpack_base_id
+    )
     target = work / "scripts" / (
-        "level-%d-%s-syn%d-%s"
+        "level-%d-%s-syn%d-%s%s"
         % (
             level_cap,
             talent_tree,
             1 if item_synthesis else 0,
             _workshop_signature(workshop_id_map),
+            backpack_suffix,
         )
     )
     if target.is_dir():
         return target
     shutil.copytree(TALENT.TALENT_SCRIPT, target)
     _patch_talent_script_id(target, breakthrough_buff_id)
+    _patch_backpack_script_base(target, backpack_base_id)
     globals_path = target / "g.j"
     text = globals_path.read_text(encoding="utf-8")
     updated, count = re.subn(
@@ -846,14 +905,21 @@ def _render_chapter_script(
     item_synthesis: bool = False,
     standard_item_names: dict[str, str] | None = None,
     workshop_id_map: dict[str, str] | None = None,
+    backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
 ) -> Path:
+    backpack_suffix = (
+        ""
+        if backpack_base_id == TALENT.BACKPACK_ID_BASE
+        else "-bag" + backpack_base_id
+    )
     target = work / "scripts" / (
-        "chapter-%02d-%s-syn%d-%s"
+        "chapter-%02d-%s-syn%d-%s%s"
         % (
             chapter_index,
             talent_tree,
             1 if item_synthesis else 0,
             _workshop_signature(workshop_id_map),
+            backpack_suffix,
         )
     )
     if target.is_dir():
@@ -868,6 +934,7 @@ def _render_chapter_script(
             item_synthesis,
             standard_item_names,
             workshop_id_map,
+            backpack_base_id,
         ),
         target,
     )
@@ -895,6 +962,7 @@ def prepare_bundle(
     item_synthesis: bool | None = None,
     target_client: str = "reforged",
     workshop_id_preferences: dict[str, str] | None = None,
+    lua_native_frost_nova: bool = False,
 ) -> TalentBundle:
     if talent_tree not in TALENT_TREE_CHOICES:
         raise ValueError(
@@ -938,6 +1006,7 @@ def prepare_bundle(
         existing, level_cap = _read_chapter(source)
         levels = {chapter_name: level_cap}
 
+    backpack_base_id = _choose_backpack_base_id(existing)
     breakthrough_buff_id = _choose_breakthrough_buff_id(existing)
     inciting_aura_buff_id = TALENT.INCITING_AURA_BUFF_ID
     excellent_inciting_aura_buff_id = (
@@ -969,6 +1038,7 @@ def prepare_bundle(
             inciting_aura_buff_id,
             excellent_inciting_aura_buff_id,
             item_synthesis,
+            backpack_base_id,
         )
     )
     generated = (
@@ -1021,6 +1091,8 @@ def prepare_bundle(
         item_synthesis,
         unit_path=unit_object,
         standard_item_names=standard_item_names,
+        backpack_base_id=backpack_base_id,
+        native_frost_nova=lua_native_frost_nova,
     )
     if item_synthesis:
         for path, ext in (
@@ -1045,6 +1117,7 @@ def prepare_bundle(
             item_synthesis,
             standard_item_names,
             workshop_id_map,
+            backpack_base_id,
         )
         for level_cap in unique_levels
     }
@@ -1061,6 +1134,7 @@ def prepare_bundle(
                 item_synthesis,
                 standard_item_names,
                 workshop_id_map,
+                backpack_base_id,
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
@@ -1078,6 +1152,7 @@ def prepare_bundle(
         chapter_scripts=chapter_scripts,
         unit_object=unit_object,
         workshop_id_map=workshop_id_map,
+        backpack_base_id=backpack_base_id,
     )
 
 
@@ -1139,8 +1214,28 @@ def _verify_script(
     melee_hero_talents: bool,
     talent_tree: str = TALENT_TREE_CLASSIC,
     item_synthesis: bool = False,
+    backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
 ) -> None:
     text = script.decode("utf-8", "replace")
+    backpack_end_id = _backpack_end_id(backpack_base_id)
+    if script_type == "lua":
+        backpack_base_token = str(
+            int.from_bytes(backpack_base_id.encode("ascii"), "big")
+        )
+        backpack_end_token = str(
+            int.from_bytes(backpack_end_id.encode("ascii"), "big")
+        )
+    else:
+        backpack_base_token = "'" + backpack_base_id + "'"
+        backpack_end_token = "'" + backpack_end_id + "'"
+    if (
+        backpack_base_token not in text
+        or backpack_end_token not in text
+    ):
+        raise ValueError(
+            "%s has the wrong universal talent backpack IDs (%s..%s)"
+            % (label, backpack_base_id, backpack_end_id)
+        )
     if not re.search(
         r"\bTT_MAX_LEVEL\s*=\s*%d\b" % level_cap,
         text,
@@ -1210,8 +1305,6 @@ def _verify_script(
         "TT_SyncTalentPassive(u, 'T213', immortal)",
         "TT_SyncTalentPassive(u, 'T214', immortal)",
         "TT_SyncTalentPassive(u, 'T215', spellCritical)",
-        "TT_ApplyActiveCooldownTalent",
-        "TALENT_COOLDOWN_ECHO",
         "TT_ApplyCleaveTalent",
         "TT_ApplyBreakthroughTalent",
         "TT_ApplyIncinerateTalent",
@@ -1487,6 +1580,7 @@ def _verify_archive(
     talent_tree: str,
     item_synthesis: bool = False,
     workshop_id_map: dict[str, str] | None = None,
+    backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
 ) -> None:
     artifact_contract = (
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
@@ -1950,14 +2044,18 @@ def _verify_archive(
             (TALENT.SEALED_HAND_BASH_ID, "AHbh"),
             (TALENT.SEALED_HAND_INT_ID, "AIi1"),
             (TALENT.SEALED_FINGER_ABILITY_ID, "ANfd"),
+            (TALENT.SEALED_GLAIVE_CHARGE_ID, "ANcl"),
+            (TALENT.SEALED_GLAIVE_STUN_ID, "AOws"),
             (TALENT.SEALED_GLAIVE_AGILITY_ID, "AIa1"),
             (TALENT.SEALED_GLAIVE_SPEED_ID, "AIsx"),
             (TALENT.SEALED_GLAIVE_JUDGMENT_ID, "AHTj"),
             (TALENT.SEALED_GLAIVE_WAVE_ID, "AHTs"),
+            (TALENT.SEALED_FROST_ACTIVE_NOVA_ID, "AUfn"),
+            (TALENT.SEALED_FROST_TRIGGER_ID, "AHTj"),
             (TALENT.SEALED_FROST_ATTACK_ID, "AIat"),
             (TALENT.SEALED_FROST_SPEED_ID, "AIsx"),
             (TALENT.SEALED_FROST_REGEN_ID, "AIrm"),
-            (TALENT.SEALED_FROST_NOVA_ID, "AUfn"),
+            (TALENT.SEALED_FROST_NOVA_ID, "Acrz"),
             (TALENT.ARTIFACT_UNSEAL_ABILITY_ID, "ANcl"),
         ):
             if ident not in abilities or abilities[ident][0] != base:
@@ -2007,7 +2105,7 @@ def _verify_archive(
     for index in range(TALENT.HERO_POOL_SIZE):
         for _mode in (False,):
             talent = TALENT.talent_pool_id(index)
-            backpack = TALENT.backpack_pool_id(index)
+            backpack = TALENT.backpack_pool_id(index, backpack_base_id)
             if talent not in abilities or backpack not in items:
                 raise ValueError(
                     display_name + " is missing talent pair " + talent
@@ -2046,6 +2144,7 @@ def _verify_archive(
         melee_hero_talents,
         talent_tree,
         item_synthesis,
+        backpack_base_id,
     )
 
 
@@ -2084,6 +2183,7 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
                         bundle.talent_tree,
                         bundle.item_synthesis,
                         bundle.workshop_id_map,
+                        bundle.backpack_base_id,
                     )
                 finally:
                     temp.unlink(missing_ok=True)
@@ -2100,4 +2200,5 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
         bundle.talent_tree,
         bundle.item_synthesis,
         bundle.workshop_id_map,
+        bundle.backpack_base_id,
     )

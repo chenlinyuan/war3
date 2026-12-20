@@ -90,6 +90,7 @@ datas = [
     (str(root / "scripts"), "scripts"),
     (str(root / "synthesis"), "synthesis"),
     (str(root / "heroes"), "heroes"),
+    (str(root / "docs" / "百科"), "docs/百科"),
     (
         str(
             root / "maps" / "port" / "lost_temple_30"

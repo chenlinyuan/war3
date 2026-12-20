@@ -146,7 +146,11 @@ class HeroDropTuningTests(unittest.TestCase):
             name: ["A001"]
             for name in WED.POOL_NAMES
         }
-        script = WED._campaign_script_functions(pools, profile)
+        script = WED._campaign_script_functions(
+            pools,
+            profile,
+            debug_logging=True,
+        )
         self.assertNotIn("WED_HeroOrangeChance", script)
         self.assertIn("reason=hero_first_kill", script)
         self.assertIn("chance=100 roll=0 result=drop", script)
@@ -219,9 +223,18 @@ class HeroDropTuningTests(unittest.TestCase):
             name: ["A001"]
             for name in WED.POOL_NAMES
         }
-        script = WED._campaign_script_functions(pools, profile)
+        script = WED._campaign_script_functions(
+            pools,
+            profile,
+            debug_logging=True,
+        )
         counts = {name: 1 for name in WED.POOL_NAMES}
-        globals_script = WED._pool_globals(counts, 10, profile)
+        globals_script = WED._pool_globals(
+            counts,
+            10,
+            profile,
+            debug_logging=True,
+        )
 
         self.assertIn('WED_LOG_FILE = "ALAS-DropLog-6.txt"', globals_script)
         self.assertIn("integer WED_LOG_SIZE = 2048", globals_script)
@@ -257,6 +270,52 @@ class HeroDropTuningTests(unittest.TestCase):
                 '"neutral", "quality_ladder"'
             ),
             1,
+        )
+
+    def test_campaign_drop_logging_is_disabled_by_default(self) -> None:
+        tuning = WED.hero_drop_tuning(0)
+        profile = WED.CampaignDropProfile(
+            chapter="chapter.w3x",
+            chapter_index=1,
+            chapter_count=16,
+            level_cap=20,
+            hero_level_cap=20,
+            chapter_level_cap=10,
+            chapter_hero_level_cap=20,
+            chapter_progress=0,
+            drop_stage=tuning.stage,
+            hero_boss_level=15,
+            hero_weights=tuning.weights,
+            hero_boss_weights=tuning.boss_weights,
+            counts={},
+            script_dir=Path("."),
+        )
+        pools = {
+            name: ["A001"]
+            for name in WED.POOL_NAMES
+        }
+        script = WED._campaign_script_functions(pools, profile)
+        globals_script = WED._pool_globals(
+            {name: 1 for name in WED.POOL_NAMES},
+            20,
+            profile,
+        )
+
+        for marker in (
+            "WED_Log",
+            "WED_LOG_",
+            "WED_STAT_",
+            "PreloadGenEnd",
+            "ALAS-DropLog",
+        ):
+            self.assertNotIn(marker, script)
+            self.assertNotIn(marker, globals_script)
+        self.assertIn("function WED_CreateCampaignDrop", script)
+        self.assertIn("call WED_CreateCampaignDrop", script)
+        self.assertIn("set it = CreateItem(ident, x, y)", script)
+        self.assertNotIn(
+            "WED_LOG_TIMER",
+            globals_script,
         )
 
     def test_generated_drops_use_the_item_native_ground_model(self) -> None:

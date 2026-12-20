@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="经典天赋树与神器契约树六层节点图鉴。">
+  <title>天赋图鉴 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html">百科首页</a>
+<a href="quick-start.html">快速上手</a>
+<a href="modules.html">功能与依赖</a>
+<a href="talents.html" class="is-current" aria-current="page">天赋图鉴</a>
+<a href="equipment.html">神器与装备</a>
+<a href="workshops.html">宝库与工程</a>
+<a href="reference.html">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="page-intro">
+  <p class="eyebrow">TALENT CODEX</p>
+  <h1>六层三选一，每名英雄独立保存</h1>
+  <p class="lead">通用天赋树适用于启用了新背包与天赋栏的英雄。默认方案是“神器契约树”；“经典天赋树”保留直接发放完整神器的路线。</p>
+</section>
+
+<section class="fact-strip">
+  <div><strong>6 层</strong><span>每层只能选择 1 项</span></div>
+  <div><strong>最多 6 点</strong><span>随英雄等级解锁</span></div>
+  <div><strong>2 套方案</strong><span>神器契约 / 经典</span></div>
+  <div><strong>按英雄隔离</strong><span>换皮、复活后继续同步</span></div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">神器契约主线</p>
+    <h2>先拿封印神器，再完成契约觉醒</h2>
+  </div>
+  <div class="route-map">
+    <div class="route-node"><span>第 2 层</span><strong>T500 本命神器</strong><small>按主属性发放封印神器</small></div>
+    <div class="route-arrow">→</div>
+    <div class="route-node"><span>第 6 层</span><strong>T503 契约觉醒</strong><small>持有 T500 时发放一次性解封符</small></div>
+    <div class="route-arrow">→</div>
+    <div class="route-node route-end"><span>使用解封符</span><strong>完整神器</strong><small>原位转为魔神之握 / 战刃 / 霜之哀伤</small></div>
+  </div>
+  <p class="caption">完整神器与封印神器由英雄物品所有权管理；同一英雄只能持有一件完整神器。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">方案切换</p>
+    <h2>查看两套树的差别</h2>
+  </div>
+  <div class="scheme-switch" role="group" aria-label="选择天赋方案">
+    <button class="switch-button" type="button" data-scheme-target="contract" aria-pressed="true">神器契约树（默认）</button>
+    <button class="switch-button" type="button" data-scheme-target="classic" aria-pressed="false">经典天赋树</button>
+  </div>
+  <div class="scheme-panel" data-scheme="contract">
+    <div class="scheme-note"><strong>神器契约树</strong><span>替换经典树第 2、6 层，其余层保留经典通用天赋。</span></div>
+    <div class="talent-layer"><h3>第 1 层 · 生存基础</h3><div class="node-grid"><article class="node-card"><span class="node-code">T100</span><h4>生生不息</h4><p>最大生命 +200，生命恢复 +8/秒。</p></article><article class="node-card"><span class="node-code">T101</span><h4>灵泉不竭</h4><p>最大魔法 +100，魔法恢复 +3/秒。</p></article><article class="node-card"><span class="node-code">T102</span><h4>阴阳调和</h4><p>最大生命 +100，最大魔法 +50，生命恢复 +4/秒，魔法恢复 +1.5/秒。</p></article></div></div><div class="talent-layer"><h3>第 2 层 · 神器契约分支</h3><div class="node-grid"><article class="node-card"><span class="node-code">T500</span><h4>本命神器</h4><p>按主属性发放对应的封印神器：力量→霜之哀伤，敏捷→埃辛诺斯战刃，智力→魔神之握。</p></article><article class="node-card"><span class="node-code">T501</span><h4>本源专精</h4><p>英雄主属性 +15。</p></article><article class="node-card"><span class="node-code">T502</span><h4>Alpha 工程终端</h4><p>获得一次性 Alpha 工程终端，并解锁 Delta 与 Alpha 工程科技。</p></article></div></div><div class="talent-layer"><h3>第 3 层 · 攻速、召唤与机动</h3><div class="node-grid"><article class="node-card"><span class="node-code">T103</span><h4>疾风骤雨</h4><p>攻击速度 +35%。</p></article><article class="node-card"><span class="node-code">T104</span><h4>万灵契约</h4><p>符合条件的召唤物获得最大生命 +600、攻击力 +30。</p></article><article class="node-card"><span class="node-code">T105</span><h4>身法兼备</h4><p>攻击速度 +20%，移动速度 +40。</p></article></div></div><div class="talent-layer"><h3>第 4 层 · 施法效率</h3><div class="node-grid"><article class="node-card"><span class="node-code">T109</span><h4>心随意动</h4><p>主动技能冷却时间 -20%。</p></article><article class="node-card"><span class="node-code">T110</span><h4>灵犀一点</h4><p>主动技能魔法消耗 -30%。</p></article><article class="node-card"><span class="node-code">T111</span><h4>奥术澎湃</h4><p>主动技能伤害 +20%。</p></article></div></div><div class="talent-layer"><h3>第 5 层 · 生存与输出</h3><div class="node-grid"><article class="node-card"><span class="node-code">T112</span><h4>金刚不坏</h4><p>斗志 +15%，魔法抗性 +15%。</p></article><article class="node-card"><span class="node-code">T113</span><h4>致命锋芒</h4><p>普通攻击有 25% 概率造成 2 倍伤害。</p></article><article class="node-card"><span class="node-code">T114</span><h4>血契回响</h4><p>攻击吸血 +20%，法术吸血 +15%。</p></article></div></div><div class="talent-layer"><h3>第 6 层 · 契约终局</h3><div class="node-grid"><article class="node-card"><span class="node-code">T503</span><h4>契约觉醒</h4><p>根据第 2 层路线强化神器、属性或工程终端；持有 Alpha 工程终端时原位升级为卓越终端。</p></article><article class="node-card"><span class="node-code">T504</span><h4>时之回响</h4><p>主动技能释放后额外减少 5 秒剩余冷却。</p></article><article class="node-card"><span class="node-code">T505</span><h4>咒法暴击</h4><p>法术暴击几率 +20%，法术暴击伤害 +50%。</p></article></div></div>
+  </div>
+  <div class="scheme-panel" data-scheme="classic">
+    
+<div class="scheme-note"><strong>经典天赋树</strong><span>第 1、3、4、5 层与神器契约树共用同一组节点。</span></div>
+<div class="talent-layer">
+  <h3>第 2 层 · 攻击节奏</h3>
+  <div class="node-grid">
+    <article class="node-card"><span class="node-code">T106</span><h4>力破千军</h4><p>近战普通攻击对主目标周围350范围敌人造成本次伤害的20%。</p></article>
+    <article class="node-card"><span class="node-code">T107</span><h4>破势追击</h4><p>连续攻击同一目标叠层，每层攻击速度+7%，最多5层；满层后的下一击触发范围践踏。</p></article>
+    <article class="node-card"><span class="node-code">T108</span><h4>燃灰</h4><p>连续攻击同一目标叠加燃灰，每次攻击追加层数×6伤害；目标死亡时触发范围爆炸。</p></article>
+  </div>
+</div>
+<div class="talent-layer">
+  <h3>第 6 层 · 直接获得完整神器</h3>
+  <div class="node-grid">
+    <article class="node-card"><span class="node-code">T115</span><h4>魔神之握</h4><p>直接获得完整神器：魔神之握。</p></article>
+    <article class="node-card"><span class="node-code">T116</span><h4>邪刃契约</h4><p>直接获得完整神器：埃辛诺斯战刃。</p></article>
+    <article class="node-card"><span class="node-code">T117</span><h4>霜冠王座</h4><p>直接获得完整神器：霜之哀伤。</p></article>
+  </div>
+</div>
+
+  </div>
+</section>
+
+<section class="section-block split-section">
+  <div>
+    <p class="eyebrow">点数规则</p>
+    <h2>等级上限越高，前六点越平滑</h2>
+  </div>
+  <div class="prose-card">
+    <p>每名英雄最多获得 6 个通用天赋点，每层消耗 1 点。地图或战役的英雄等级上限为 10 级时，默认依次在 1、3、5、7、9、10 级获得点数。其他上限会按当前源文件实际等级上限重新分配门槛。</p>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">选择后的表现</p>
+    <h2>天赋只在天赋菜单展示</h2>
+  </div>
+  <div class="card-grid card-grid-three">
+    <article class="info-card"><h3>命令卡不泄漏</h3><p>已选择的天赋节点作为隐藏效果运行，不会变成英雄命令卡上的额外按钮。</p></article>
+    <article class="info-card"><h3>状态跟随英雄</h3><p>换皮、死亡复活、读档与界面刷新都会重新同步当前天赋状态。</p></article>
+    <article class="info-card"><h3>重修只重置天赋</h3><p>天赋重修之书重置当前英雄的通用天赋并恢复对应点数，不重置普通技能。</p></article>
+  </div>
+</section>
+
+<section class="section-block next-links">
+  <a class="link-card" href="equipment.html"><h3>继续查看神器与装备</h3><p>了解完整神器、四翼、互斥规则和物品浏览器。</p></a>
+  <a class="link-card" href="workshops.html"><h3>查看工程终端与宝库</h3><p>了解 T502 / T503 对应的工程路线与秘石合成。</p></a>
+</section>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

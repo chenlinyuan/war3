@@ -1,2 +1,0 @@
-call yulaosan()
-call yulaosanCG()

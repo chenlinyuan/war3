@@ -36,17 +36,24 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             sync.index("if WGL_ITEM_ACTIVE then") :
             sync.index("return\n    endif", sync.index("WGL_ITEM_ACTIVE"))
         ]
-        self.assertNotIn("UnitRemoveAbility", item_branch)
-        self.assertNotIn("BlzUnitHideAbility", item_branch)
+        self.assertIn(
+            "call UnitAddAbility(u, WGL_SEALED_AGILITY_ABILITY)",
+            item_branch,
+        )
+        self.assertIn(
+            "call UnitRemoveAbility(u, WGL_SEALED_AGILITY_ABILITY)",
+            item_branch,
+        )
+        self.assertNotIn("WGL_SEALED_CHARGE_ABILITY", item_branch)
+        self.assertNotIn("'A113'", item_branch)
         self.assertIn(
             "if WGL_ITEM_ACTIVE then\n"
-            "        return",
+            "        if sealedActive then",
             sync,
         )
-        self.assertNotIn("function WGL_GetItemOfType takes", script)
         self.assertLess(
-            sync.index("if WGL_ITEM_ACTIVE then"),
             sync.index("set hasFull = WGL_HasFullWarglaive(u)"),
+            sync.index("if WGL_ITEM_ACTIVE then"),
         )
         self.assertNotIn(
             "call UnitAddAbility(u, 'A113')",
@@ -121,6 +128,56 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
         self.assertGreaterEqual(
             event.count("call WG_SyncHandItemAbilities(u)"),
             2,
+        )
+
+    def test_sealed_warglaive_runtime_stats_follow_equipped_item(
+        self,
+    ) -> None:
+        script = _script("scripts/warglaive/f.j")
+        sync = _function(script, "WGL_SyncUnit")
+
+        self.assertIn("if WGL_ITEM_ACTIVE then", sync)
+        self.assertIn(
+            "call UnitAddAbility(u, WGL_SEALED_AGILITY_ABILITY)",
+            sync,
+        )
+        self.assertIn(
+            "call UnitRemoveAbility(u, WGL_SEALED_AGILITY_ABILITY)",
+            sync,
+        )
+        self.assertIn(
+            "call BlzUnitHideAbility(u, WGL_SEALED_AGILITY_ABILITY, true)",
+            sync,
+        )
+        self.assertNotIn(
+            "return true",
+            sync[sync.index("if WGL_ITEM_ACTIVE then"):
+                 sync.index("if hasFull then")],
+        )
+
+    def test_sealed_frostmourne_runtime_stats_follow_equipped_item(
+        self,
+    ) -> None:
+        script = _script("scripts/frostmourne/f.j")
+        sync = _function(script, "FR_SyncItemStats")
+        passive = _function(script, "FR_SyncHiddenItemPassive")
+        ability_sync = _function(script, "FR_SyncAbility")
+
+        for ability in (
+            "FR_FULL_REGEN_ABILITY",
+            "FR_SEALED_ATTACK_ABILITY",
+            "FR_SEALED_REGEN_ABILITY",
+        ):
+            self.assertIn(ability, sync)
+        self.assertIn("call UnitAddAbility(u, abilityId)", passive)
+        self.assertIn("call UnitRemoveAbility(u, abilityId)", passive)
+        self.assertIn(
+            "call BlzUnitHideAbility(u, abilityId, true)",
+            passive,
+        )
+        self.assertIn(
+            "call FR_SyncItemStats(u, fullActive, sealedActive)",
+            ability_sync,
         )
 
     def test_finger_kills_leave_no_corpse_and_preserve_soul_gain(self) -> None:

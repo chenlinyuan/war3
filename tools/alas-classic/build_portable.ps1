@@ -2,7 +2,8 @@ $ErrorActionPreference = "Stop"
 $app = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent (Split-Path -Parent $app)
 $python = Join-Path $root ".venv\Scripts\python.exe"
-$installName = "ALAS-Classic-v2"
+$installName = "ALAS-Classic-v13"
+$versionLabel = "classic-v13"
 if (-not (Test-Path -LiteralPath $python)) {
     $python = "python"
 }
@@ -17,15 +18,43 @@ try {
         throw "classic executable was not built: $target"
     }
     $desktop = [Environment]::GetFolderPath("Desktop")
-    $shortcutPath = Join-Path $desktop "ALAS-Classic.exe - 快捷方式.lnk"
+    $shortcutSuffix = " - " + (
+        [char]0x5FEB
+    ) + (
+        [char]0x6377
+    ) + (
+        [char]0x65B9
+    ) + (
+        [char]0x5F0F
+    )
+    $shortcutPath = Join-Path $desktop (
+        "ALAS-Classic.exe" + $shortcutSuffix + ".lnk"
+    )
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
+    $originalArguments = $shortcut.Arguments
+    $expectedIcon = "$target,0"
+    $expectedDescription = "ALAS Classic $versionLabel"
     $shortcut.TargetPath = $target
     $shortcut.WorkingDirectory = Split-Path -Parent $target
+    $shortcut.IconLocation = $expectedIcon
+    $shortcut.Description = $expectedDescription
     $shortcut.Save()
     $check = $shell.CreateShortcut($shortcutPath)
     if ($check.TargetPath -ne $target) {
         throw "shortcut target update failed: $($check.TargetPath)"
+    }
+    if ($check.WorkingDirectory -ne (Split-Path -Parent $target)) {
+        throw "shortcut working directory update failed: $($check.WorkingDirectory)"
+    }
+    if ($check.IconLocation -ne $expectedIcon) {
+        throw "shortcut icon update failed: $($check.IconLocation)"
+    }
+    if ($check.Description -ne $expectedDescription) {
+        throw "shortcut description update failed: $($check.Description)"
+    }
+    if ($check.Arguments -ne $originalArguments) {
+        throw "shortcut arguments changed: $($check.Arguments)"
     }
     [Runtime.InteropServices.Marshal]::ReleaseComObject($check) | Out-Null
     [Runtime.InteropServices.Marshal]::ReleaseComObject($shortcut) | Out-Null

@@ -44,7 +44,7 @@ DEFAULT_OBJECT_SOURCE = (
 
 WEAPON_ABILITIES = (
     "A105", "A106", "A107", "A108", "A109", "A110",
-    "A111", "A113", "A116", "A117", "A118", "A170", "A171",
+    "A111", "A113", "A116", "A117", "A118", "A11A", "A170", "A171",
 )
 WEAPON_ASSETS = (
     ITEM.DEMON_WARGLAIVE_ICON,
@@ -53,29 +53,158 @@ WEAPON_ASSETS = (
     ITEM.GARREK_CHARGE_DISABLED,
 )
 
+# UnitData Profile fields that select the alternate model geosets, bones, and
+# attachment links used by metamorphosis forms. The gameplay-only custom trail
+# dummy must carry these fields or alternate forms sharing the base MDX path
+# render in their normal form.
+TRAIL_VISUAL_FIELD_SOURCES = {
+    "uani": "animprops",
+    "ubpr": "boneprops",
+    "uaap": "attachmentanimprops",
+    "ualp": "attachmentlinkprops",
+}
 
-def trail_hero_models() -> dict[str, tuple[str, float]]:
-    game = DOBJ.GameBase(locale="zhcn", balance=None)
-    result = {}
-    for unit_id, row in game.table("unit").items():
-        if (
-            str(row.get("primary", "")).upper() in {"STR", "AGI", "INT"}
-            and str(row.get("campaign", "1")) == "0"
-            and str(row.get("special", "1")) == "0"
-            and str(row.get("inbeta", "0")) == "1"
-        ):
-            model = str(row.get("file", "")).strip()
-            if not model:
+
+def _read_unit_entries(path: Path) -> list[tuple]:
+    suffix = path.suffix.lower()
+    if suffix == ".w3u":
+        data = path.read_bytes()
+    elif suffix in {".w3x", ".w3m", ".w3n"}:
+        archive = W.MPQArchive(str(path))
+        try:
+            data = archive.read_file("war3map.w3u") or b""
+        finally:
+            archive.close()
+    else:
+        raise SystemExit("unsupported unit object source: " + str(path))
+    if not data:
+        return []
+    _version, entries, consumed = DOBJ.read_objects_bytes(
+        data, False, fname=path.name, with_end=True
+    )
+    if data[consumed:].strip(b"\0"):
+        raise SystemExit(
+            "%s: parser left trailing bytes" % path.name
+        )
+    return entries
+
+
+def _decode_unit_text(value: object) -> str:
+    if isinstance(value, bytes):
+        return value.rstrip(b"\0").decode("utf-8", "replace")
+    return str(value)
+
+
+def _normalise_model_path(model: str) -> str:
+    value = model.strip()
+    if not value or value.casefold() in {"none", "-", "_"}:
+        return ""
+    if not value.lower().endswith((".mdx", ".mdl")):
+        value += ".mdx"
+    return value
+
+
+def _is_hero_row(row: dict | None) -> bool:
+    return bool(
+        row
+        and str(row.get("primary", "")).upper() in {"STR", "AGI", "INT"}
+    )
+
+
+def _hero_model_stats(
+    row: dict | None,
+) -> tuple[str, float, tuple[tuple[str, str], ...]] | None:
+    if not _is_hero_row(row):
+        return None
+    model = _normalise_model_path(str(row.get("file", "")))
+    if not model:
+        return None
+    try:
+        scale = float(row.get("modelscale", "1"))
+    except (TypeError, ValueError):
+        scale = 1.0
+    visual = []
+    for field, source_key in TRAIL_VISUAL_FIELD_SOURCES.items():
+        value = str(row.get(source_key, "")).strip()
+        if value:
+            visual.append((field, value))
+    return model, scale if scale > 0.0 else 1.0, tuple(sorted(visual))
+
+
+def _uses_alternate_animation(
+    visual_fields: tuple[tuple[str, str], ...],
+) -> bool:
+    for field, value in visual_fields:
+        if field != "uani":
+            continue
+        tokens = value.casefold().replace(",", " ").split()
+        return any(token.startswith("alternate") for token in tokens)
+    return False
+
+
+def trail_hero_models(
+    trail_sources: list[Path] | None = None,
+    game: object | None = None,
+) -> dict[str, tuple[str, float, tuple[tuple[str, str], ...]]]:
+    if game is None:
+        game = DOBJ.GameBase(locale="zhcn", balance=None)
+    rows = game.table("unit")
+    lower_rows = {
+        unit_id.casefold(): row for unit_id, row in rows.items()
+    }
+    result: dict[str, tuple[str, float, tuple[tuple[str, str], ...]]] = {}
+    for unit_id, row in rows.items():
+        stats = _hero_model_stats(row)
+        if stats is not None:
+            result[unit_id] = stats
+
+    for source in trail_sources or []:
+        for _table, old, new, mods in _read_unit_entries(source):
+            old_id = str(old).replace("\0", "")
+            ident = str(new).replace("\0", "") or old_id
+            base_row = lower_rows.get(old_id.casefold())
+            builtin_row = rows.get(ident) or lower_rows.get(
+                ident.casefold()
+            )
+            if not (_is_hero_row(base_row) or _is_hero_row(builtin_row)):
                 continue
-            if not model.lower().endswith((".mdx", ".mdl")):
-                model += ".mdx"
-            try:
-                scale = float(row.get("modelscale", "1"))
-            except ValueError:
-                scale = 1.0
-            result[unit_id] = (model, scale if scale > 0.0 else 1.0)
-    if not result or len(result) > 50:
-        raise SystemExit(f"unexpected trail hero roster: {len(result)}")
+            reference = (
+                builtin_row if _is_hero_row(builtin_row) else base_row
+            )
+            stats = _hero_model_stats(reference)
+            model, scale, visual_items = (
+                stats if stats is not None else ("", 1.0, ())
+            )
+            visual = dict(visual_items)
+            for field, _kind, _level, _column, value, _end in mods:
+                if field == "umdl":
+                    candidate = _normalise_model_path(
+                        _decode_unit_text(value)
+                    )
+                    if candidate:
+                        model = candidate
+                elif field == "usca":
+                    try:
+                        candidate_scale = float(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if candidate_scale > 0.0:
+                        scale = candidate_scale
+                elif field in TRAIL_VISUAL_FIELD_SOURCES:
+                    candidate = _decode_unit_text(value).strip()
+                    if candidate:
+                        visual[field] = candidate
+                    else:
+                        visual.pop(field, None)
+            if model:
+                result[ident] = (
+                    model,
+                    scale,
+                    tuple(sorted(visual.items())),
+                )
+
+    if not result:
+        raise SystemExit("unexpected empty trail hero roster")
     return result
 
 
@@ -94,26 +223,35 @@ def real_mod(field: str, value: float):
 def prepare_trail_dummies(
     work: Path,
     object_source: Path,
+    trail_sources: list[Path] | None = None,
 ) -> tuple[Path, dict[str, str]]:
     out_dir = work / "_weapon_objects"
     out_dir.mkdir(parents=True, exist_ok=True)
-    used = set(DOBJ.GameBase(locale="zhcn", balance=None).table("unit"))
-    archive = W.MPQArchive(str(object_source))
-    try:
-        unit_data = archive.read_file("war3map.w3u")
-    finally:
-        archive.close()
-    if unit_data:
-        _version, entries, _consumed = DOBJ.read_objects_bytes(
-            unit_data, False, fname="war3map.w3u", with_end=True
-        )
-        used.update(entry[2].replace("\0", "") for entry in entries)
+    sources = []
+    seen_sources: set[str] = set()
+    for source in [object_source, *(trail_sources or [])]:
+        key = str(source.resolve()).casefold()
+        if key in seen_sources:
+            continue
+        seen_sources.add(key)
+        sources.append(source)
 
-    hero_models = trail_hero_models()
+    game = DOBJ.GameBase(locale="zhcn", balance=None)
+    used = {
+        unit_id.casefold()
+        for unit_id in game.table("unit")
+    }
+    for source in sources:
+        used.update(
+            str(entry[2]).replace("\0", "").casefold()
+            for entry in _read_unit_entries(source)
+        )
+
+    hero_models = trail_hero_models(sources, game)
     allocated = []
     for number in range(1000):
         candidate = f"x{number:03d}"
-        if candidate not in used:
+        if candidate.casefold() not in used:
             allocated.append(candidate)
             if len(allocated) == len(hero_models):
                 break
@@ -121,26 +259,35 @@ def prepare_trail_dummies(
         raise SystemExit("cannot allocate generic charge trail dummy IDs")
 
     mapping = {}
+    alternate_animations = {}
     entries = []
     for hero_id, dummy_id in zip(sorted(hero_models), allocated):
-        model, scale = hero_models[hero_id]
+        model, scale, visual_fields = hero_models[hero_id]
         mods = [
             text_mod("unam", f"charge trail {hero_id}"),
             text_mod("umdl", model),
             real_mod("usca", scale),
+        ]
+        for field, value in visual_fields:
+            mods.append(text_mod(field, value))
+        mods.extend([
             text_mod("umvt", "foot"),
             int_mod("umvs", 0),
             real_mod("umvh", 0.0),
             int_mod("ufoo", 0),
+            text_mod("utyp", ""),
             text_mod("uabi", "Aloc,Avul"),
             real_mod("ucol", 0.0),
             text_mod("ushu", ""),
             real_mod("ushw", 0.0),
             real_mod("ushh", 0.0),
             text_mod("usei", ""),
-        ]
+        ])
         entries.append((1, "ewsp", dummy_id, tuple(mods)))
         mapping[hero_id] = dummy_id
+        alternate_animations[hero_id] = (
+            1 if _uses_alternate_animation(visual_fields) else 0
+        )
     w3u_path = out_dir / "trail_dummy_units.w3u"
     w3u_path.write_bytes(DOBJ.write_objects_bytes(2, entries, False))
     table_path = out_dir / "warglaive_dummy_table.j"
@@ -148,6 +295,10 @@ def prepare_trail_dummies(
     for hero_id, dummy_id in sorted(mapping.items()):
         lines.append(
             f"    call SaveInteger(WGL_DUMMY_HT, '{hero_id}', 0, '{dummy_id}')"
+        )
+        lines.append(
+            f"    call SaveInteger(WGL_DUMMY_HT, '{hero_id}', 1, "
+            f"{alternate_animations[hero_id]})"
         )
     lines.append("endfunction")
     table_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -247,6 +398,7 @@ def build_sources(
     object_source: Path,
     item_ids: dict[str, str] | None = None,
     charge_buff_id: str = "B64B",
+    trail_sources: list[Path] | None = None,
 ) -> dict[str, Path]:
     if not object_source.is_file():
         raise SystemExit("weapon object source not found: " + str(object_source))
@@ -260,7 +412,9 @@ def build_sources(
         level=1, column=0, value=charge_buff_id,
     )
     ITEM.patch_frostmourne_source(sources)
-    trail_w3u, _trail_mapping = prepare_trail_dummies(work, object_source)
+    trail_w3u, _trail_mapping = prepare_trail_dummies(
+        work, object_source, trail_sources
+    )
     sources["w3u"] = trail_w3u
     item_ids = item_ids or {
         "frostmourne": "I105",

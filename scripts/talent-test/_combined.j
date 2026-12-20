@@ -129,7 +129,6 @@ boolean TT_ITEM_SYNTHESIS = false
 boolean SYN_INITED = false
 trigger SYN_USE_TRIGGER = null
 trigger SYN_SPELL_TRIGGER = null
-trigger SYN_SHOP_TRIGGER = null
 hashtable SYN_STATE_TABLE = null
 integer SYN_STONE_ITEM_ID = 'I10F'
 integer SYN_WORKSHOP_CORE_ITEM_ID = 'I1FA'
@@ -161,7 +160,6 @@ string SYN_MSG_SUCCESS = "SYN_MSG_SUCCESS"
 string SYN_MSG_WING_SUCCESS = "SYN_MSG_WING_SUCCESS"
 string SYN_MSG_FAILED = "SYN_MSG_FAILED"
 string SYN_MSG_NO_MATCH = "SYN_MSG_NO_MATCH"
-string SYN_MSG_MENU_OPENED = "SYN_MSG_MENU_OPENED"
 
 endglobals
 function TT_IsLiveHero takes unit u returns boolean
@@ -3398,60 +3396,8 @@ function SYN_OnWorkshopMenu takes nothing returns nothing
     if planner != null then
         call SelectUnitForPlayerSingle(planner, owner)
     endif
-    call DisplayTextToPlayer(owner, 0, 0, SYN_MSG_MENU_OPENED)
     set planner = null
     set caster = null
-endfunction
-
-function SYN_IsWorkshopShop takes integer unitType returns boolean
-    return unitType == 'hBFA' or unitType == 'hBFB' or unitType == 'hBFD' or unitType == 'hBFE' or unitType == 'hBF9' or unitType == 'hBFF'
-endfunction
-
-function SYN_OnShopItemSold takes nothing returns nothing
-    local unit buyer
-    local unit seller
-    local item sold
-    local integer itemId
-    local integer sellerType
-    local integer slot
-    if SYN_RECIPE_COUNT <= 0 then
-        return
-    endif
-    set buyer = GetBuyingUnit()
-    set seller = GetSellingUnit()
-    set sold = GetSoldItem()
-    if buyer == null or seller == null or sold == null then
-        set buyer = null
-        set seller = null
-        set sold = null
-        return
-    endif
-    set sellerType = GetUnitTypeId(seller)
-    if not SYN_IsWorkshopShop(sellerType) then
-        set buyer = null
-        set seller = null
-        set sold = null
-        return
-    endif
-    set itemId = GetItemTypeId(sold)
-    call RemoveItem(sold)
-    set slot = 5
-    loop
-        exitwhen slot < 0
-        if UnitItemInSlot(buyer, slot) == null then
-            if UnitAddItemToSlotById(buyer, itemId, slot) then
-                set buyer = null
-                set seller = null
-                set sold = null
-                return
-            endif
-        endif
-        set slot = slot - 1
-    endloop
-    call CreateItem(itemId, GetUnitX(buyer), GetUnitY(buyer))
-    set buyer = null
-    set seller = null
-    set sold = null
 endfunction
 
 function SYN_RecipeCanCraft takes unit u, integer recipeIndex returns boolean
@@ -3668,9 +3614,6 @@ function SYN_Init takes nothing returns nothing
     set SYN_SPELL_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(SYN_SPELL_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)
     call TriggerAddAction(SYN_SPELL_TRIGGER, function SYN_OnWorkshopMenu)
-    set SYN_SHOP_TRIGGER = CreateTrigger()
-    call TriggerRegisterAnyUnitEventBJ(SYN_SHOP_TRIGGER, EVENT_PLAYER_UNIT_SELL_ITEM)
-    call TriggerAddAction(SYN_SHOP_TRIGGER, function SYN_OnShopItemSold)
     call TT_LogAppend("event=SYNTHESIS_INIT recipes=" + I2S(SYN_RECIPE_COUNT))
     call TT_LogFlush()
 endfunction
@@ -3822,32 +3765,9 @@ function TT_CampaignReconcilePanelPoints takes unit u returns nothing
     call TT_LogFlush()
 endfunction
 
-function TT_ApplyActiveCooldownTalent takes unit u, integer abilityId returns nothing
-    local real remaining
-    if u == null or abilityId == 0 or GetUnitAbilityLevel(u, 'T504') <= 0 then
-        return
-    endif
-    if abilityId == 'AIni' or abilityId == 'AEqu' or abilityId == 'ASde' or abilityId == 'ATal' then
-        return
-    endif
-    set remaining = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
-    if remaining <= 0.0 then
-        return
-    endif
-    if remaining > 5.0 then
-        set remaining = remaining - 5.0
-    else
-        set remaining = 0.01
-    endif
-    call BlzStartUnitAbilityCooldown(u, abilityId, remaining)
-    call TT_LogAppend("event=TALENT_COOLDOWN_ECHO hero=" + GetUnitName(u) + " ability=" + I2S(abilityId) + " remaining=" + R2S(remaining))
-    call TT_LogFlush()
-endfunction
-
 function TT_OnPanelAbility takes nothing returns nothing
     local integer abilityId = GetSpellAbilityId()
     local unit u = GetTriggerUnit()
-    call TT_ApplyActiveCooldownTalent(u, abilityId)
     if abilityId == 'AIni' or abilityId == 'AEqu' or abilityId == 'ASde' or abilityId == 'ATal' then
         call TT_LogAppend("event=PANEL_ABILITY hero=" + GetUnitName(u) + " id=" + I2S(abilityId))
         call TT_LogFlush()

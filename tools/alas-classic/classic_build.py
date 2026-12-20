@@ -13,16 +13,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from classic_artifacts import (
+    EXCELLENT_TERMINAL_ITEM,
     FROST_ITEM,
     HAND_ITEM,
-    OVERLOAD_ITEM,
     RUNTIME_MARKER,
     TERMINAL_ITEM,
+    WARGLAIVE_ITEM,
     WING_ITEMS,
     ClassicBundle,
     build_bundle,
     validate_generated_bundle,
 )
+import classic_shops as SHOPS
+import build_engineering_terminal as ENGINEERING
 from paths import DOCTOR, INJECTOR, ROOT, SCRIPTS
 from classic_version import APP_VERSION, BUILD_DATE
 
@@ -285,8 +288,10 @@ def _write_browser_extras(work: Path, bundle: ClassicBundle) -> None:
         *WING_ITEMS,
         HAND_ITEM,
         FROST_ITEM,
+        WARGLAIVE_ITEM,
         TERMINAL_ITEM,
-        OVERLOAD_ITEM,
+        EXCELLENT_TERMINAL_ITEM,
+        *SHOPS.SHOP_BROWSER_ITEM_IDS,
     ):
         for name in bundle.item_names.get(ident, ()):
             item_rows.append("C\t%s\t%s" % (ident, name))
@@ -300,13 +305,69 @@ def _write_browser_extras(work: Path, bundle: ClassicBundle) -> None:
         if ident in {
             "A100", "A101", "A102", "W091",
             "A105", "A106", "A108", "A109", "A170",
+            "A110", "A111", "A113", "A116", "A117",
             "A1B0", "A1B3", "A1B9", "A1BA",
+            *SHOPS.SHOP_ABILITY_IDS,
         }
     ]
     (work / "_skillids_extra.txt").write_text(
         "\n".join(skill_rows) + ("\n" if skill_rows else ""),
         encoding="utf-8",
     )
+
+
+def _replace_jass_function(
+    text: str,
+    name: str,
+    replacement: str,
+) -> str:
+    pattern = re.compile(
+        r"function " + re.escape(name) + r"\b.*?\nendfunction",
+        re.DOTALL,
+    )
+    updated, count = pattern.subn(
+        lambda _match: replacement.rstrip(),
+        text,
+        count=1,
+    )
+    if count != 1:
+        raise RuntimeError(
+            "classic browser function anchor is not unique: " + name
+        )
+    return updated
+
+
+def _sanitize_classic_browser(text: str) -> str:
+    """Keep the shared browser source but remove Reforged-only command bodies."""
+    replacements = {
+        "IB_SkillGive": """function IB_SkillGive takes player p, integer abilId, integer level returns nothing
+    local unit u = IB_GetSelectedUnit(p)
+    if u == null then
+        call IB_SkillMessage(p, "请先选中一个英雄/单位")
+        set u = null
+        return
+    endif
+    call UnitAddAbility(u, abilId)
+    call SetUnitAbilityLevel(u, abilId, level)
+    call IB_SkillMessage(p, "已添加技能 [" + IB_IdStr(abilId) + "] 等级" + I2S(level))
+    set u = null
+endfunction""",
+        "IB_CommandButtonSlotVisible": """function IB_CommandButtonSlotVisible takes integer slot returns boolean
+    return slot >= 0 and slot <= 11
+endfunction""",
+        "IB_SkillHasCommandButton": """function IB_SkillHasCommandButton takes unit u, integer aid returns boolean
+    return u != null and aid != 0 and GetUnitAbilityLevel(u, aid) > 0
+endfunction""",
+        "IB_SkillCommandButtonSlot": """function IB_SkillCommandButtonSlot takes unit u, integer aid returns integer
+    return -1
+endfunction""",
+        "IB_ShowRemoveSkillDialog": """function IB_ShowRemoveSkillDialog takes player p returns nothing
+    call IB_SkillMessage(p, "经典版物品浏览器不提供移除技能命令。")
+endfunction""",
+    }
+    for name, replacement in replacements.items():
+        text = _replace_jass_function(text, name, replacement)
+    return text
 
 
 def prepare_browser(
@@ -338,6 +399,12 @@ def prepare_browser(
     finally:
         WINGS.run = original_wing_run
     text = (browser / "f.j").read_text(
+        encoding="utf-8",
+        errors="surrogateescape",
+    )
+    text = _sanitize_classic_browser(text)
+    (browser / "f.j").write_text(
+        text,
         encoding="utf-8",
         errors="surrogateescape",
     )
@@ -400,6 +467,11 @@ def _inject(
         "--script",
         bundle.script_dir,
     ]
+    if bundle.shop_script_dir is not None:
+        args.extend([
+            "--script",
+            bundle.shop_script_dir,
+        ])
     for local, internal in objects:
         args.extend(["--file", "%s=%s" % (local, internal)])
     for local, internal in bundle.assets:
@@ -420,7 +492,12 @@ def _script_bytes(output: Path) -> tuple[str, bytes]:
         archive.close()
 
 
-def _validate_script(output: Path, work: Path) -> int:
+def _validate_script(
+    output: Path,
+    work: Path,
+    *,
+    include_shops: bool = False,
+) -> int:
     _name, script = _script_bytes(output)
     if RUNTIME_MARKER not in script:
         raise RuntimeError("classic artifact runtime marker missing")
@@ -428,6 +505,28 @@ def _validate_script(output: Path, work: Path) -> int:
         raise RuntimeError("classic artifact initializer missing")
     if b"AC_Init" not in script:
         raise RuntimeError("classic artifact initializer is not called")
+    for token in (
+        b"function AC_SyncEngineeringAuthorization takes",
+        b"function AC_OnWarglaiveAttack takes",
+        b"function AC_OnWarglaiveCharge takes",
+        b"EVENT_PLAYER_UNIT_ATTACKED",
+    ):
+        if token not in script:
+            raise RuntimeError(
+                "classic artifact helper missing: "
+                + token.decode("ascii")
+            )
+    if include_shops:
+        for token in (
+            b"// ALAS_CLASSIC_SHOPS_V1",
+            b"function ACS_Init takes nothing returns nothing",
+            b"function ACS_TryCraft takes unit u returns boolean",
+        ):
+            if token not in script:
+                raise RuntimeError(
+                    "classic shop runtime missing: "
+                    + token.decode("ascii")
+                )
     for forbidden in FORBIDDEN_RUNTIME:
         if forbidden.encode("ascii") in script:
             raise RuntimeError(
@@ -473,47 +572,322 @@ def _entry(output: Path, extension: str, ident: str):
     raise RuntimeError("%s missing %s" % (extension, ident))
 
 
-def _validate_objects(output: Path) -> None:
-    for ident in (*WING_ITEMS, HAND_ITEM, FROST_ITEM, TERMINAL_ITEM, OVERLOAD_ITEM):
-        _entry(output, "w3t", ident)
-    hand = _entry(output, "w3t", HAND_ITEM)
-    hand_fields = _field_map(hand[3])
-    if hand_fields.get("iabi") != b"A100,A101,A102,W091":
-        raise RuntimeError("I103.iabi is not the classic item-owned chain")
-    if hand_fields.get("icid") != b"A100":
-        raise RuntimeError("I103.icid is not A100")
-    if hand_fields.get("iusa") != 1:
-        raise RuntimeError("I103 is not usable from the item panel")
-    finger = _entry(output, "w3a", "A100")
-    if _field_map(finger[3]).get("aite") != 1:
-        raise RuntimeError("A100 is not marked as an item ability")
+def _item_entry_for_stock(output: Path, ident: str):
+    archive = W.MPQArchive(str(output))
+    try:
+        data = archive.read_file("war3map.w3t") or b""
+    finally:
+        archive.close()
+    _version, entries, _end = OBJECTS.read_objects_bytes(
+        data,
+        False,
+        with_end=True,
+    )
+    base = None
+    for entry in entries:
+        old_id = entry[1].replace("\0", "")
+        new_id = entry[2].replace("\0", "")
+        if new_id == ident:
+            return entry
+        if not new_id and old_id == ident:
+            base = entry
+    if base is not None:
+        return base
+    raise RuntimeError("w3t missing stock entry " + ident)
 
-    frost = _entry(output, "w3t", FROST_ITEM)
-    frost_fields = _field_map(frost[3])
-    if frost_fields.get("iabi") != b"A105,A106,A108,A109":
-        raise RuntimeError("I105.iabi is not the classic item-owned chain")
-    if frost_fields.get("icid") != b"A105":
-        raise RuntimeError("I105.icid is not A105")
-    frost_spell = _entry(output, "w3a", "A105")
-    if frost_spell[1] != "AOws":
-        raise RuntimeError("A105 must use the classic AOws shell")
-    if _field_map(frost_spell[3]).get("aite") != 1:
-        raise RuntimeError("A105 is not marked as an item ability")
 
-    for ident in (TERMINAL_ITEM, OVERLOAD_ITEM):
-        terminal = _entry(output, "w3t", ident)
-        if terminal[1] != "gcel":
-            raise RuntimeError(ident + " must use the classic gcel base")
-        fields = _field_map(terminal[3])
-        if fields.get("iusa") != 1:
-            raise RuntimeError(ident + " is not usable")
-    for ident in ("A1B0", "A1B3", "A1B9", "A1BA"):
-        _entry(output, "w3a", ident)
-    frenzy = _entry(output, "w3a", "A1B4")
-    if frenzy[1].strip("\0") != "Ablo":
-        raise RuntimeError("A1B4 must use the classic Bloodlust base")
-    for ident in ("B64E", "B650"):
-        _entry(output, "w3h", ident)
+def _validate_objects(
+    output: Path,
+    *,
+    include_wings: bool = True,
+    include_hand: bool = True,
+    include_frostmourne: bool = True,
+    include_warglaive: bool = True,
+    include_terminals: bool = True,
+    include_shops: bool = False,
+) -> None:
+    if include_wings:
+        for ident in WING_ITEMS:
+            _entry(output, "w3t", ident)
+    if include_hand:
+        _entry(output, "w3t", HAND_ITEM)
+    if include_frostmourne:
+        _entry(output, "w3t", FROST_ITEM)
+    if include_warglaive:
+        _entry(output, "w3t", WARGLAIVE_ITEM)
+    if include_terminals:
+        for ident in (
+            TERMINAL_ITEM,
+            EXCELLENT_TERMINAL_ITEM,
+        ):
+            _entry(output, "w3t", ident)
+
+    if not include_hand:
+        pass
+    else:
+        hand = _entry(output, "w3t", HAND_ITEM)
+        hand_fields = _field_map(hand[3])
+        if hand_fields.get("iabi") != b"A100,A101,A102,W091":
+            raise RuntimeError(
+                "I103.iabi is not the classic item-owned chain"
+            )
+        if hand_fields.get("icid") != b"A100":
+            raise RuntimeError("I103.icid is not A100")
+        if hand_fields.get("iusa") != 1:
+            raise RuntimeError(
+                "I103 is not usable from the item panel"
+            )
+        finger = _entry(output, "w3a", "A100")
+        if _field_map(finger[3]).get("aite") != 1:
+            raise RuntimeError("A100 is not marked as an item ability")
+
+    if not include_frostmourne:
+        pass
+    else:
+        frost = _entry(output, "w3t", FROST_ITEM)
+        frost_fields = _field_map(frost[3])
+        if frost_fields.get("iabi") != b"A105,A106,A108,A109":
+            raise RuntimeError(
+                "I105.iabi is not the classic item-owned chain"
+            )
+        if frost_fields.get("icid") != b"A105":
+            raise RuntimeError("I105.icid is not A105")
+        frost_spell = _entry(output, "w3a", "A105")
+        if frost_spell[1] != "AOws":
+            raise RuntimeError("A105 must use the classic AOws shell")
+        if _field_map(frost_spell[3]).get("aite") != 1:
+            raise RuntimeError(
+                "A105 is not marked as an item ability"
+            )
+
+    if not include_warglaive:
+        pass
+    else:
+        warglaive = _entry(output, "w3t", WARGLAIVE_ITEM)
+        warglaive_fields = _field_map(warglaive[3])
+        if warglaive_fields.get("iabi") != b"A113,A110,A111":
+            raise RuntimeError(
+                "I106.iabi is not the classic item-owned chain"
+            )
+        if warglaive_fields.get("icid") != b"A113":
+            raise RuntimeError("I106.icid is not A113")
+        if warglaive_fields.get("iusa") != 1:
+            raise RuntimeError(
+                "I106 is not usable from the item panel"
+            )
+        charge = _entry(output, "w3a", "A113")
+        charge_fields = _field_map(charge[3])
+        if charge[1] != "ANcl":
+            raise RuntimeError("A113 must use the classic ANcl shell")
+        if charge_fields.get("Ncl2") != 2:
+            raise RuntimeError("A113 is not a point-target ability")
+        if charge_fields.get("Ncl3") != 3:
+            raise RuntimeError("A113 target cursor is not visible")
+        if charge_fields.get("Ncl6") != b"warglaivecharge":
+            raise RuntimeError("A113 order ID is incorrect")
+        if charge_fields.get("aite") != 1:
+            raise RuntimeError(
+                "A113 is not marked as an item ability"
+            )
+        for ident in ("A110", "A111"):
+            _entry(output, "w3a", ident)
+        for ident in ("A116", "A117"):
+            _entry(output, "w3a", ident)
+
+    if not include_terminals:
+        pass
+    else:
+        for ident in (
+            TERMINAL_ITEM,
+            EXCELLENT_TERMINAL_ITEM,
+        ):
+            terminal = _entry(output, "w3t", ident)
+            if terminal[1] != "gcel":
+                raise RuntimeError(
+                    ident + " must use the classic gcel base"
+                )
+            fields = _field_map(terminal[3])
+            if fields.get("iusa") != 1:
+                raise RuntimeError(ident + " is not usable")
+        for ident in ("A1B0", "A1B3", "A1B9", "A1BA"):
+            _entry(output, "w3a", ident)
+        frenzy = _entry(output, "w3a", "A1B4")
+        if frenzy[1].strip("\0") != "Ablo":
+            raise RuntimeError(
+                "A1B4 must use the classic Bloodlust base"
+            )
+        black_arrow = _entry(output, "w3a", "A1B2")
+        if black_arrow[1].strip("\0") != "ANba":
+            raise RuntimeError(
+                "A1B2 must use the classic Black Arrow base"
+            )
+        for ident in ("B64E", "B650"):
+            _entry(output, "w3h", ident)
+        expected_units = {
+            ENGINEERING.HUB_ID,
+            ENGINEERING.EXCELLENT_HUB_ID,
+            ENGINEERING.ROBOT_UNIT_ID,
+            ENGINEERING.EXCELLENT_ROBOT_UNIT_ID,
+            ENGINEERING.POWER_FOUNTAIN_SITE_ID,
+            *(
+                level_id
+                for level_ids in ENGINEERING.TOWER_LEVEL_IDS.values()
+                for level_id in level_ids
+            ),
+        }
+        for ident in sorted(expected_units):
+            _entry(output, "w3u", ident)
+        fountain_site = _entry(
+            output,
+            "w3u",
+            ENGINEERING.POWER_FOUNTAIN_SITE_ID,
+        )
+        fountain_site_fields = _field_map(fountain_site[3])
+        if fountain_site_fields.get("uabi") != b"Avul":
+            raise RuntimeError(
+                "power fountain construction site must not have auras"
+            )
+        for ident in (
+            *ENGINEERING.VISIBLE_TOWER_TECH_IDS,
+            ENGINEERING.TOWER_AUTH_TECH_ID,
+        ):
+            _entry(output, "w3q", ident)
+
+    if include_shops:
+        stone = _entry(output, "w3t", SHOPS.STONE_ITEM_ID)
+        stone_fields = _field_map(stone[3])
+        if stone_fields.get("iabi") != b"A1D1":
+            raise RuntimeError("I10F.iabi is not A1D1")
+        if stone_fields.get("icid") != b"A1D1":
+            raise RuntimeError("I10F.icid is not A1D1")
+        if stone_fields.get("iusa") != 1:
+            raise RuntimeError("I10F is not usable")
+        core = _entry(output, "w3t", SHOPS.WORKSHOP_CORE_ITEM_ID)
+        core_fields = _field_map(core[3])
+        if core_fields.get("iabi") != b"A1FA":
+            raise RuntimeError("I1FA.iabi is not A1FA")
+        if core_fields.get("icid") != b"A1FA":
+            raise RuntimeError("I1FA.icid is not A1FA")
+        if core_fields.get("iusa") != 1:
+            raise RuntimeError("I1FA is not usable")
+        for ident in (
+            SHOPS.STONE_ABILITY_ID,
+            SHOPS.WORKSHOP_MENU_OPEN_ABILITY_ID,
+        ):
+            ability = _entry(output, "w3a", ident)
+            if ability[1].strip("\0") != "ANcl":
+                raise RuntimeError(ident + " must use the ANcl base")
+            if _field_map(ability[3]).get("aite") != 1:
+                raise RuntimeError(
+                    ident + " is not marked as an item ability"
+                )
+
+        specs = SHOPS.classic_shop_specs()
+        for spec in specs:
+            shop = _entry(output, "w3u", spec.unit_id)
+            fields = _field_map(shop[3])
+            expected_base = SHOPS.CLASSIC_SHOP_BASES[spec.unit_id]
+            if shop[1].strip("\0") != expected_base:
+                raise RuntimeError(
+                    spec.unit_id + " does not use native shop base "
+                    + expected_base
+                )
+            if "umdl" in fields:
+                raise RuntimeError(
+                    spec.unit_id
+                    + " must inherit its native model instead of overriding umdl"
+                )
+            if fields.get("uabi") != b"Aneu,Apit":
+                raise RuntimeError(
+                    spec.unit_id + " does not use Aneu,Apit"
+                )
+            for field_id in (
+                "uaen",
+                "uwu1",
+                "uwu2",
+                "ua1b",
+                "ua2b",
+            ):
+                if fields.get(field_id) != 0:
+                    raise RuntimeError(
+                        spec.unit_id + "." + field_id + " is not 0"
+                    )
+            if fields.get("uacq") != 0.0:
+                raise RuntimeError(
+                    spec.unit_id + " still has an acquisition range"
+                )
+            if fields.get("usei") != ",".join(spec.items).encode("utf-8"):
+                raise RuntimeError(
+                    spec.unit_id + " has an incorrect `usei` list"
+                )
+            if fields.get("umki") != ",".join(spec.items).encode("utf-8"):
+                raise RuntimeError(
+                    spec.unit_id + " has an incorrect `umki` list"
+                )
+            if fields.get("umvt") != b"none":
+                raise RuntimeError(
+                    spec.unit_id + " has an incorrect movement type"
+                )
+            for field_id in ("umvs", "umas", "umis"):
+                if fields.get(field_id) != 0:
+                    raise RuntimeError(
+                        spec.unit_id + "." + field_id + " is not 0"
+                    )
+            if fields.get("umvr") != 0.0:
+                raise RuntimeError(
+                    spec.unit_id + " still has a turn rate"
+                )
+            if fields.get("upap") != b"unbuildable":
+                raise RuntimeError(
+                    spec.unit_id + " does not use unbuildable placement"
+                )
+        planner = _entry(
+            output,
+            "w3u",
+            SHOPS.WORKSHOP_PLANNER_UNIT_ID,
+        )
+        planner_fields = _field_map(planner[3])
+        expected_build = ",".join(
+            spec.unit_id for spec in specs
+        ).encode("utf-8")
+        if planner_fields.get("ubui") != expected_build:
+            raise RuntimeError(
+                "hBF0 does not list every classic workshop"
+            )
+
+        normal_ids = tuple(
+            dict.fromkeys(
+                ident
+                for spec in specs
+                for ident in spec.purchase_items
+            )
+        )
+        for ident in normal_ids:
+            fields = _field_map(
+                _item_entry_for_stock(output, ident)[3]
+            )
+            for field_id in ("isto", "isit", "istr"):
+                if fields.get(field_id) != 1:
+                    raise RuntimeError(
+                        "%s.%s is not 1" % (ident, field_id)
+                    )
+            if fields.get("isst") != 0:
+                raise RuntimeError(
+                    ident + ".isst is not 0"
+                )
+            if fields.get("ureq") != b"":
+                raise RuntimeError(
+                    ident + ".ureq still has a technology prerequisite"
+                )
+        for ident in SHOPS.WORKSHOP_DISPLAY_ITEM_IDS:
+            fields = _field_map(
+                _item_entry_for_stock(output, ident)[3]
+            )
+            for field_id in ("isto", "isit", "istr", "isst"):
+                if fields.get(field_id) != 0:
+                    raise RuntimeError(
+                        "%s.%s is not 0" % (ident, field_id)
+                    )
 
 
 def _validate_assets_deployed(output: Path, bundle: ClassicBundle) -> None:
@@ -583,7 +957,9 @@ def build(
     include_wings: bool = True,
     include_hand: bool = True,
     include_frostmourne: bool = True,
+    include_warglaive: bool = True,
     include_terminals: bool = True,
+    include_shops: bool = True,
     run_doctor: bool = True,
 ) -> BuildReport:
     source = source.resolve()
@@ -605,16 +981,34 @@ def build(
         include_wings=include_wings,
         include_hand=include_hand,
         include_frostmourne=include_frostmourne,
+        include_warglaive=include_warglaive,
         include_terminals=include_terminals,
+        include_shops=include_shops,
     )
     validate_generated_bundle(bundle)
     _validate_classic_heritage(bundle)
     objects = merge_object_data(source, work, bundle)
+    if include_shops:
+        for local, internal in objects:
+            if internal == "war3map.w3t":
+                SHOPS.patch_shop_item_stock(local)
     browser = prepare_browser(source, work, bundle)
     _validate_assets(bundle)
     _inject(source, output, work, browser, bundle, objects)
-    script_bytes = _validate_script(output, work)
-    _validate_objects(output)
+    script_bytes = _validate_script(
+        output,
+        work,
+        include_shops=include_shops,
+    )
+    _validate_objects(
+        output,
+        include_wings=include_wings,
+        include_hand=include_hand,
+        include_frostmourne=include_frostmourne,
+        include_warglaive=include_warglaive,
+        include_terminals=include_terminals,
+        include_shops=include_shops,
+    )
     _validate_assets_deployed(output, bundle)
     verdict, blockers = (
         _run_doctor(output, work) if run_doctor else ("disabled", 0)

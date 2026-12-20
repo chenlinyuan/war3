@@ -6,6 +6,7 @@ import os
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import traceback
 from dataclasses import asdict, dataclass, field
@@ -24,6 +25,7 @@ from offline_core import (
     clear_tool_cache,
     default_cache_dir,
     default_output_dir,
+    profile_cache_fallback,
     suggested_output_name,
 )
 from version import APP_VERSION, BUILD_DATE
@@ -52,6 +54,156 @@ TALENT_TREE_LABEL_TO_VALUE = {
 }
 SOURCE_SUFFIXES = frozenset({".w3x", ".w3m", ".w3n"})
 BATCH_OUTPUT_FOLDER_NAME = "ALAS-output"
+UI_SETTINGS_FILENAME = "settings.json"
+ENCYCLOPEDIA_RELATIVE_PATH = Path("docs") / "百科" / "index.html"
+SOURCE_ROOT = Path(__file__).resolve().parents[2]
+
+
+def expected_encyclopedia_index(
+    *,
+    executable_dir: Path | None = None,
+    frozen: bool | None = None,
+) -> Path:
+    is_frozen = (
+        bool(getattr(sys, "frozen", False))
+        if frozen is None
+        else frozen
+    )
+    if is_frozen:
+        base = (
+            Path(executable_dir).resolve()
+            if executable_dir is not None
+            else Path(sys.executable).resolve().parent
+        )
+        return base / ENCYCLOPEDIA_RELATIVE_PATH
+    return SOURCE_ROOT / ENCYCLOPEDIA_RELATIVE_PATH
+
+
+def encyclopedia_index_path(
+    *,
+    executable_dir: Path | None = None,
+    frozen: bool | None = None,
+) -> Path | None:
+    is_frozen = (
+        bool(getattr(sys, "frozen", False))
+        if frozen is None
+        else frozen
+    )
+    candidates: list[Path] = []
+    if is_frozen:
+        base = (
+            Path(executable_dir).resolve()
+            if executable_dir is not None
+            else Path(sys.executable).resolve().parent
+        )
+        candidates.append(base / ENCYCLOPEDIA_RELATIVE_PATH)
+        bundle_root = getattr(sys, "_MEIPASS", None)
+        if bundle_root:
+            candidates.append(
+                Path(bundle_root) / ENCYCLOPEDIA_RELATIVE_PATH
+            )
+    else:
+        candidates.append(SOURCE_ROOT / ENCYCLOPEDIA_RELATIVE_PATH)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def default_ui_settings_file() -> Path:
+    local = Path(
+        os.environ.get("LOCALAPPDATA", "").strip()
+        or profile_cache_fallback()
+    )
+    return local / "ALASOffline" / UI_SETTINGS_FILENAME
+
+
+def _existing_source_path(value: str | Path) -> Path | None:
+    try:
+        candidate = Path(value).expanduser().resolve()
+    except (OSError, ValueError):
+        return None
+    try:
+        if candidate.is_file():
+            return (
+                candidate
+                if candidate.suffix.lower() in SOURCE_SUFFIXES
+                else None
+            )
+        if candidate.is_dir():
+            if discover_batch_sources(
+                candidate,
+                exclude_folder=default_batch_output_dir(candidate),
+            ):
+                return candidate
+    except (OSError, OfflineToolError):
+        return None
+    return None
+
+
+def load_last_source(settings_file: Path | None = None) -> Path | None:
+    target = settings_file or default_ui_settings_file()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    stored = data.get("last_source")
+    if not isinstance(stored, str) or not stored.strip():
+        return None
+    return _existing_source_path(stored)
+
+
+def save_last_source(
+    source: Path,
+    settings_file: Path | None = None,
+) -> bool:
+    normalized = _existing_source_path(source)
+    if normalized is None:
+        return False
+    target = settings_file or default_ui_settings_file()
+    data: dict[str, object] = {}
+    try:
+        existing = json.loads(target.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            data.update(existing)
+    except (OSError, ValueError, TypeError):
+        pass
+    data["last_source"] = str(normalized)
+    temp_name: str | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=target.name + ".",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temp_name = handle.name
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temp_name, target)
+        return True
+    except OSError:
+        if temp_name:
+            try:
+                Path(temp_name).unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False
+
+
+def default_output_for_source(source: Path) -> Path:
+    if source.is_dir():
+        return default_batch_output_dir(source)
+    try:
+        name = suggested_output_name(source)
+    except Exception:  # noqa: BLE001
+        name = _batch_output_name(source)
+    return default_output_dir(source) / name
 
 
 @dataclass(frozen=True)
@@ -471,6 +623,14 @@ def run_cli(argv: list[str]) -> int:
         ),
     )
     parser.add_argument(
+        "--runtime-debug-logs",
+        action="store_true",
+        help=(
+            "enable file logging for campaign equipment drops and the "
+            "engineering terminal; disabled by default"
+        ),
+    )
+    parser.add_argument(
         "--no-drop-art",
         dest="import_drop_art",
         action="store_false",
@@ -546,6 +706,7 @@ def run_cli(argv: list[str]) -> int:
             talent_tree=args.talent_tree,
             wild_equipment_drops=args.wild_equipment_drops,
             campaign_equipment_drops=args.campaign_equipment_drops,
+            runtime_debug_logs=args.runtime_debug_logs,
             import_drop_art=args.import_drop_art,
             follow_game_graphics=args.follow_graphics,
             include_cinematic_chapters=(
@@ -607,7 +768,18 @@ class OfflineApp:
             frame,
             text="ALAS 离线改图工具",
             font=("Microsoft YaHei UI", 18, "bold"),
-        ).grid(row=0, column=0, columnspan=3, sticky="w")
+        ).grid(row=0, column=0, columnspan=2, sticky="w")
+        self.encyclopedia_button = ttk.Button(
+            frame,
+            text="百科",
+            command=self.open_encyclopedia,
+        )
+        self.encyclopedia_button.grid(
+            row=0,
+            column=2,
+            sticky="e",
+            padx=(8, 12),
+        )
         ttk.Label(
             frame,
             text=f"版本 {APP_VERSION}（{BUILD_DATE}）",
@@ -718,6 +890,7 @@ class OfflineApp:
         self.campaign_equipment_drops_hint_var = tk.StringVar(
             value="战役掉落：请先预检战役。"
         )
+        self.runtime_debug_logs_var = tk.BooleanVar(value=False)
         self.import_drop_art_var = tk.BooleanVar(value=True)
         self.follow_graphics_var = tk.BooleanVar(value=False)
         self.include_cinematic_chapters_var = tk.BooleanVar(
@@ -745,6 +918,8 @@ class OfflineApp:
         campaign_loot_row.pack(fill="x", pady=(4, 0))
         drop_art_row = ttk.Frame(options)
         drop_art_row.pack(fill="x", pady=(4, 0))
+        logging_row = ttk.Frame(options)
+        logging_row.pack(fill="x", pady=(4, 0))
         ttk.Label(target_row, text="目标客户端：").pack(side="left")
         self.target_client_combo = ttk.Combobox(
             target_row,
@@ -971,6 +1146,17 @@ class OfflineApp:
         self.campaign_equipment_drops_hint_label.pack(
             side="left", padx=(14, 0)
         )
+        self.runtime_debug_logs_check = ttk.Checkbutton(
+            logging_row,
+            text="启用运行期排障日志（战役掉落与工程终端，默认关闭）",
+            variable=self.runtime_debug_logs_var,
+        )
+        self.runtime_debug_logs_check.pack(side="left")
+        ttk.Label(
+            logging_row,
+            text="仅在排查问题时开启；会明显增加运行期磁盘写入。",
+            foreground="#666666",
+        ).pack(side="left", padx=(14, 0))
         self.import_drop_art_check = ttk.Checkbutton(
             drop_art_row,
             text="导入决定版掉落模型（默认，增大体积）",
@@ -1029,6 +1215,7 @@ class OfflineApp:
         self.log_widget.grid(row=8, column=0, columnspan=4, sticky="nsew")
         self.log_widget.configure(state="disabled")
         self.root.after(100, self.poll_events)
+        self.restore_last_source()
 
     def put_log(self, text: str) -> None:
         self.events.put(("log", text))
@@ -1054,11 +1241,10 @@ class OfflineApp:
         if not path:
             return
         source = Path(path)
+        save_last_source(source)
         self.recursive_var.set(False)
         self.source_var.set(str(source))
-        self.output_var.set(
-            str(default_output_dir(source) / suggested_output_name(source))
-        )
+        self.output_var.set(str(default_output_for_source(source)))
         self.start_preflight()
 
     def choose_game_dir(self) -> None:
@@ -1093,10 +1279,25 @@ class OfflineApp:
         if not path:
             return
         source = Path(path)
+        save_last_source(source)
         self.recursive_var.set(False)
         self.source_var.set(str(source))
         self.output_var.set(str(default_batch_output_dir(source)))
         self.start_preflight()
+
+    def restore_last_source(self) -> bool:
+        source = load_last_source()
+        if source is None:
+            return False
+        self.recursive_var.set(False)
+        self.source_var.set(str(source))
+        self.output_var.set(str(default_output_for_source(source)))
+        self.info_var.set(
+            "已恢复上次使用的源文件：%s，正在准备预检…" % source.name
+        )
+        self.append_log("已恢复上次使用的源文件: " + str(source))
+        self.root.after(100, self.start_preflight)
+        return True
 
     def choose_output(self) -> None:
         current = Path(self.output_var.get()) if self.output_var.get() else None
@@ -1759,7 +1960,10 @@ class OfflineApp:
     def start_preflight(self) -> None:
         if self.worker and self.worker.is_alive():
             return
-        source = Path(self.source_var.get().strip())
+        source_text = self.source_var.get().strip()
+        if source_text:
+            save_last_source(Path(source_text))
+        source = Path(source_text)
         self.cancel_event.clear()
         self.preflight_info = None
         self.update_new_backpack_capability(None)
@@ -1929,6 +2133,11 @@ class OfflineApp:
             campaign_equipment_drops=(
                 self.campaign_equipment_drops_var.get()
             ),
+            runtime_debug_logs=(
+                self.runtime_debug_logs_var.get()
+                if hasattr(self, "runtime_debug_logs_var")
+                else False
+            ),
             import_drop_art=self.import_drop_art_var.get(),
             follow_game_graphics=self.follow_graphics_var.get(),
             include_cinematic_chapters=(
@@ -2005,7 +2214,10 @@ class OfflineApp:
     def start_build(self) -> None:
         if self.worker and self.worker.is_alive():
             return
-        source = Path(self.source_var.get().strip())
+        source_text = self.source_var.get().strip()
+        if source_text:
+            save_last_source(Path(source_text))
+        source = Path(source_text)
         if source.is_dir():
             self.start_batch_build(source)
             return
@@ -2093,6 +2305,11 @@ class OfflineApp:
                 wild_equipment_drops=self.wild_equipment_drops_var.get(),
                 campaign_equipment_drops=(
                     self.campaign_equipment_drops_var.get()
+                ),
+                runtime_debug_logs=(
+                    self.runtime_debug_logs_var.get()
+                    if hasattr(self, "runtime_debug_logs_var")
+                    else False
                 ),
                 import_drop_art=self.import_drop_art_var.get(),
                 follow_game_graphics=self.follow_graphics_var.get(),
@@ -2349,6 +2566,29 @@ class OfflineApp:
             target = configured if configured.is_dir() else configured.parent
         if target and target.exists():
             os.startfile(target)  # type: ignore[attr-defined]
+
+    def open_encyclopedia(self) -> None:
+        target = encyclopedia_index_path()
+        if target is None:
+            expected = expected_encyclopedia_index()
+            self.messagebox.showerror(
+                "百科文件缺失",
+                "未找到离线百科首页：\n"
+                + str(expected)
+                + "\n\n请确认便携版已完整解压，"
+                "且 docs\\百科 目录与工具位于同一位置。",
+            )
+            return
+        try:
+            os.startfile(str(target))  # type: ignore[attr-defined]
+        except (OSError, AttributeError) as exc:
+            self.messagebox.showerror(
+                "无法打开百科",
+                "无法用默认浏览器打开：\n"
+                + str(target)
+                + "\n\n"
+                + str(exc),
+            )
 
     def close(self) -> None:
         if self.worker and self.worker.is_alive():

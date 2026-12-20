@@ -959,10 +959,38 @@ function IB_CloseRemoveSkillDialog takes nothing returns nothing
     set ib_remDlgCount = 0
 endfunction
 
+function IB_CommandButtonSlotVisible takes integer slot returns boolean
+    local framehandle frame
+    local framehandle child
+    local integer i = 0
+    local integer childCount
+    if slot < 0 or slot > 11 then
+        return false
+    endif
+    set frame = BlzGetOriginFrame(ORIGIN_FRAME_COMMAND_BUTTON, slot)
+    if frame == null then
+        call IB_DiagLog("[ALAS-REMOVE] frame slot=" + I2S(slot) + " missing")
+        return true
+    endif
+    set childCount = BlzFrameGetChildrenCount(frame)
+    call IB_DiagLog("[ALAS-REMOVE] frame slot=" + I2S(slot) + " visible=" + IB_BoolStr(BlzFrameIsVisible(frame)) + " alpha=" + I2S(BlzFrameGetAlpha(frame)) + " name=" + BlzFrameGetName(frame) + " text=" + BlzFrameGetText(frame) + " children=" + I2S(childCount))
+    loop
+        exitwhen i >= childCount or i >= 12
+        set child = BlzFrameGetChild(frame, i)
+        if child != null then
+            call IB_DiagLog("[ALAS-REMOVE] child slot=" + I2S(slot) + " index=" + I2S(i) + " visible=" + IB_BoolStr(BlzFrameIsVisible(child)) + " alpha=" + I2S(BlzFrameGetAlpha(child)) + " name=" + BlzFrameGetName(child) + " text=" + BlzFrameGetText(child))
+        endif
+        set i = i + 1
+    endloop
+    set child = null
+    set frame = null
+    return BlzFrameIsVisible(BlzGetOriginFrame(ORIGIN_FRAME_COMMAND_BUTTON, slot))
+endfunction
 function IB_SkillHasCommandButton takes unit u, integer aid returns boolean
     local ability a = BlzGetUnitAbility(u, aid)
     local integer x
     local integer y
+    local integer slot
     local string iconArt
     if a == null then
         call IB_DiagLog("[ALAS-REMOVE] button id=" + IB_IdStr(aid) + " handle=null fallback=pass")
@@ -980,6 +1008,11 @@ function IB_SkillHasCommandButton takes unit u, integer aid returns boolean
         return false
     endif
     if StringLength(iconArt) == 0 then
+        return false
+    endif
+    set slot = y * 4 + x
+    call IB_DiagLog("[ALAS-REMOVE] slot id=" + IB_IdStr(aid) + " slot=" + I2S(slot) + " visible=" + IB_BoolStr(IB_CommandButtonSlotVisible(slot)))
+    if not IB_CommandButtonSlotVisible(slot) then
         return false
     endif
     return true

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ os.environ.setdefault("WINGS_CONFIG", "wings_config_forsaken_301")
 
 import build_engineering_terminal as ENGINEERING  # noqa: E402
 import build_losttemple_talent_tree as TALENT  # noqa: E402
+import classic_shops as SHOPS  # noqa: E402
 import gen_w3h  # noqa: E402
 import gen_w3u  # noqa: E402
 import gen_wing  # noqa: E402
@@ -38,8 +40,9 @@ CFG = importlib.import_module(WING_CONFIG_NAME)
 WING_ITEMS = ("I100", "I101", "I102", "I104")
 HAND_ITEM = "I103"
 FROST_ITEM = "I105"
+WARGLAIVE_ITEM = "I106"
 TERMINAL_ITEM = "I10B"
-OVERLOAD_ITEM = "I10C"
+EXCELLENT_TERMINAL_ITEM = "I10D"
 
 FROST_ABILITIES = (
     "A105",
@@ -59,6 +62,10 @@ TERMINAL_BUFFS = ("B64E", "B650")
 
 FROST_ITEM_ABILITIES = "A105,A106,A108,A109"
 HAND_ITEM_ABILITIES = "A100,A101,A102,W091"
+WARGLAIVE_ITEM_ABILITIES = "A113,A110,A111"
+WARGLAIVE_ICON = (
+    r"ReplaceableTextures\CommandButtons\BTNDemonicWarglaives.blp"
+)
 
 FROST_ICON = r"ReplaceableTextures\CommandButtons\BTNFrostMourne.blp"
 FROST_ACTIVE_ICON = (
@@ -101,6 +108,7 @@ def _find_game_root() -> Path:
 class ClassicBundle:
     object_files: dict[str, Path]
     script_dir: Path
+    shop_script_dir: Path | None
     assets: tuple[tuple[Path, str], ...]
     item_names: dict[str, tuple[str, ...]]
     skill_names: dict[str, str]
@@ -118,8 +126,14 @@ def _mod(
     return (field_id, value_type, level, column, encoded, b"\0\0\0\0")
 
 
-def _string(field_id: str, value: str, *, level: int = 0) -> tuple:
-    return _mod(field_id, 3, value, level=level)
+def _string(
+    field_id: str,
+    value: str,
+    *,
+    level: int = 0,
+    column: int = 0,
+) -> tuple:
+    return _mod(field_id, 3, value, level=level, column=column)
 
 
 def _integer(
@@ -232,7 +246,7 @@ def _patch_wing_objects(w3a: Path, w3t: Path) -> None:
         _string("atp1", "闪烁", level=1),
         _string(
             "aub1",
-            "瞬间移动到指定地点，最远 1300。冷却 12 秒。",
+            "瞬间移动到指定地点，最远1300。",
             level=1,
         ),
         _string("aart", r"ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp"),
@@ -249,12 +263,12 @@ def _patch_wing_objects(w3a: Path, w3t: Path) -> None:
 
     demon_tooltip = (
         "|cffff8c00神器|r|n|n"
-        "移动速度 +100|n"
-        "|cff5ddf26致命一击：35% 概率造成 3 倍伤害。|r|n"
-        "|cff5ddf26命令光环：附近友军攻击力 +50%。|r|n"
-        "|cff5ddf26耐久光环：附近友军攻击速度 +40%。|r|n"
-        "|cff66ccff主动·闪烁：瞬间移动到最远 1300 的位置；"
-        "冷却 12 秒。|r"
+        "移动速度+100。|n"
+        "|cff5ddf26致命一击：35%概率造成3倍伤害。|r|n"
+        "|cff5ddf26命令光环：700范围内友军攻击力+50%。|r|n"
+        "|cff5ddf26耐久光环：700范围内友军攻击速度+40%。|r|n"
+        "|cff66ccff主动·闪烁：瞬间移动到最远1300的位置。|r|n|n"
+        "|cffffcc00恶魔以阴影为翼，瞬息之间越过战场。|r"
     )
     _replace_fields(
         w3t,
@@ -444,6 +458,165 @@ def _build_frostmourne(work: Path) -> tuple[Path, Path]:
     return item_path, ability_path
 
 
+def _build_warglaive(work: Path) -> tuple[Path, Path]:
+    item_path = work / "warglaive.w3t"
+    ability_path = work / "warglaive.w3a"
+    charge_tooltip = "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600，最高1200。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
+    item_tooltip = (
+        "|cffff8c00神器|r|n|n"
+        "+15敏捷，攻击速度+100%。|n"
+        "|cff5ddf26邪刃裁决：攻击有30%概率触发，攻击英雄时为45%；"
+        "释放一道邪焰裂波，对路径上的敌人造成100+敏捷的魔法伤害。|r|n"
+        "|cff5ddf26邪魂淬炼：攻击有2%概率永久提升1点敏捷。|r|n"
+        "|cff66ccff主动·雷霆冲锋：" + charge_tooltip + "|r|n|n"
+        "|cffffcc00这是卡多雷强大而可怕的恶魔猎手的标志性武器。"
+        "刃锋经过邪能锻造，至今仍燃烧着永不熄灭的邪焰。|r"
+    )
+    item = (
+        1,
+        "gcel",
+        WARGLAIVE_ITEM,
+        (
+            _string("unam", "|cffff8c00埃辛诺斯战刃|r"),
+            _string("utip", "埃辛诺斯战刃"),
+            _string("utub", item_tooltip),
+            _string("ides", item_tooltip),
+            _string("iabi", WARGLAIVE_ITEM_ABILITIES),
+            _string("icid", "A113"),
+            _string("iico", WARGLAIVE_ICON),
+            _string("icla", "Artifact"),
+            _integer("ilev", 8),
+            _integer("igol", 0),
+            _integer("ipaw", 0),
+            _integer("idro", 1),
+            _integer("ihtp", 75),
+            _integer("iusa", 1),
+            _integer("iuse", 0),
+            _string("ihot", "C"),
+        ),
+    )
+
+    stack_attack = [
+        _string("anam", "雷霆冲锋（攻击力）"),
+        _string("atp1", "雷霆冲锋（攻击力）", level=1),
+        _string("aub1", "每层使攻击力+15，最多20层。", level=1),
+        _string("aart", WARGLAIVE_ICON),
+        _string("arar", WARGLAIVE_ICON),
+        _integer("alev", 21),
+        _integer("aite", 0),
+        _integer("aher", 0),
+        _string("ahky", ""),
+        _string("arhk", ""),
+    ]
+    for level in range(1, 22):
+        stack_attack.append(
+            _integer(
+                "Iatt",
+                (level - 1) * 15,
+                level=level,
+                column=1,
+            )
+        )
+
+    abilities = [
+        (
+            1,
+            "AIa1",
+            "A110",
+            (
+                _string("anam", "埃辛诺斯战刃·敏捷"),
+                _string("atp1", "埃辛诺斯战刃·敏捷", level=1),
+                _string("aub1", "敏捷+15。", level=1),
+                _string("aart", WARGLAIVE_ICON),
+                _string("arar", WARGLAIVE_ICON),
+                _integer("aite", 1),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _integer("Iagi", 15, level=1, column=1),
+            ),
+        ),
+        (
+            1,
+            "AIsx",
+            "A111",
+            (
+                _string("anam", "埃辛诺斯战刃·攻速"),
+                _string("atp1", "埃辛诺斯战刃·攻速", level=1),
+                _string("aub1", "攻击速度+100%。", level=1),
+                _string("aart", WARGLAIVE_ICON),
+                _string("arar", WARGLAIVE_ICON),
+                _integer("aite", 1),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _real("Isx1", 1.0, level=1, column=1),
+            ),
+        ),
+        (
+            1,
+            "ANcl",
+            "A113",
+            (
+                _string("anam", "雷霆冲锋"),
+                _string("atp1", "雷霆冲锋", level=1),
+                _string("aub1", charge_tooltip, level=1),
+                _string("aart", WARGLAIVE_ICON),
+                _string("arar", WARGLAIVE_ICON),
+                _string("ahky", "C"),
+                _string("aani", "attack slam"),
+                _integer("aite", 1),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _real("Ncl1", 0.0, level=1, column=1),
+                _integer("Ncl2", 2, level=1, column=2),
+                _integer("Ncl3", 3, level=1, column=3),
+                _real("Ncl4", 0.0, level=1, column=4),
+                _integer("Ncl5", 0, level=1, column=5),
+                _string(
+                    "Ncl6",
+                    "warglaivecharge",
+                    level=1,
+                    column=6,
+                ),
+                _real("aran", 100000.0, level=1),
+                _real("aare", 150.0, level=1),
+                _real("acdn", 16.0, level=1),
+                _integer("amcs", 70, level=1),
+                _string("acat", ""),
+            ),
+        ),
+        (
+            1,
+            "Aspb",
+            "A116",
+            (
+                _string("anam", "雷霆冲锋蓄势"),
+                _string("atp1", "雷霆冲锋蓄势", level=1),
+                _string(
+                    "aub1",
+                    "每层使攻击力+15，最多20层，持续7秒。",
+                    level=1,
+                ),
+                _integer("aite", 0),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _string("spb1", "A117", level=1, column=1),
+                _string("spb5", "spellbook", level=1, column=5),
+                _integer("spb3", 1, level=1, column=3),
+                _integer("spb4", 1, level=1, column=4),
+            ),
+        ),
+        (
+            1,
+            "AIat",
+            "A117",
+            tuple(stack_attack),
+        ),
+    ]
+    _write_entries(item_path, "w3t", [item])
+    _write_entries(ability_path, "w3a", abilities)
+    return item_path, ability_path
+
+
 def _talent_entry_list() -> tuple[list[dict], list[dict]]:
     abilities = TALENT.build_entries(artifact_contract=True)
     items = TALENT.build_item_entries(artifact_contract=True)
@@ -499,9 +672,15 @@ def _build_terminal_objects(
     wanted_items = {
         entry["new"]
         for entry in item_entries
-        if entry["new"] in (TERMINAL_ITEM, OVERLOAD_ITEM)
+        if entry["new"] in (
+            TERMINAL_ITEM,
+            EXCELLENT_TERMINAL_ITEM,
+        )
     }
-    if wanted_items != {TERMINAL_ITEM, OVERLOAD_ITEM}:
+    if wanted_items != {
+        TERMINAL_ITEM,
+        EXCELLENT_TERMINAL_ITEM,
+    }:
         raise RuntimeError("classic terminal items are incomplete")
 
     talent_abilities = []
@@ -510,7 +689,10 @@ def _build_terminal_objects(
             talent_abilities.append(_dict_entry_to_tuple(entry))
     talent_items = []
     for entry in item_entries:
-        if entry["new"] not in (TERMINAL_ITEM, OVERLOAD_ITEM):
+        if entry["new"] not in (
+            TERMINAL_ITEM,
+            EXCELLENT_TERMINAL_ITEM,
+        ):
             continue
         converted = _dict_entry_to_tuple(entry)
         converted = (
@@ -525,7 +707,9 @@ def _build_terminal_objects(
                 _integer("iusa", 1),
                 _string(
                     "ihot",
-                    "E" if entry["new"] == TERMINAL_ITEM else "R",
+                    "E"
+                    if entry["new"] == TERMINAL_ITEM
+                    else "R",
                 ),
             ),
         )
@@ -574,9 +758,6 @@ def _build_terminal_objects(
             _integer("amcs", 0, level=1),
         ],
     )
-    # AIki is absent from classic_v1 as well.  ANia is the native
-    # permanent-immolation shell used by the earlier classic build.
-    _set_base(engineering_paths["w3a"], "w3a", "A1B2", "ANia")
     engineering_paths["w3a"] = _merge_pair(
         work / "terminal" / "engineering.w3a",
         engineering_paths["w3a"],
@@ -617,13 +798,21 @@ def build_bundle(
     include_wings: bool = True,
     include_hand: bool = True,
     include_frostmourne: bool = True,
+    include_warglaive: bool = True,
     include_terminals: bool = True,
+    include_shops: bool = True,
 ) -> ClassicBundle:
+    if include_shops and not include_wings:
+        raise RuntimeError(
+            "classic item shops require the four-wing artifact category"
+        )
     if not any((
         include_wings,
         include_hand,
         include_frostmourne,
+        include_warglaive,
         include_terminals,
+        include_shops,
     )):
         raise RuntimeError("at least one classic artifact category is required")
     work.mkdir(parents=True, exist_ok=True)
@@ -651,6 +840,7 @@ def build_bundle(
     )
 
     frost_item, frost_ability = _build_frostmourne(work)
+    warglaive_item, warglaive_ability = _build_warglaive(work)
     object_inputs: dict[str, list[Path]] = {
         "w3a": [],
         "w3t": [],
@@ -671,9 +861,16 @@ def build_bundle(
         object_inputs["w3t"].append(frost_item)
         object_inputs["w3a"].append(frost_ability)
         object_inputs["w3u"].append(wing_dir / "wing.w3u")
+    if include_warglaive:
+        object_inputs["w3t"].append(warglaive_item)
+        object_inputs["w3a"].append(warglaive_ability)
     if include_terminals:
         terminal = _build_terminal_objects(work, source)
         for extension, path in terminal.items():
+            object_inputs.setdefault(extension, []).append(path)
+    if include_shops:
+        shop_objects = SHOPS.build_shop_objects(work, CFG)
+        for extension, path in shop_objects.items():
             object_inputs.setdefault(extension, []).append(path)
 
     output_objects: dict[str, Path] = {}
@@ -700,20 +897,56 @@ def build_bundle(
             for path, internal in ITEM.ICON_ASSETS
             if path.is_file()
         )
+    asset_internals = {internal for _path, internal in assets}
+    if include_warglaive:
+        generated = ROOT / "tools" / "alas-offline" / "assets" / "generated"
+        for filename, internal in (
+            (
+                "BTNDemonicWarglaives.blp",
+                WARGLAIVE_ICON,
+            ),
+            (
+                "DISBTNDemonicWarglaives.blp",
+                r"ReplaceableTextures\CommandButtonsDisabled"
+                r"\DISBTNDemonicWarglaives.blp",
+            ),
+        ):
+            if internal not in asset_internals:
+                assets.append((generated / filename, internal))
+                asset_internals.add(internal)
+        impact = (
+            HEROES
+            / "frostmourne"
+            / "assets"
+            / "DemonBoltImpactSilent.mdx"
+        )
+        impact_internal = r"war3campImported\DemonBoltImpactSilent.mdx"
+        if impact_internal not in asset_internals:
+            assets.append((impact, impact_internal))
+            asset_internals.add(impact_internal)
     if include_frostmourne:
         for filename, internal in ITEM.FR_ASSETS:
             path = HEROES / "frostmourne" / "assets" / filename
-            assets.append((path, internal))
+            if internal not in asset_internals:
+                assets.append((path, internal))
+                asset_internals.add(internal)
 
     item_names: dict[str, tuple[str, ...]] = {}
     skill_names: dict[str, str] = {}
+    browser_item_ids = [
+        *WING_ITEMS,
+        HAND_ITEM,
+        FROST_ITEM,
+        WARGLAIVE_ITEM,
+        TERMINAL_ITEM,
+        EXCELLENT_TERMINAL_ITEM,
+    ]
+    if include_shops:
+        browser_item_ids.extend(SHOPS.SHOP_ITEM_IDS)
     for extension, path in output_objects.items():
         if extension == "w3t":
             names = _entry_names(path, extension)
-            for ident in (
-                (*WING_ITEMS, HAND_ITEM, FROST_ITEM,
-                 TERMINAL_ITEM, OVERLOAD_ITEM)
-            ):
+            for ident in browser_item_ids:
                 if ident in names:
                     item_names[ident] = (names[ident],)
         elif extension == "w3a":
@@ -727,8 +960,27 @@ def build_bundle(
         "I104": ("star soul", "starsoul", "星魂之力"),
         "I103": ("hand", "akhand", "魔神之握"),
         "I105": ("frost", "frostmourne", "霜之哀伤"),
-        "I10B": ("terminal", "engineering", "卓越工程终端"),
-        "I10C": ("overload", "overload terminal", "超载工程终端"),
+        "I106": (
+            "warglaive",
+            "eggblade",
+            "azzinoth",
+            "埃辛诺斯战刃",
+        ),
+        "I10B": ("terminal", "engineering", "Alpha 工程终端"),
+        "I10D": ("excellent terminal", "卓越工程终端"),
+        SHOPS.STONE_ITEM_ID: (
+            "stone",
+            "secret stone",
+            "synthesis stone",
+            "秘石",
+        ),
+        SHOPS.WORKSHOP_CORE_ITEM_ID: (
+            "workshop core",
+            "crafting core",
+            "treasury core",
+            "vault core",
+            "宝库部署核心",
+        ),
     }
     for ident, values in aliases.items():
         if ident not in item_names:
@@ -740,6 +992,11 @@ def build_bundle(
     return ClassicBundle(
         object_files=output_objects,
         script_dir=_script_dir(work),
+        shop_script_dir=(
+            SHOPS.prepare_shop_script(work)
+            if include_shops
+            else None
+        ),
         assets=tuple(assets),
         item_names=item_names,
         skill_names=skill_names,
@@ -776,6 +1033,10 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
         "function AC_OnFrostSpell",
         "function AC_OnAshFall",
         "function AC_OnRobotSummon",
+        "function AC_OnStrategicConstructFinish",
+        "function AC_SyncEngineeringAuthorization",
+        "function AC_OnWarglaiveAttack",
+        "function AC_OnWarglaiveCharge",
     ):
         if token not in text:
             raise RuntimeError("classic artifact runtime missing: " + token)
@@ -808,3 +1069,360 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
             raise RuntimeError(
                 "classic robot frenzy still uses a non-classic base"
             )
+    if bundle.shop_script_dir is not None:
+        failures = SHOPS.shop_script_failures(bundle.shop_script_dir)
+        if failures:
+            raise RuntimeError(
+                "classic shop runtime is invalid:\n" + "\n".join(failures)
+            )
+    item_file = bundle.object_files.get("w3t")
+    if item_file is not None:
+        failures = _classic_wing_copy_failures(item_file)
+        if failures:
+            raise RuntimeError(
+                "classic wing copy is invalid:\n" + "\n".join(failures)
+            )
+    if ability_file is not None:
+        failures = _classic_wing_ability_copy_failures(ability_file)
+        if failures:
+            raise RuntimeError(
+                "classic wing ability copy is invalid:\n"
+                + "\n".join(failures)
+            )
+    failures = _classic_warglaive_object_failures(
+        bundle.object_files.get("w3t"),
+        ability_file,
+    )
+    if failures:
+        raise RuntimeError(
+            "classic Warglaive objects are invalid:\n"
+            + "\n".join(failures)
+        )
+    failures = _classic_engineering_tower_failures(bundle)
+    if failures:
+        raise RuntimeError(
+            "classic engineering tower tech is invalid:\n"
+            + "\n".join(failures)
+        )
+
+
+def _object_fields(path: Path, extension: str) -> dict[str, dict]:
+    _version, entries = ITEM.read_objects_from_path(path, extension)
+    result = {}
+    for _table, _old, new, mods in entries:
+        ident = new.replace("\0", "")
+        if ident:
+            result[ident] = {mod[0]: mod[4] for mod in mods}
+    return result
+
+
+def _classic_warglaive_object_failures(
+    item_file: Path | None,
+    ability_file: Path | None,
+) -> list[str]:
+    if item_file is None:
+        return []
+    items = _object_fields(item_file, "w3t")
+    if WARGLAIVE_ITEM not in items:
+        return []
+    failures = []
+    item = items[WARGLAIVE_ITEM]
+    expected_item = {
+        "iabi": WARGLAIVE_ITEM_ABILITIES.encode("ascii"),
+        "icid": b"A113",
+        "iico": WARGLAIVE_ICON.encode("utf-8"),
+        "icla": b"Artifact",
+        "iusa": 1,
+    }
+    for field_id, expected in expected_item.items():
+        if item.get(field_id) != expected:
+            failures.append(
+                "I106.%s is %r, expected %r"
+                % (field_id, item.get(field_id), expected)
+            )
+    if ability_file is None:
+        failures.append("Warglaive abilities are missing")
+        return failures
+    _version, entries = ITEM.read_objects_from_path(ability_file, "w3a")
+    entries_by_id = {
+        entry[2].replace("\0", ""): entry
+        for entry in entries
+        if entry[2].replace("\0", "")
+    }
+    expected_bases = {
+        "A110": "AIa1",
+        "A111": "AIsx",
+        "A113": "ANcl",
+        "A116": "Aspb",
+        "A117": "AIat",
+    }
+    for ident, expected in expected_bases.items():
+        entry = entries_by_id.get(ident)
+        if entry is None:
+            failures.append(ident + " is missing")
+        elif entry[1].strip("\0") != expected:
+            failures.append(
+                "%s base is %s, expected %s"
+                % (ident, entry[1].strip("\0"), expected)
+            )
+    if failures:
+        return failures
+    fields = {
+        ident: {mod[0]: mod[4] for mod in entries_by_id[ident][3]}
+        for ident in expected_bases
+    }
+    if fields["A110"].get("Iagi") != 15:
+        failures.append("A110 agility is not 15")
+    if fields["A111"].get("Isx1") != 1.0:
+        failures.append("A111 attack speed is not +100%")
+    charge = fields["A113"]
+    for field_id, expected in {
+        "Ncl2": 2,
+        "Ncl3": 3,
+        "Ncl6": b"warglaivecharge",
+        "acdn": 16.0,
+        "amcs": 70,
+        "aite": 1,
+    }.items():
+        if charge.get(field_id) != expected:
+            failures.append(
+                "A113.%s is %r, expected %r"
+                % (field_id, charge.get(field_id), expected)
+            )
+    book = fields["A116"]
+    if book.get("spb1") != b"A117":
+        failures.append("A116 does not contain only A117")
+    if book.get("spb3") != 1 or book.get("spb4") != 1:
+        failures.append("A116 spellbook min/max is not 1")
+    attack_levels = {
+        mod[2]: mod[4]
+        for mod in entries_by_id["A117"][3]
+        if mod[0] == "Iatt"
+    }
+    if fields["A117"].get("alev") != 21:
+        failures.append("A117 does not have 21 stack levels")
+    expected_attack_levels = {
+        level: (level - 1) * 15
+        for level in range(1, 22)
+    }
+    if attack_levels != expected_attack_levels:
+        failures.append("A117 stack attack growth is incorrect")
+    return failures
+
+
+def _classic_engineering_tower_failures(
+    bundle: ClassicBundle,
+) -> list[str]:
+    item_file = bundle.object_files.get("w3t")
+    if item_file is None:
+        return []
+    items = _object_fields(item_file, "w3t")
+    if TERMINAL_ITEM not in items:
+        return []
+    failures = []
+    if EXCELLENT_TERMINAL_ITEM not in items:
+        failures.append("I10D excellent engineering terminal is missing")
+    unit_file = bundle.object_files.get("w3u")
+    upgrade_file = bundle.object_files.get("w3q")
+    ability_file = bundle.object_files.get("w3a")
+    if unit_file is None or upgrade_file is None or ability_file is None:
+        failures.append("engineering units, upgrades or abilities are missing")
+        return failures
+    units = _object_fields(unit_file, "w3u")
+    upgrades = _object_fields(upgrade_file, "w3q")
+    expected_units = {
+        ENGINEERING.HUB_ID,
+        ENGINEERING.EXCELLENT_HUB_ID,
+        ENGINEERING.ROBOT_UNIT_ID,
+        ENGINEERING.EXCELLENT_ROBOT_UNIT_ID,
+        ENGINEERING.POWER_FOUNTAIN_SITE_ID,
+        *(
+            level_id
+            for level_ids in ENGINEERING.TOWER_LEVEL_IDS.values()
+            for level_id in level_ids
+        ),
+    }
+    for ident in sorted(expected_units - set(units)):
+        failures.append("engineering unit is missing: " + ident)
+    fountain_site = units.get(ENGINEERING.POWER_FOUNTAIN_SITE_ID)
+    if fountain_site is not None and fountain_site.get("uabi") != b"Avul":
+        failures.append(
+            "power fountain construction site must not have auras"
+        )
+    expected_tech = {
+        *ENGINEERING.VISIBLE_TOWER_TECH_IDS,
+        ENGINEERING.TOWER_AUTH_TECH_ID,
+    }
+    for ident in sorted(expected_tech - set(upgrades)):
+        failures.append("engineering technology is missing: " + ident)
+    if ENGINEERING.HUB_ID in units:
+        expected = ",".join(ENGINEERING.ALPHA_HUB_TECH_IDS).encode("ascii")
+        if units[ENGINEERING.HUB_ID].get("ures") != expected:
+            failures.append("Alpha hub research list is incorrect")
+    if ENGINEERING.EXCELLENT_HUB_ID in units:
+        expected = ",".join(
+            ENGINEERING.VISIBLE_TOWER_TECH_IDS
+        ).encode("ascii")
+        if units[ENGINEERING.EXCELLENT_HUB_ID].get("ures") != expected:
+            failures.append("excellent hub research list is incorrect")
+    for level_ids in ENGINEERING.TOWER_LEVEL_IDS.values():
+        for ident in level_ids:
+            fields = units.get(ident)
+            if fields is None:
+                continue
+            applied_value = fields.get("upgr", b"")
+            if not isinstance(applied_value, bytes):
+                applied_value = str(applied_value).encode("ascii")
+            applied = set(applied_value.decode("ascii").split(","))
+            if not {
+                ENGINEERING.TOWER_RANGE_TECH_ID,
+                ENGINEERING.TOWER_RATE_TECH_ID,
+            }.issubset(applied):
+                failures.append(ident + " lacks range/rate technologies")
+    _version, ability_entries = ITEM.read_objects_from_path(
+        ability_file,
+        "w3a",
+    )
+    a1b4 = next(
+        (
+            entry
+            for entry in ability_entries
+            if entry[2].replace("\0", "") == "A1B4"
+        ),
+        None,
+    )
+    if a1b4 is not None and a1b4[1].strip("\0") != "Ablo":
+        failures.append("A1B4 robot overtime does not use Ablo")
+    a1b2 = next(
+        (
+            entry
+            for entry in ability_entries
+            if entry[2].replace("\0", "") == "A1B2"
+        ),
+        None,
+    )
+    if a1b2 is not None and a1b2[1].strip("\0") != "ANba":
+        failures.append("A1B2 black arrow does not use ANba")
+    return failures
+
+
+def _classic_wing_copy_failures(item_file: Path) -> list[str]:
+    _version, entries = ITEM.read_objects_from_path(item_file, "w3t")
+    by_id = {
+        entry[2].replace("\0", ""): {
+            mod[0]: mod[4] for mod in entry[3]
+        }
+        for entry in entries
+        if entry[2].replace("\0", "")
+    }
+    present = set(WING_ITEMS) & set(by_id)
+    if not present:
+        return []
+    if present != set(WING_ITEMS):
+        return [
+            "wing set is incomplete: missing "
+            + ", ".join(sorted(set(WING_ITEMS) - present))
+        ]
+
+    failures: list[str] = []
+    active_names = {
+        "I100": "主动·暗影庇护",
+        "I101": "主动·群体传送",
+        "I102": "主动·闪烁",
+        "I104": "主动·灰烬雷暴",
+    }
+    for ident in WING_ITEMS:
+        fields = by_id[ident]
+        tooltip_value = fields.get("utub")
+        description_value = fields.get("ides")
+        if not isinstance(tooltip_value, bytes):
+            failures.append(ident + ": tooltip is missing")
+            continue
+        if tooltip_value != description_value:
+            failures.append(ident + ": utub and ides differ")
+        tooltip = tooltip_value.decode("utf-8", "replace")
+        if fields.get("icla") != b"Artifact":
+            failures.append(ident + ": item class is not Artifact")
+        if not tooltip.startswith("|cffff8c00神器|r|n|n"):
+            failures.append(ident + ": artifact header is missing")
+        if tooltip.count("|cffff8c00神器|r") != 1:
+            failures.append(ident + ": artifact header is duplicated")
+        if any(
+            token in tooltip
+            for token in ("\r", "\n", "\\n", "|n|n|n")
+        ):
+            failures.append(ident + ": invalid line-break encoding")
+        color_count = len(re.findall(r"\|c[0-9a-fA-F]{8}", tooltip))
+        if color_count != tooltip.count("|r"):
+            failures.append(ident + ": color tags are not balanced")
+        active = active_names[ident]
+        active_marker = "|cff66ccff" + active
+        if active_marker not in tooltip:
+            failures.append(ident + ": active description is incorrect")
+        else:
+            blue = re.search(
+                r"\|cff66ccff(.*?)\|r",
+                tooltip,
+                re.DOTALL,
+            )
+            if blue is not None and (
+                "|n" in blue.group(1)
+                or "冷却" in blue.group(1)
+                or "耗魔" in blue.group(1)
+            ):
+                failures.append(
+                    ident + ": active description is split or repeats UI cost"
+                )
+        for passive in re.findall(
+            r"\|cff5ddf26(.*?)\|r",
+            tooltip,
+            re.DOTALL,
+        ):
+            if "|n" in passive:
+                failures.append(
+                    ident + ": passive description contains an internal break"
+                )
+        if "|n|n|cffffcc00" not in tooltip or not tooltip.endswith("|r"):
+            failures.append(ident + ": gold lore is missing")
+        for token in (
+            " +",
+            "+ ",
+            " -",
+            "- ",
+            " ×",
+            "× ",
+        ):
+            if token in tooltip:
+                failures.append(
+                    ident + ": forbidden space around number/operator"
+                )
+                break
+    demon = by_id["I102"].get("utub", b"").decode("utf-8", "replace")
+    if "天神下凡" in demon:
+        failures.append("I102: classic blink still claims Avatar")
+    if "主动·闪烁：瞬间移动到最远1300的位置。" not in demon:
+        failures.append("I102: classic blink description is incorrect")
+    return failures
+
+
+def _classic_wing_ability_copy_failures(ability_file: Path) -> list[str]:
+    _version, entries = ITEM.read_objects_from_path(ability_file, "w3a")
+    blink = next(
+        (
+            entry for entry in entries
+            if entry[2].replace("\0", "") == "W024"
+        ),
+        None,
+    )
+    if blink is None:
+        return []
+    fields = {mod[0]: mod[4] for mod in blink[3]}
+    failures: list[str] = []
+    if fields.get("anam") != "闪烁".encode("utf-8"):
+        failures.append("W024: ability name is not 闪烁")
+    tooltip = fields.get("aub1", b"").decode("utf-8", "replace")
+    if tooltip != "瞬间移动到指定地点，最远1300。":
+        failures.append("W024: classic blink tooltip is incorrect")
+    if "冷却" in tooltip:
+        failures.append("W024: active tooltip repeats cooldown")
+    return failures

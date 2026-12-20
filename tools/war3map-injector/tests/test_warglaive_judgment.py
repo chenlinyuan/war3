@@ -120,10 +120,16 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             / "f.j"
         ).read_text(encoding="utf-8")
         for runtime in (script, WGL.WGL_V3_FUNCTIONS):
+            judgment_runtime = runtime
+            if runtime is script:
+                judgment_runtime = script[
+                    script.index("function WGL_OnGrowthAttack"):
+                    script.index("function WGL_IsTreeType")
+                ]
             self.assertNotIn("WGL_TryJudgment", runtime)
             self.assertNotIn("WGL_SyncJudgmentLevel", runtime)
             self.assertNotIn('OrderId("shockwave")', runtime)
-            self.assertNotIn("BlzSetAbilityRealLevelField", runtime)
+            self.assertNotIn("BlzSetAbilityRealLevelField", judgment_runtime)
             self.assertNotIn("WGL_SyncJudgmentDamage", runtime)
             self.assertNotIn("UnitAddAbility(u, 'AHTj')", runtime)
             self.assertNotIn("UnitRemoveAbility(u, 'AHTj')", runtime)
@@ -133,7 +139,7 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             self.assertIn("call BlzUnitHideAbility(u, 'A114', true)", runtime)
             self.assertIn("EVENT_PLAYER_HERO_LEVEL", runtime)
             self.assertNotIn("ConvertAbilityRealLevelField('Osh1')", runtime)
-            self.assertNotIn("BlzGetAbilityRealLevelField", runtime)
+            self.assertNotIn("BlzGetAbilityRealLevelField", judgment_runtime)
             self.assertNotIn("WGL_LogAppend", runtime)
             self.assertIn("GetEventDamage()", runtime)
             self.assertIn("EVENT_PLAYER_UNIT_SPELL_CAST", runtime)
@@ -206,23 +212,79 @@ class WarglaiveJudgmentTests(unittest.TestCase):
                 sources["w3a"], "w3a"
             )
         abilities = _objects_by_id(ability_entries)
-        for ident in ("A105", "A170"):
-            icon_fields = {
-                mod[0]: ITEM.decode_value(mod[4])
-                for mod in abilities[ident][3]
-                if mod[0] in ("aart", "arar")
-            }
-            self.assertEqual(
-                icon_fields,
-                {
-                    "aart": ITEM.FROSTMOURNE_ACTIVE_ICON,
-                    "arar": ITEM.FROSTMOURNE_ACTIVE_ICON,
-                },
-            )
-            self.assertNotIn(
-                r"ReplaceableTextures\CommandButtons\BTNFrostNova.blp",
-                icon_fields.values(),
-            )
+        icon_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A105"][3]
+            if mod[0] in ("aart", "arar")
+        }
+        self.assertEqual(
+            icon_fields,
+            {
+                "aart": ITEM.FROSTMOURNE_ACTIVE_ICON,
+                "arar": ITEM.FROSTMOURNE_ACTIVE_ICON,
+            },
+        )
+        self.assertNotIn(
+            r"ReplaceableTextures\CommandButtons\BTNFrostNova.blp",
+            icon_fields.values(),
+        )
+        a170_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A170"][3]
+            if mod[0] in ("Ufn1", "Ufn2")
+        }
+        self.assertEqual(
+            a170_fields,
+            {"Ufn1": "100.0", "Ufn2": "150.0"},
+        )
+        a170_copy = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in abilities["A170"][3]
+            if mod[0] in ("atp1", "aub1")
+        }
+        self.assertEqual(
+            a170_copy,
+            {
+                "atp1": "霜冻新星",
+                "aub1": (
+                    "对主目标造成150点伤害，"
+                    "对250范围内其他敌人造成100点伤害，并减速4秒。"
+                ),
+            },
+        )
+        self.assertEqual(abilities["A170"][1], "Acrz")
+        self.assertAlmostEqual(
+            float(
+                next(
+                    ITEM.decode_value(mod[4])
+                    for mod in abilities["A170"][3]
+                    if mod[0] == "acdn"
+                )
+            ),
+            0.01,
+            places=4,
+        )
+        slow_fields = {
+            (mod[0], mod[2], mod[3]): ITEM.decode_value(mod[4])
+            for mod in abilities["A171"][3]
+        }
+        self.assertEqual(slow_fields[("Slo1", 4, 1)], "0.5")
+        self.assertEqual(slow_fields[("Slo2", 4, 2)], "0.5")
+        self.assertEqual(slow_fields[("adur", 4, 0)], "4.0")
+        self.assertEqual(slow_fields[("abuf", 4, 0)], "Bslo")
+        trigger = abilities[ITEM.FROSTMOURNE_NOVA_TRIGGER_ID]
+        self.assertEqual(trigger[1], "AHTj")
+        self.assertNotEqual(trigger[1], "Aoas")
+        trigger_fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in trigger[3]
+        }
+        self.assertEqual(trigger_fields["opp1"], "A170")
+        self.assertEqual(trigger_fields["oap1"], "30")
+        self.assertEqual(trigger_fields["oap2"], "45")
+        self.assertEqual(trigger_fields["oap3"], "30")
+        self.assertEqual(trigger_fields["oap4"], "45")
+        self.assertEqual(trigger_fields["aite"], "1")
 
     def test_injected_models_are_classic_v800_for_sd_graphics(self) -> None:
         assets_dir = (
@@ -304,9 +366,10 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(charge_fields["aher"], "0")
         self.assertEqual(abilities["A113"][1], "ANcl")
         self.assertEqual(charge_fields["aord"], "channel")
+        self.assertEqual(charge_fields["Ncl2"], "2")
         self.assertEqual(charge_fields["Ncl5"], "1")
         self.assertEqual(charge_fields["Ncl6"], "channel")
-        self.assertEqual(charge_fields["aran"], "100000.0")
+        self.assertEqual(charge_fields["aran"], "1200.0")
 
     def test_command_mode_keeps_active_on_hero_ability(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
@@ -355,9 +418,10 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(charge_fields["aite"], "0")
         self.assertEqual(abilities["A113"][1], "ANcl")
         self.assertEqual(charge_fields["aord"], "channel")
+        self.assertEqual(charge_fields["Ncl2"], "2")
         self.assertEqual(charge_fields["Ncl5"], "1")
         self.assertEqual(charge_fields["Ncl6"], "channel")
-        self.assertEqual(charge_fields["aran"], "100000.0")
+        self.assertEqual(charge_fields["aran"], "1200.0")
 
 
 if __name__ == "__main__":

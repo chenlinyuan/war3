@@ -368,8 +368,82 @@ FIRE_BURN_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNTheBlackArrowOnOff.blp"
 )
 TOWER_PREVENT_PLACEMENT = "unbuildable"
+GOLD_MINE_UNIT_ID = "ngol"
+GOLD_MINE_SITE_ID = "hB0H"
+GOLD_MINE_BUILD_TIME = 60
+GOLD_MINE_MODEL = r"buildings\other\GoldMine\GoldMine"
+POWER_FOUNTAIN_UNIT_ID = "nfnp"
+POWER_FOUNTAIN_SITE_ID = "hB0I"
+POWER_FOUNTAIN_COMPLETION_ABILITY_IDS = ("ACnr", "ANre")
+STRATEGIC_BUILD_GOLD = 600
+STRATEGIC_BUILD_LUMBER = 300
+POWER_FOUNTAIN_BUILD_TIME = 45
+STRATEGIC_BUILD_BUTTONS = (
+    (GOLD_MINE_SITE_ID, (0, 2), "J"),
+    (POWER_FOUNTAIN_SITE_ID, (1, 2), "W"),
+)
+STRATEGIC_BUILD_TEXT = {
+    GOLD_MINE_SITE_ID: (
+        ("unam", "金矿"),
+        ("utip", "建造金矿"),
+        ("utub", ""),
+    ),
+    POWER_FOUNTAIN_SITE_ID: (
+        ("unam", "威能之泉"),
+        ("utip", "建造威能之泉"),
+        ("utub", ""),
+    ),
+}
+
+
+def validate_ui_copy_layout(
+    text: str,
+    label: str,
+    *,
+    allow_line_breaks: bool = True,
+    allow_empty: bool = False,
+) -> None:
+    """Reject UI text that violates the maintained tooltip layout rules."""
+    if not text or not text.strip():
+        if allow_empty:
+            return
+        raise RuntimeError(label + " UI copy is empty")
+    if "\r" in text or "\n" in text or "\\n" in text:
+        raise RuntimeError(label + " contains a raw line break")
+    if "|n|n|n" in text:
+        raise RuntimeError(label + " contains excessive blank lines")
+    if not allow_line_breaks and "|n" in text:
+        raise RuntimeError(label + " must not contain forced line breaks")
+    if re.search(
+        r"[\u3400-\u9fff]\s+(?=[0-9()+\-×%])|"
+        r"(?<=[0-9()+\-×%])\s+[\u3400-\u9fff]",
+        text,
+    ):
+        raise RuntimeError(
+            label + " has whitespace before or after a numeric expression"
+        )
+    if allow_line_breaks:
+        parts = text.split("|n")
+        for left, right in zip(parts, parts[1:]):
+            if left.rstrip().endswith((",", "，", ";", "；", "、")):
+                raise RuntimeError(
+                    label + " splits a sentence after punctuation"
+                )
+            if right.lstrip().startswith((",", "，", ";", "；", "、")):
+                raise RuntimeError(
+                    label + " splits a sentence before punctuation"
+                )
+    if len(re.findall(r"\|c[0-9A-Fa-f]{8}", text)) != text.count("|r"):
+        raise RuntimeError(label + " has unbalanced color tags")
+
+
+STRATEGIC_BUILDABLE_IDS = tuple(
+    unit_id for unit_id, _position, _hotkey in STRATEGIC_BUILD_BUTTONS
+)
 BUILDABLE_IDS = ",".join(
-    (HUB_ID,) + tuple(row[0] for row in TOWER_DEFINITIONS)
+    (HUB_ID,)
+    + tuple(row[0] for row in TOWER_DEFINITIONS)
+    + STRATEGIC_BUILDABLE_IDS
 )
 
 BUILD_ICON = r"ReplaceableTextures\CommandButtons\BTNBasicStruct.blp"
@@ -961,6 +1035,8 @@ def build_object_files(
     custom_unit_ids = all_tower_level_ids + (
         HUB_ID,
         EXCELLENT_HUB_ID,
+        GOLD_MINE_SITE_ID,
+        POWER_FOUNTAIN_SITE_ID,
         ROBOT_UNIT_ID,
         EXCELLENT_ROBOT_UNIT_ID,
     )
@@ -977,11 +1053,23 @@ def build_object_files(
             "卓越防御塔自定义 ID 与原版或地图单位冲突: "
             + ", ".join(tower_id_collisions)
         )
-    for base_id in (HUB_BASE_ID, ROBOT_BASE_ID) + tower_base_ids:
+    for base_id in (
+        HUB_BASE_ID,
+        ROBOT_BASE_ID,
+        POWER_FOUNTAIN_UNIT_ID,
+    ) + tower_base_ids:
         if base_id not in units:
             missing.append(base_id)
     if missing:
         raise RuntimeError("缺少基础对象: " + ", ".join(sorted(set(missing))))
+    for unit_id, copy_fields in STRATEGIC_BUILD_TEXT.items():
+        for field_id, value in copy_fields:
+            validate_ui_copy_layout(
+                value,
+                unit_id + "." + field_id,
+                allow_line_breaks=False,
+                allow_empty=(field_id == "utub"),
+            )
 
     test_build_ability = entry(
         "ANbu",
@@ -994,6 +1082,7 @@ def build_object_files(
                 "打开原生建造菜单。|n"
                 "可建造："
                 + "、".join(row[2] for row in TOWER_DEFINITIONS)
+                + "、金矿、威能之泉"
                 + "。",
                 level=1,
             ),
@@ -1020,6 +1109,11 @@ def build_object_files(
     excellent_hub_gold, excellent_hub_lumber = resource_cost(
         EXCELLENT_HUB_UPGRADE_GOLD,
         EXCELLENT_HUB_UPGRADE_LUMBER,
+        resource_mode,
+    )
+    strategic_gold, strategic_lumber = resource_cost(
+        STRATEGIC_BUILD_GOLD,
+        STRATEGIC_BUILD_LUMBER,
         resource_mode,
     )
 
@@ -1120,6 +1214,88 @@ def build_object_files(
             "uupt": "",
             "ures": ",".join(VISIBLE_TOWER_TECH_IDS),
         },
+    )
+    gold_mine_site = entry(
+        HUB_BASE_ID,
+        GOLD_MINE_SITE_ID,
+        [
+            mod("unam", "金矿"),
+            mod("utip", "建造金矿"),
+            mod("utub", ""),
+            mod(
+                "uico",
+                r"ReplaceableTextures\CommandButtons\BTNGoldMine.blp",
+            ),
+            mod("umdl", GOLD_MINE_MODEL),
+            mod("umd1", GOLD_MINE_MODEL),
+            mod("umd2", GOLD_MINE_MODEL),
+            mod("upor", GOLD_MINE_MODEL),
+            mod("usca", 1.0, kind=O.T_REAL),
+            mod("uscb", 1, kind=O.T_INT),
+            mod("ussc", 5.0, kind=O.T_REAL),
+            mod("uslz", 0.0, kind=O.T_REAL),
+            mod("usew", 0, kind=O.T_INT),
+            mod("ushb", "BuildingShadowLarge"),
+            mod("ushr", 1, kind=O.T_INT),
+            mod("upat", r"PathTextures\16x16Goldmine.tga"),
+            mod("ucol", 50.0, kind=O.T_UNREAL),
+            mod("uhpm", 150000, kind=O.T_INT),
+            mod("uarm", "Wood"),
+            mod("udty", "fort"),
+            mod("uimz", 160.0, kind=O.T_UNREAL),
+            mod("uisz", 0.0, kind=O.T_UNREAL),
+            mod("ulpz", 60.0, kind=O.T_UNREAL),
+            mod("ulpx", 0.0, kind=O.T_UNREAL),
+            mod("ulpy", 0.0, kind=O.T_UNREAL),
+            mod("ulsz", 0.0, kind=O.T_UNREAL),
+            mod("uocc", 0.0, kind=O.T_UNREAL),
+            mod("uoct", "Auto"),
+            mod("uubs", "HMED"),
+            mod("uaen", 0, kind=O.T_INT),
+            mod("uabi", ""),
+            mod("urac", "human"),
+            mod("ubdg", 1, kind=O.T_INT),
+            mod("utyp", "Mechanical"),
+            mod("ulev", 1, kind=O.T_INT),
+            mod("ustr", 0, kind=O.T_INT),
+            mod("uagi", 0, kind=O.T_INT),
+            mod("uint", 0, kind=O.T_INT),
+            mod("uhot", "J"),
+            mod("ubpx", 0, kind=O.T_INT),
+            mod("ubpy", 2, kind=O.T_INT),
+            mod("ugol", strategic_gold, kind=O.T_INT),
+            mod("ulum", strategic_lumber, kind=O.T_INT),
+            mod("ubld", GOLD_MINE_BUILD_TIME, kind=O.T_INT),
+            mod("urqc", 0, kind=O.T_INT),
+            mod("ureq", ""),
+            mod("upar", ""),
+            mod("upap", TOWER_PREVENT_PLACEMENT),
+            mod("uupt", ""),
+            mod("upgr", ""),
+            mod("ures", ""),
+            mod("utra", ""),
+        ],
+    )
+    power_fountain_site = entry(
+        POWER_FOUNTAIN_UNIT_ID,
+        POWER_FOUNTAIN_SITE_ID,
+        [
+            mod("unam", "威能之泉"),
+            mod("utip", "建造威能之泉"),
+            mod("utub", ""),
+            mod("uabi", "Avul"),
+            mod("uhot", "W"),
+            mod("ubpx", 1, kind=O.T_INT),
+            mod("ubpy", 2, kind=O.T_INT),
+            mod("ugol", strategic_gold, kind=O.T_INT),
+            mod("ulum", strategic_lumber, kind=O.T_INT),
+            mod("ubld", POWER_FOUNTAIN_BUILD_TIME, kind=O.T_INT),
+            mod("ubui", ""),
+            mod("uupt", ""),
+            mod("upgr", ""),
+            mod("ures", ""),
+            mod("utra", ""),
+        ],
     )
 
     tower_inventory_abilities = [
@@ -1324,7 +1500,7 @@ def build_object_files(
             mod(
                 "aub1",
                 "召唤一台 Alpha 工程机器人，持续120秒。"
-                "机器人可以建造工程枢纽与五座工程防御塔，"
+                "机器人可以建造工程枢纽、五座工程防御塔、金矿与威能之泉，"
                 "可修理、采集黄金与木材，并自动施放“奋斗”。",
                 level=1,
             ),
@@ -1351,7 +1527,7 @@ def build_object_files(
                 "召唤 Alpha 工程机器人，持续120秒。"
                 "每名玩家最多1台；每次携带20黄金或木材，"
                 "采金耗时0.75秒，伐木伤害2。"
-                "可建造工程枢纽与五座工程防御塔，"
+                "可建造工程枢纽、五座工程防御塔、金矿与威能之泉，"
                 "也可修理、采集并自动施放“奋斗”。"
             )
     robot_overtime_buff = entry(
@@ -1795,7 +1971,15 @@ def build_object_files(
         ],
     )
 
-    custom_units = [robot_unit, excellent_robot_unit, hub, excellent_hub]
+    custom_units = [
+        robot_unit,
+        excellent_robot_unit,
+        hub,
+        excellent_hub,
+        gold_mine_site,
+        power_fountain_site,
+    ]
+    unit_overrides = []
     for tower_id, base_id, tower_name, tower_tip, hotkey, position in (
         TOWER_DEFINITIONS
     ):
@@ -2136,7 +2320,7 @@ def build_object_files(
         ),
         "war3map.w3u": O.build_bytes(
             2,
-            [],
+            unit_overrides,
             custom_units,
             "w3u",
         ),
@@ -2154,7 +2338,7 @@ def build_object_files(
     }
     summary = {
         "robot": ROBOT_UNIT_ID,
-        "unit_overrides": 0,
+        "unit_overrides": len(unit_overrides),
         "custom_units": len(custom_units),
         "tower_levels": {
             tower_id: list(TOWER_LEVEL_IDS[tower_id])
@@ -3491,12 +3675,34 @@ function EEB_OnRobotOrder takes nothing returns nothing
     set target = null
 endfunction
 
+function EEB_OnStrategicConstructFinish takes nothing returns nothing
+    local unit mine = GetTriggerUnit()
+    if GetUnitTypeId(mine) == 'hB0H' then
+        call UnitAddAbility(mine, 'Agld')
+        call UnitMakeAbilityPermanent(mine, true, 'Agld')
+        call UnitAddAbility(mine, 'Avul')
+        call UnitMakeAbilityPermanent(mine, true, 'Avul')
+        call SetResourceAmount(mine, 12500)
+    elseif GetUnitTypeId(mine) == 'hB0I' then
+        if GetUnitAbilityLevel(mine, 'ACnr') == 0 then
+            call UnitAddAbility(mine, 'ACnr')
+            call UnitMakeAbilityPermanent(mine, true, 'ACnr')
+        endif
+        if GetUnitAbilityLevel(mine, 'ANre') == 0 then
+            call UnitAddAbility(mine, 'ANre')
+            call UnitMakeAbilityPermanent(mine, true, 'ANre')
+        endif
+    endif
+    set mine = null
+endfunction
+
 function EEB_RobotInit takes nothing returns nothing
     local integer i = 0
     local trigger summonTrigger = CreateTrigger()
     local trigger orderTrigger = CreateTrigger()
     local trigger overtimeCastTrigger = CreateTrigger()
     local trigger resourceStateTrigger = CreateTrigger()
+    local trigger strategicConstructTrigger = CreateTrigger()
     set EEB_RobotTable = InitHashtable()
     set EEB_RobotSummonTimer = CreateTimer()
     set EEB_OvertimeTable = InitHashtable()
@@ -3531,6 +3737,8 @@ function EEB_RobotInit takes nothing returns nothing
     call TriggerAddAction(summonTrigger, function EEB_OnRobotSummon)
     call TriggerAddAction(orderTrigger, function EEB_OnRobotOrder)
     call TriggerAddAction(overtimeCastTrigger, function EEB_OvertimeOnCast)
+    call TriggerRegisterAnyUnitEventBJ(strategicConstructTrigger, EVENT_PLAYER_UNIT_CONSTRUCT_FINISH)
+    call TriggerAddAction(strategicConstructTrigger, function EEB_OnStrategicConstructFinish)
     call TriggerAddCondition(resourceStateTrigger, Condition(function EEB_OvertimeResourceMonitor))
     call TimerStart(EEB_OvertimeTimer, 0.25, true, function EEB_OvertimePeriodic)
     call EEB_OvertimeLog("调试已启用：日志=CustomMapData\\ALAS-OvertimeLog.txt") // OVERTIME_DIAG
@@ -3539,9 +3747,171 @@ function EEB_RobotInit takes nothing returns nothing
     set orderTrigger = null
     set overtimeCastTrigger = null
     set resourceStateTrigger = null
+    set strategicConstructTrigger = null
 endfunction
 // ==== ENGINEERING ROBOT SINGLETON END ====
 """.strip("\n")
+
+
+def _remove_jass_function(text: str, name: str) -> str:
+    updated, count = re.subn(
+        rf"(?ms)^function {re.escape(name)} takes.*?"
+        rf"^endfunction[ \t]*\n*",
+        "",
+        text,
+        count=1,
+    )
+    if count != 1:
+        raise RuntimeError(
+            "engineering diagnostic function was not unique: " + name
+        )
+    return updated
+
+
+@functools.lru_cache(maxsize=2)
+def robot_script_module(*, debug_logging: bool = False) -> str:
+    """Return the engineering runtime with optional file diagnostics."""
+    if debug_logging:
+        return ROBOT_SCRIPT_MODULE
+    module = ROBOT_SCRIPT_MODULE
+    for name in (
+        "EEB_OvertimeClockNoOp",
+        "EEB_OvertimeOrderText",
+        "EEB_OvertimeBoolText",
+        "EEB_OvertimeOrderTargetText",
+        "EEB_OvertimeWorkTargetText",
+        "EEB_OvertimeLogFlush",
+        "EEB_OvertimeLogToFile",
+        "EEB_OvertimeTrace",
+        "EEB_OvertimeLog",
+        "EEB_OvertimeCheckpoint",
+    ):
+        module = _remove_jass_function(module, name)
+    periodic_log_block = (
+        "    if ModuloInteger(EEB_OvertimeTick, 4) == 0 then\n"
+        "        if EEB_OvertimeLogDirty then\n"
+        "            if EEB_OvertimeLogLastWrite <= 0.0 or "
+        "TimerGetElapsed(EEB_OvertimeClock) - "
+        "EEB_OvertimeLogLastWrite >= 1.0 then\n"
+        "                call EEB_OvertimeLogFlush()\n"
+        "            endif\n"
+        "        endif\n"
+        "    endif\n"
+    )
+    if module.count(periodic_log_block) != 1:
+        raise RuntimeError(
+            "engineering periodic diagnostic flush block is not unique"
+        )
+    module = module.replace(periodic_log_block, "", 1)
+    clock_init = (
+        "    set EEB_OvertimeClock = CreateTimer()\n"
+        "    call TimerStart(EEB_OvertimeClock, 8640000.0, false, "
+        "function EEB_OvertimeClockNoOp)\n"
+    )
+    if module.count(clock_init) != 1:
+        raise RuntimeError(
+            "engineering diagnostic clock initialization is not unique"
+        )
+    module = module.replace(clock_init, "", 1)
+    module = "\n".join(
+        line
+        for line in module.splitlines()
+        if "OVERTIME_DIAG" not in line
+        and "call EEB_OvertimeCheckpoint(" not in line
+        and "call EEB_OvertimeLog(" not in line
+        and "call EEB_OvertimeTrace(" not in line
+        and "call EEB_OvertimeLogFlush()" not in line
+    ) + "\n"
+    diagnostic_only_lines = {
+        "    local string resourceText",
+        '        set resourceText = "金币"',
+        '        set resourceText = "木材"',
+        "    local integer currentOrderId",
+        "    local integer lastOrderId",
+        "    local real workDistance",
+        "            set currentOrderId = GetUnitCurrentOrder(candidate)",
+        "            set lastOrderId = LoadInteger(EEB_OvertimeOrderTable, GetHandleId(candidate), 0)",
+        "            set workDistance = EEB_OvertimeWorkTargetDistance(candidate)",
+    }
+    module = "\n".join(
+        line
+        for line in module.splitlines()
+        if line not in diagnostic_only_lines
+    ) + "\n"
+    for old, new in (
+        (
+            "    if target == null then\n"
+            "    else\n"
+            "    endif\n"
+            "    call EEB_OvertimeApply(u)\n",
+            "    call EEB_OvertimeApply(u)\n",
+        ),
+        (
+            '            call IssueImmediateOrderById(keep0, '
+            'OrderId("bloodlustoff"))\n'
+            "        else\n"
+            "        endif\n",
+            '            call IssueImmediateOrderById(keep0, '
+            'OrderId("bloodlustoff"))\n'
+            "        endif\n",
+        ),
+        (
+            '        elseif orderId == OrderId("bloodlust") then\n'
+            "            if target == null then\n"
+            "            else\n"
+            "            endif\n"
+            "        endif\n",
+            "        endif\n",
+        ),
+        (
+            "            if EEB_OvertimeIsTargetReserved(candidate) then\n"
+            "            elseif EEB_OvertimeCanAutoTarget(caster, candidate) then\n",
+            "            if not EEB_OvertimeIsTargetReserved(candidate) and "
+            "EEB_OvertimeCanAutoTarget(caster, candidate) then\n",
+        ),
+        (
+            "            if EEB_ResourceGoldPending[i] > 0 then\n"
+            "            endif\n",
+            "",
+        ),
+        (
+            "            if EEB_ResourceLumberPending[i] > 0 then\n"
+            "            endif\n",
+            "",
+        ),
+        (
+            "    local unit target = GetOrderTargetUnit()\n",
+            "",
+        ),
+        (
+            "    set u = null\n"
+            "    set target = null\n"
+            "endfunction\n\n"
+            "function EEB_OnStrategicConstructFinish takes",
+            "    set u = null\n"
+            "endfunction\n\n"
+            "function EEB_OnStrategicConstructFinish takes",
+        ),
+    ):
+        if module.count(old) != 1:
+            raise RuntimeError(
+                "engineering diagnostic branch removal is not unique"
+            )
+        module = module.replace(old, new, 1)
+    for forbidden in (
+        "EEB_OvertimeClock",
+        "EEB_OvertimeLog",
+        "EEB_OvertimeTrace",
+        "EEB_OvertimeCheckpoint",
+        "PreloadGenEnd",
+        "ALAS-OvertimeLog.txt",
+        "ALAS-EngineeringSummonLog.txt",
+    ):
+        if forbidden in module:
+            raise RuntimeError(
+                "engineering diagnostic code remains: " + forbidden
+            )
+    return module
 
 
 FIRE_LOG_SCRIPT_MODULE = r"""
@@ -3876,9 +4246,48 @@ def _find_initialization_call(main_body: str) -> re.Match[str]:
         r"[ \t]*(?://[^\r\n]*)?(?=\r?$)"
     )
     compat_matches = list(compat_pattern.finditer(main_body))
-    if len(compat_matches) != 1:
+    if len(compat_matches) == 1:
+        return compat_matches[0]
+    if compat_matches:
         raise RuntimeError("war3map.j 中初始化锚点数量异常")
-    return compat_matches[0]
+
+    # Campaign maps commonly end main() with InitCustomTriggers() or a
+    # campaign-specific zero-argument start routine (for example
+    # JF_SubStart() in JF_t71) instead of RunInitializationTriggers().
+    init_custom_pattern = re.compile(
+        r"(?m)^[ \t]*call[ \t]+InitCustomTriggers"
+        r"[ \t]*\([ \t]*\)[ \t]*(?://[^\r\n]*)?(?=\r?$)"
+    )
+    init_custom_matches = list(init_custom_pattern.finditer(main_body))
+    if len(init_custom_matches) == 1:
+        return init_custom_matches[0]
+    if init_custom_matches:
+        raise RuntimeError("war3map.j 中初始化锚点数量异常")
+
+    call_pattern = re.compile(
+        r"(?m)^[ \t]*call[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+        r"[ \t]*\([ \t]*\)[ \t]*(?://[^\r\n]*)?(?=\r?$)"
+    )
+    last_call = None
+    for candidate in call_pattern.finditer(main_body):
+        remainder = main_body[candidate.end():]
+        executable_after = [
+            line.strip()
+            for line in remainder.splitlines()
+            if line.strip() and not line.strip().startswith("//")
+        ]
+        if not executable_after:
+            last_call = candidate
+            break
+    if (
+        last_call is not None
+        and re.search(
+            r"(?:Start|Setup|Init)$",
+            last_call.group(1),
+        )
+    ):
+        return last_call
+    raise RuntimeError("war3map.j 中初始化锚点数量异常")
 
 
 def patch_talent_visibility(text: str) -> str:
@@ -3915,7 +4324,11 @@ def patch_talent_visibility(text: str) -> str:
     return text
 
 
-def patch_script(data: bytes) -> bytes:
+def patch_script(
+    data: bytes,
+    *,
+    debug_logging: bool = False,
+) -> bytes:
     text = data.decode("utf-8", "surrogateescape")
     output_newline = (
         "\r\n"
@@ -4015,43 +4428,49 @@ def patch_script(data: bytes) -> bytes:
     )
     if endglobals is None:
         raise RuntimeError("war3map.j 中缺少 endglobals")
-    declaration = (
-        "    hashtable EEB_RobotTable = null\n"
-        "    timer EEB_RobotSummonTimer = null\n"
-        "    integer array EEB_RobotSummonAbility\n"
-        "    boolean array EEB_RobotSummonQueued\n"
-        "    hashtable EEB_OvertimeTable = null\n"
-        "    hashtable EEB_OvertimeAutoTable = null\n"
-        "    hashtable EEB_OvertimeResumeTable = null\n"
-        "    hashtable EEB_OvertimeOrderTable = null\n"
-        "    hashtable EEB_OvertimeReserveTable = null\n"
-        "    group EEB_OvertimeGroup = null\n"
-        "    timer EEB_OvertimeTimer = null\n"
-        "    timer EEB_OvertimeClock = null\n"
-        "    integer EEB_OvertimeTick = 0\n"
-        "    integer array EEB_ResourceGoldPending\n"
-        "    integer array EEB_ResourceLumberPending\n"
-        "    integer array EEB_ResourceGoldLevel\n"
-        "    integer array EEB_ResourceLumberLevel\n"
-        "    integer array EEB_ResourceLastType\n"
-        "    integer array EEB_ResourcePendingExpire\n"
-        "    string array EEB_OvertimeLogLines\n"
-        "    integer EEB_OvertimeLogSeq = 0\n"
-        "    integer EEB_OvertimeLogNext = 0\n"
-        "    integer EEB_OvertimeLogCount = 0\n"
-        "    boolean EEB_OvertimeLogDirty = false\n"
-        "    real EEB_OvertimeLogLastWrite = 0.0\n"
-        "    boolean array EEB_OvertimeUrgent\n"
-        "    hashtable EET_FireVictims = null\n"
-        "    hashtable EET_FireExplosions = null\n"
-        "    timer EET_FireClock = null\n"
-        "    real array EET_FireBonus\n"
-        "    real array EET_FireFullDamage\n"
-        "    real array EET_FireFullRadius\n"
-        "    real array EET_FireHalfDamage\n"
-        "    real array EET_FireHalfRadius\n"
-        "    real array EET_FireDelay"
-    ).replace("\n", newline)
+    declaration_lines = [
+        "    hashtable EEB_RobotTable = null",
+        "    timer EEB_RobotSummonTimer = null",
+        "    integer array EEB_RobotSummonAbility",
+        "    boolean array EEB_RobotSummonQueued",
+        "    hashtable EEB_OvertimeTable = null",
+        "    hashtable EEB_OvertimeAutoTable = null",
+        "    hashtable EEB_OvertimeResumeTable = null",
+        "    hashtable EEB_OvertimeOrderTable = null",
+        "    hashtable EEB_OvertimeReserveTable = null",
+        "    group EEB_OvertimeGroup = null",
+        "    timer EEB_OvertimeTimer = null",
+        "    integer EEB_OvertimeTick = 0",
+        "    integer array EEB_ResourceGoldPending",
+        "    integer array EEB_ResourceLumberPending",
+        "    integer array EEB_ResourceGoldLevel",
+        "    integer array EEB_ResourceLumberLevel",
+        "    integer array EEB_ResourceLastType",
+        "    integer array EEB_ResourcePendingExpire",
+        "    boolean array EEB_OvertimeUrgent",
+    ]
+    if debug_logging:
+        declaration_lines.extend([
+            "    timer EEB_OvertimeClock = null",
+            "    string array EEB_OvertimeLogLines",
+            "    integer EEB_OvertimeLogSeq = 0",
+            "    integer EEB_OvertimeLogNext = 0",
+            "    integer EEB_OvertimeLogCount = 0",
+            "    boolean EEB_OvertimeLogDirty = false",
+            "    real EEB_OvertimeLogLastWrite = 0.0",
+        ])
+    declaration_lines.extend([
+        "    hashtable EET_FireVictims = null",
+        "    hashtable EET_FireExplosions = null",
+        "    timer EET_FireClock = null",
+        "    real array EET_FireBonus",
+        "    real array EET_FireFullDamage",
+        "    real array EET_FireFullRadius",
+        "    real array EET_FireHalfDamage",
+        "    real array EET_FireHalfRadius",
+        "    real array EET_FireDelay",
+    ])
+    declaration = "\n".join(declaration_lines).replace("\n", newline)
     text = (
         text[:endglobals.start()]
         + declaration
@@ -4084,7 +4503,7 @@ def patch_script(data: bytes) -> bytes:
     text = text[:init_start] + init_replacement + text[init_end:]
 
     module = (
-        ROBOT_SCRIPT_MODULE
+        robot_script_module(debug_logging=debug_logging)
         + "\n\n"
         + FIRE_LOG_SCRIPT_MODULE
     ).replace("\n", newline)
@@ -4098,7 +4517,11 @@ def patch_script(data: bytes) -> bytes:
     return text.encode("utf-8", "surrogateescape")
 
 
-def validate_script(data: bytes) -> None:
+def validate_script(
+    data: bytes,
+    *,
+    debug_logging: bool = False,
+) -> None:
     start_marker = b"// ==== ENGINEERING ROBOT SINGLETON START ===="
     end_marker = b"// ==== ENGINEERING ROBOT SINGLETON END ===="
     fire_start_marker = b"// ==== FIRE TOWER DEBUG START ===="
@@ -4123,7 +4546,7 @@ def validate_script(data: bytes) -> None:
             )
     if data.count(b"hashtable EEB_RobotTable = null") != 1:
         raise RuntimeError("robot singleton table declaration is not unique")
-    for declaration in (
+    declarations = [
         b"timer EEB_RobotSummonTimer = null",
         b"integer array EEB_RobotSummonAbility",
         b"boolean array EEB_RobotSummonQueued",
@@ -4134,7 +4557,6 @@ def validate_script(data: bytes) -> None:
         b"hashtable EEB_OvertimeReserveTable = null",
         b"group EEB_OvertimeGroup = null",
         b"timer EEB_OvertimeTimer = null",
-        b"timer EEB_OvertimeClock = null",
         b"integer EEB_OvertimeTick = 0",
         b"integer array EEB_ResourceGoldPending",
         b"integer array EEB_ResourceLumberPending",
@@ -4142,19 +4564,39 @@ def validate_script(data: bytes) -> None:
         b"integer array EEB_ResourceLumberLevel",
         b"integer array EEB_ResourceLastType",
         b"integer array EEB_ResourcePendingExpire",
-        b"string array EEB_OvertimeLogLines",
-        b"integer EEB_OvertimeLogSeq = 0",
-        b"integer EEB_OvertimeLogNext = 0",
-        b"integer EEB_OvertimeLogCount = 0",
-        b"boolean EEB_OvertimeLogDirty = false",
-        b"real EEB_OvertimeLogLastWrite = 0.0",
         b"boolean array EEB_OvertimeUrgent",
-    ):
+    ]
+    if debug_logging:
+        declarations.extend([
+            b"timer EEB_OvertimeClock = null",
+            b"string array EEB_OvertimeLogLines",
+            b"integer EEB_OvertimeLogSeq = 0",
+            b"integer EEB_OvertimeLogNext = 0",
+            b"integer EEB_OvertimeLogCount = 0",
+            b"boolean EEB_OvertimeLogDirty = false",
+            b"real EEB_OvertimeLogLastWrite = 0.0",
+        ])
+    for declaration in declarations:
         if data.count(declaration) != 1:
             raise RuntimeError(
                 "robot overtime declaration is not unique: "
                 + declaration.decode("ascii")
             )
+    if not debug_logging:
+        for forbidden in (
+            b"timer EEB_OvertimeClock = null",
+            b"string array EEB_OvertimeLogLines",
+            b"integer EEB_OvertimeLogSeq = 0",
+            b"integer EEB_OvertimeLogNext = 0",
+            b"integer EEB_OvertimeLogCount = 0",
+            b"boolean EEB_OvertimeLogDirty = false",
+            b"real EEB_OvertimeLogLastWrite = 0.0",
+        ):
+            if forbidden in data:
+                raise RuntimeError(
+                    "disabled robot log declaration remains: "
+                    + forbidden.decode("ascii")
+                )
     for declaration in (
         b"hashtable EET_FireVictims = null",
         b"hashtable EET_FireExplosions = null",
@@ -4175,14 +4617,53 @@ def validate_script(data: bytes) -> None:
         raise RuntimeError("robot singleton initializer is not unique")
     if data.count(b"call EEB_RobotInit()") != 1:
         raise RuntimeError("robot singleton call is not unique")
+    if data.count(
+        b"function EEB_OnStrategicConstructFinish takes nothing"
+    ) != 1:
+        raise RuntimeError(
+            "strategic building completion handler is not unique"
+        )
+    if data.count(b"call UnitAddAbility(mine, 'Agld')") != 1:
+        raise RuntimeError(
+            "gold mine resource ability activation is not unique"
+        )
+    if data.count(b"call UnitAddAbility(mine, 'Avul')") != 1:
+        raise RuntimeError(
+            "gold mine invulnerability activation is not unique"
+        )
+    if data.count(b"call SetResourceAmount(mine, 12500)") != 1:
+        raise RuntimeError(
+            "gold mine resource initialization is not unique"
+        )
+    for ability_id in POWER_FOUNTAIN_COMPLETION_ABILITY_IDS:
+        add_ability = (
+            "call UnitAddAbility(mine, '%s')" % ability_id
+        ).encode("ascii")
+        permanent = (
+            "call UnitMakeAbilityPermanent(mine, true, '%s')" % ability_id
+        ).encode("ascii")
+        if data.count(add_ability) != 1 or data.count(permanent) != 1:
+            raise RuntimeError(
+                "power fountain completion ability is not unique: "
+                + ability_id
+            )
+    for legacy in (
+        b"EEB_FinishGoldMineSite",
+        b"EEB_GoldMineReplaceTable",
+        b"RemoveUnit(shell)",
+        b"SetUnitPosition(completed",
+    ):
+        if legacy in data:
+            raise RuntimeError(
+                "legacy gold mine replacement remains: "
+                + legacy.decode("ascii")
+            )
     for contract in (
         b"function EEB_OvertimeApply",
         b"function EEB_OvertimeRemove",
         b"function EEB_OvertimeResourceMonitor",
         b"function EEB_OvertimeTryResourceBonus",
         b"function EEB_OvertimeGrantResourceBonus",
-        b"function EEB_OvertimeLogFlush",
-        b"PreloadGenEnd(\"ALAS-OvertimeLog.txt\")",
         b"function EEB_OvertimeRecordOrder",
         b"function EEB_OvertimeCaptureTrackedHarvestOrder",
         b"function EEB_OvertimeWorkTargetDistance",
@@ -4205,12 +4686,41 @@ def validate_script(data: bytes) -> None:
                 "robot overtime runtime contract is missing: "
                 + contract.decode("ascii")
             )
+    if debug_logging:
+        for marker in (
+            b"function EEB_OvertimeLogFlush",
+            b"PreloadGenEnd(\"ALAS-OvertimeLog.txt\")",
+        ):
+            if marker not in data:
+                raise RuntimeError(
+                    "robot overtime debug log contract is missing: "
+                    + marker.decode("ascii")
+                )
+    else:
+        for forbidden in (
+            b"EEB_OvertimeClock",
+            b"EEB_OvertimeLog",
+            b"EEB_OvertimeTrace",
+            b"EEB_OvertimeCheckpoint",
+            b'PreloadGenEnd("ALAS-OvertimeLog.txt")',
+            b'PreloadGenEnd("ALAS-EngineeringSummonLog.txt")',
+            b"ALAS-OvertimeLog.txt",
+            b"ALAS-EngineeringSummonLog.txt",
+        ):
+            if forbidden in data:
+                raise RuntimeError(
+                    "disabled robot diagnostic logging remains: "
+                    + forbidden.decode("ascii")
+                )
     if data.count(b"function EET_FireLogInit") != 1:
         raise RuntimeError("fire tower debug initializer is not unique")
     if data.count(b"call EET_FireLogInit()") != 1:
         raise RuntimeError("fire tower debug call is not unique")
-    if data.count(b"ALAS-EngineeringSummonLog.txt") != 1:
-        raise RuntimeError("engineering summon checkpoint log is not unique")
+    if debug_logging:
+        if data.count(b"ALAS-EngineeringSummonLog.txt") != 1:
+            raise RuntimeError(
+                "engineering summon checkpoint log is not unique"
+            )
     for legacy in (
         b"ENGINEERING TERMINAL START",
         b"EET_Init",
@@ -4323,9 +4833,15 @@ LUA_BUILD_WRAPPER = (
 )
 
 
-@functools.lru_cache(maxsize=1)
-def engineering_lua_module() -> str:
-    patched = patch_script(LUA_BUILD_WRAPPER.encode("utf-8")).decode(
+@functools.lru_cache(maxsize=2)
+def engineering_lua_module(
+    *,
+    debug_logging: bool = False,
+) -> str:
+    patched = patch_script(
+        LUA_BUILD_WRAPPER.encode("utf-8"),
+        debug_logging=debug_logging,
+    ).decode(
         "utf-8",
         "surrogateescape",
     )
@@ -4368,7 +4884,11 @@ def engineering_lua_module() -> str:
     return module
 
 
-def patch_lua_script(data: bytes) -> bytes:
+def patch_lua_script(
+    data: bytes,
+    *,
+    debug_logging: bool = False,
+) -> bytes:
     text = data.decode("utf-8", "surrogateescape")
     output_newline = (
         "\r\n"
@@ -4378,7 +4898,7 @@ def patch_lua_script(data: bytes) -> bytes:
         else "\n"
     )
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    module = engineering_lua_module()
+    module = engineering_lua_module(debug_logging=debug_logging)
     start_count = text.count(LUA_MODULE_START)
     end_count = text.count(LUA_MODULE_END)
     if start_count == 1 and end_count == 1:
@@ -4394,7 +4914,11 @@ def patch_lua_script(data: bytes) -> bytes:
     return text.encode("utf-8", "surrogateescape")
 
 
-def validate_lua_script(data: bytes) -> None:
+def validate_lua_script(
+    data: bytes,
+    *,
+    debug_logging: bool = False,
+) -> None:
     text = data.decode("utf-8", "surrogateescape")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     if (
@@ -4406,12 +4930,14 @@ def validate_lua_script(data: bytes) -> None:
     end = text.index(LUA_MODULE_END, start) + len(LUA_MODULE_END)
     module = text[start:end]
     lua_ast.parse(module)
-    for token in (
+    tokens = [
         "function EEB_RobotInit()",
         "function EEB_OvertimeTryAutoCast(",
-        "function EEB_OvertimeCheckpoint(",
         "function EET_FireLogInit()",
-    ):
+    ]
+    if debug_logging:
+        tokens.append("function EEB_OvertimeCheckpoint(")
+    for token in tokens:
         if module.count(token) != 1:
             raise RuntimeError(
                 "engineering Lua runtime entry is not unique: " + token
@@ -4428,8 +4954,26 @@ def validate_lua_script(data: bytes) -> None:
             )
     if "TriggerSleepAction" in module:
         raise RuntimeError("engineering Lua runtime must not block in event callbacks")
-    if module.count("ALAS-EngineeringSummonLog.txt") != 1:
-        raise RuntimeError("engineering summon checkpoint log is not unique")
+    if debug_logging:
+        if module.count("ALAS-EngineeringSummonLog.txt") != 1:
+            raise RuntimeError(
+                "engineering summon checkpoint log is not unique"
+            )
+    else:
+        for forbidden in (
+            "EEB_OvertimeClock",
+            "EEB_OvertimeLog",
+            "EEB_OvertimeTrace",
+            "EEB_OvertimeCheckpoint",
+            "PreloadGenEnd",
+            "ALAS-OvertimeLog.txt",
+            "ALAS-EngineeringSummonLog.txt",
+        ):
+            if forbidden in module:
+                raise RuntimeError(
+                    "disabled engineering Lua logging remains: "
+                    + forbidden
+                )
 
 
 def _fields(record: dict[str, object]) -> dict[str, object]:
@@ -4473,6 +5017,11 @@ def verify_object_files(
     resource_mode = normalize_resource_mode(resource_mode)
     if resource_mode == RESOURCE_MODE_AUTO:
         raise RuntimeError("resource mode must be resolved before verification")
+    strategic_gold, strategic_lumber = resource_cost(
+        STRATEGIC_BUILD_GOLD,
+        STRATEGIC_BUILD_LUMBER,
+        resource_mode,
+    )
 
     _, _, abilities = parse_object_data(files["war3map.w3a"], "w3a")
     _, _, items = parse_object_data(files["war3map.w3t"], "w3t")
@@ -4598,6 +5147,71 @@ def verify_object_files(
         or detection_fields.get("abpy") != 2
     ):
         raise RuntimeError("death tower detection display is incorrect")
+
+    for unit_id, position, hotkey in STRATEGIC_BUILD_BUTTONS:
+        strategic = units_by_id.get(unit_id)
+        expected_old = (
+            HUB_BASE_ID
+            if unit_id == GOLD_MINE_SITE_ID
+            else POWER_FOUNTAIN_UNIT_ID
+        )
+        if strategic is None or strategic.get("old") != expected_old:
+            raise RuntimeError(
+                unit_id + " strategic building button is missing"
+            )
+        strategic_fields = _fields(strategic)
+        if (
+            strategic_fields.get("ubpx") != position[0]
+            or strategic_fields.get("ubpy") != position[1]
+            or strategic_fields.get("uhot") != hotkey
+        ):
+            raise RuntimeError(
+                unit_id + " strategic building button is incorrect"
+            )
+        for field_id, expected_value in STRATEGIC_BUILD_TEXT.get(
+            unit_id, ()
+        ):
+            if strategic_fields.get(field_id) != expected_value:
+                raise RuntimeError(
+                    unit_id + " strategic building display is incorrect"
+                )
+            validate_ui_copy_layout(
+                str(expected_value),
+                unit_id + "." + field_id,
+                allow_line_breaks=False,
+                allow_empty=(field_id == "utub"),
+            )
+        if unit_id == POWER_FOUNTAIN_SITE_ID and (
+            strategic_fields.get("ugol") != strategic_gold
+            or strategic_fields.get("ulum") != strategic_lumber
+            or strategic_fields.get("ubld")
+            != POWER_FOUNTAIN_BUILD_TIME
+            or strategic_fields.get("uabi") != "Avul"
+        ):
+            raise RuntimeError(
+                "power fountain construction site fields are incorrect"
+            )
+    gold_mine_site = units_by_id.get(GOLD_MINE_SITE_ID)
+    if (
+        gold_mine_site is None
+        or gold_mine_site.get("old") != HUB_BASE_ID
+    ):
+        raise RuntimeError("gold mine construction site is missing")
+    gold_mine_site_fields = _fields(gold_mine_site)
+    if (
+        gold_mine_site_fields.get("uabi") != ""
+        or gold_mine_site_fields.get("umdl") != GOLD_MINE_MODEL
+        or gold_mine_site_fields.get("ubld") != GOLD_MINE_BUILD_TIME
+        or gold_mine_site_fields.get("ugol") != strategic_gold
+        or gold_mine_site_fields.get("ulum") != strategic_lumber
+        or gold_mine_site_fields.get("uarm") != "Wood"
+        or gold_mine_site_fields.get("udty") != "fort"
+        or gold_mine_site_fields.get("upat")
+        != r"PathTextures\16x16Goldmine.tga"
+    ):
+        raise RuntimeError(
+            "gold mine construction site fields are incorrect"
+        )
 
     for robot_id, robot_name in (
         (ROBOT_UNIT_ID, "Alpha 工程机器人"),
@@ -5185,6 +5799,7 @@ def build_map(
     resource_mode: str = RESOURCE_MODE_AUTO,
     refresh_managed: bool = False,
     require_backpack: bool = False,
+    debug_logging: bool = False,
 ) -> dict[str, object]:
     source = source.resolve()
     output = output.resolve()
@@ -5247,9 +5862,15 @@ def build_map(
     }
     files = merge_or_replace_object_files(existing_objects, fresh_files)
     if script_type == "lua":
-        patched_script = patch_lua_script(source_script)
+        patched_script = patch_lua_script(
+            source_script,
+            debug_logging=debug_logging,
+        )
     else:
-        patched_script = patch_script(source_script)
+        patched_script = patch_script(
+            source_script,
+            debug_logging=debug_logging,
+        )
     if source_has_backpack:
         _, _, output_items = parse_object_data(
             files["war3map.w3t"],
@@ -5260,9 +5881,15 @@ def build_map(
         if b"B30B" not in patched_script:
             raise RuntimeError("B30B backpack runtime was lost during build")
     if script_type == "lua":
-        validate_lua_script(patched_script)
+        validate_lua_script(
+            patched_script,
+            debug_logging=debug_logging,
+        )
     else:
-        validate_script(patched_script)
+        validate_script(
+            patched_script,
+            debug_logging=debug_logging,
+        )
     verify_object_files(files, resolved_resource_mode)
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -5314,6 +5941,7 @@ def build_map(
         "resource_mode": resolved_resource_mode,
         "refresh_managed": refresh_managed,
         "source_has_backpack": source_has_backpack,
+        "debug_logging": debug_logging,
         "preserved_object_files": ",".join(sorted(existing_objects)),
     }
 
@@ -5359,6 +5987,7 @@ def build_campaign(
     resource_mode: str = RESOURCE_MODE_AUTO,
     refresh_managed: bool = False,
     require_backpack: bool = False,
+    debug_logging: bool = False,
 ) -> dict[str, object]:
     source = Path(source).resolve()
     output = Path(output).resolve()
@@ -5400,6 +6029,7 @@ def build_campaign(
                         resource_mode,
                         refresh_managed,
                         require_backpack,
+                        debug_logging=debug_logging,
                     )
                 except Exception as exc:
                     raise RuntimeError(
@@ -5414,6 +6044,7 @@ def build_campaign(
                         "output_sha256": report["output_sha256"],
                         "objects": report["objects"],
                         "resource_mode": report["resource_mode"],
+                        "debug_logging": report["debug_logging"],
                     }
                 )
     finally:
@@ -5444,6 +6075,7 @@ def build_campaign(
         "output_sha256": sha256_file(output),
         "output_bytes": output.stat().st_size,
         "resource_mode": resource_mode,
+        "debug_logging": debug_logging,
         "chapters": chapter_reports,
     }
 

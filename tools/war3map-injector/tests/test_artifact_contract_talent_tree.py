@@ -48,6 +48,20 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
                 artifact_contract=True
             )
         }
+        cls.lua_contract_entries = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_entries(
+                artifact_contract=True,
+                native_frost_nova=True,
+            )
+        }
+        cls.lua_items = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_item_entries(
+                artifact_contract=True,
+                native_frost_nova=True,
+            )
+        }
         cls.runtime = (
             ROOT / "scripts" / "talent-test" / "f.j"
         ).read_text(encoding="utf-8")
@@ -81,6 +95,31 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             TALENT.SEALED_ARTIFACT_HAND_ID,
             classic_items,
         )
+
+    def test_lua_sealed_frostmourne_uses_native_nova_copy(self) -> None:
+        item = fields(
+            self.lua_items[TALENT.SEALED_ARTIFACT_FROSTMOURNE_ID]
+        )
+        self.assertEqual(item["utub"], item["ides"])
+        self.assertIn(
+            "对250范围内敌人造成50点伤害并减速4秒。",
+            item["utub"],
+        )
+        self.assertNotIn("50+力量×2", item["utub"])
+        nova = fields(
+            self.lua_contract_entries[TALENT.SEALED_FROST_NOVA_ID]
+        )
+        self.assertEqual(
+            nova["aub1"],
+            "普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；"
+            "对250范围内敌人造成50点伤害并减速4秒。",
+        )
+        active = fields(
+            self.lua_contract_entries[
+                TALENT.SEALED_FROST_ACTIVE_NOVA_ID
+            ]
+        )
+        self.assertIn("50+力量×2", active["aub1"])
 
     def test_terminal_tooltips_describe_robot_tiers(self) -> None:
         alpha = fields(TALENT.inciting_totem_item_entry())
@@ -491,8 +530,10 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         glaive = fields(self.items[TALENT.SEALED_ARTIFACT_WARGLAIVE_ID])
         frost = fields(self.items[TALENT.SEALED_ARTIFACT_FROSTMOURNE_ID])
         self.assertEqual(hand["iabi"], "A18C,A180,A182,A18F")
-        self.assertEqual(glaive["iabi"], "A183,A184,A185,A18F")
-        self.assertEqual(frost["iabi"], "A187,A188,A189,A18F")
+        self.assertEqual(glaive["iabi"], "A190,A184,A185,A18F")
+        self.assertEqual(glaive["icid"], "A190")
+        self.assertEqual(frost["iabi"], "A191,A194,A188,A18F")
+        self.assertEqual(frost["icid"], "A191")
         penalty_book = fields(
             self.contract_entries[TALENT.CONTRACT_SEALED_PENALTY_BOOK_ID]
         )
@@ -502,6 +543,9 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         self.assertNotIn("A113", glaive["iabi"])
         self.assertNotIn("A105", frost["iabi"])
+        self.assertNotIn("A18A", frost["iabi"])
+        self.assertEqual(glaive["iabi"].split(",")[0], "A190")
+        self.assertEqual(frost["iabi"].split(",")[0], "A191")
 
     def test_equipment_merge_preserves_sealed_penalty_book(self) -> None:
         source = (
@@ -509,8 +553,8 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         for chain in (
             "A18C,A180,A182,A18F",
-            "A183,A184,A185,A18F",
-            "A187,A188,A189,A18F",
+            "A190,A184,A185,A18F",
+            "A191,A194,A188,A18F",
             "A180,A182,A18F",
         ):
             self.assertIn(chain, source)
@@ -544,12 +588,83 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertEqual(judgment[("oap1", 1)], 15)
         self.assertEqual(judgment[("oap2", 1)], 30)
         self.assertEqual(judgment[("oap4", 1)], 30)
+        self.assertEqual(
+            self.contract_entries["A190"]["old"],
+            "ANcl",
+        )
+        sealed_charge = fields(self.contract_entries["A190"])
+        self.assertEqual(sealed_charge["aord"], "wglsealedcharge")
+        self.assertEqual(sealed_charge["Ncl6"], "wglsealedcharge")
+        self.assertEqual(sealed_charge["aran"], 800.0)
+        self.assertEqual(sealed_charge["aare"], 150.0)
+        self.assertEqual(sealed_charge["acdn"], 20.0)
+        self.assertEqual(sealed_charge["amcs"], 60)
+        self.assertEqual(
+            self.contract_entries["A192"]["old"],
+            "AOws",
+        )
+        sealed_stun = fields(self.contract_entries["A192"])
+        self.assertEqual(sealed_stun["adur"], 2.0)
+        self.assertEqual(sealed_stun["ahdu"], 2.0)
+        self.assertEqual(sealed_stun["Wrs1"], 0.0)
+        self.assertEqual(
+            self.contract_entries["A191"]["old"],
+            "AUfn",
+        )
+        sealed_active_nova = fields(
+            self.contract_entries["A191"]
+        )
+        self.assertEqual(sealed_active_nova["aran"], 800.0)
+        self.assertEqual(sealed_active_nova["aare"], 300.0)
+        self.assertEqual(sealed_active_nova["acdn"], 18.0)
+        self.assertEqual(sealed_active_nova["amcs"], 80)
+        self.assertEqual(sealed_active_nova["Ufn1"], 0.0)
+        self.assertEqual(sealed_active_nova["Ufn2"], 0.0)
+        self.assertIn(
+            "向敌方单位释放一波冰霜冲击",
+            sealed_active_nova["aub1"],
+        )
+        self.assertIn(
+            "降低敌人的移动速度和攻击速度",
+            sealed_active_nova["aub1"],
+        )
+        self.assertNotIn("aart", sealed_active_nova)
+        self.assertNotIn("arar", sealed_active_nova)
+        self.assertEqual(
+            self.contract_entries["A194"]["old"],
+            "AHTj",
+        )
+        self.assertNotEqual(
+            self.contract_entries["A194"]["old"],
+            "Aoas",
+        )
+        sealed_trigger = fields(self.contract_entries["A194"])
+        self.assertEqual(sealed_trigger["opp1"], "A18A")
+        self.assertEqual(sealed_trigger["oap1"], 15)
+        self.assertEqual(sealed_trigger["oap2"], 30)
+        self.assertEqual(sealed_trigger["oap3"], 15)
+        self.assertEqual(sealed_trigger["oap4"], 30)
+        self.assertEqual(sealed_trigger["aite"], 1)
+        self.assertEqual(
+            self.contract_entries["A18A"]["old"],
+            "Acrz",
+        )
         nova = fields(self.contract_entries["A18A"])
-        self.assertEqual(nova[("Ufn1", 1)], 0.0)
-        self.assertEqual(nova[("Ufn2", 1)], 0.0)
+        self.assertEqual(nova["atp1"], "霜寒余波")
+        self.assertEqual(nova["aite"], 1)
+        self.assertEqual(nova["acdn"], 0.01)
+        self.assertEqual(nova[("Ufn1", 1)], 50.0)
+        self.assertEqual(nova[("Ufn2", 1)], 50.0)
         cooldown = fields(self.contract_entries["T504"])
         spell_crit = fields(self.contract_entries["T505"])
-        self.assertIn("5 秒", cooldown["aub1"])
+        self.assertEqual(self.contract_entries["T504"]["old"], "AIcr")
+        self.assertEqual(cooldown["Icr1"], 5.0)
+        self.assertEqual(cooldown["Icr2"], 1)
+        self.assertEqual(
+            cooldown["aub1"],
+            "所有技能的冷却时间缩短5秒。",
+        )
+        self.assertNotIn("|n", cooldown["aub1"])
         self.assertIn("20%", spell_crit["aub1"])
         self.assertIn("50%", spell_crit["aub1"])
 
@@ -574,6 +689,203 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             "set heroChance = 25",
             self.hand_runtime,
         )
+
+    def test_sealed_warglaive_adds_weakened_item_charge(self) -> None:
+        globals_text = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "integer WGL_SEALED_CHARGE_ABILITY = 'A190'",
+            globals_text,
+        )
+        self.assertIn(
+            "integer WGL_SEALED_STUN_ABILITY = 'A192'",
+            globals_text,
+        )
+        self.assertIn(
+            "real WGL_SEALED_CHARGE_COOLDOWN = 20.0",
+            globals_text,
+        )
+        self.assertIn(
+            "function WGL_OnChargePoint takes unit caster, "
+            "real targetX, real targetY, boolean sealedCharge",
+            runtime,
+        )
+        self.assertIn(
+            "set chargeDamage = I2R(GetHeroAgi(caster, true)) "
+            "* WGL_SEALED_CHARGE_DAMAGE_MULT",
+            runtime,
+        )
+        self.assertIn(
+            "set chargeDistance = RMinBJ("
+            "WGL_SEALED_CHARGE_MAX_DISTANCE, "
+            "WGL_SEALED_CHARGE_BASE_DISTANCE + ",
+            runtime,
+        )
+        self.assertIn(
+            "if not sealedCharge then\n"
+            "                call WGL_AddChargeStack(caster)",
+            runtime,
+        )
+        self.assertIn(
+            "if sealedCharge and not WGL_HasSealedWarglaive(caster) then",
+            runtime,
+        )
+        self.assertIn(
+            "GetItemTypeId(it) == 'I108' then\n"
+            "        call WGL_CancelChargeForUnit(u)",
+            runtime,
+        )
+        self.assertIn(
+            "call WGL_OnChargePoint(caster, targetX, targetY, sealedCharge)",
+            runtime,
+        )
+        self.assertIn(
+            "call UnitAddAbility(u, WGL_SEALED_AGILITY_ABILITY)",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_RegisterJudgmentTargets takes unit u, "
+            "unit spellTarget, real targetX, real targetY, "
+            "boolean sealedWave returns integer",
+            runtime,
+        )
+        judgment = runtime[
+            runtime.index(
+                "function WGL_RegisterJudgmentTargets takes"
+            ):
+            runtime.index("function WGL_SyncUnit takes")
+        ]
+        self.assertIn(
+            "set WGL_APPLYING_JUDGMENT_DAMAGE = true",
+            judgment,
+        )
+        self.assertIn(
+            "call UnitDamageTarget(u, target, sealedDamage, "
+            "false, false, ATTACK_TYPE_MAGIC, "
+            "DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)",
+            judgment,
+        )
+        self.assertNotIn("WGL_DiagLog", runtime)
+        self.assertNotIn("WGL_DIAG_LOG_FILE", globals_text)
+        self.assertNotIn("ALAS-WarglaiveLog.txt", runtime)
+        self.assertNotIn("PreloadGenEnd", runtime)
+
+    def test_sealed_frostmourne_adds_active_nova_and_keeps_renamed_proc(
+        self,
+    ) -> None:
+        globals_text = (
+            ROOT / "scripts" / "frostmourne" / "g.j"
+        ).read_text(encoding="utf-8")
+        runtime = (
+            ROOT / "scripts" / "frostmourne" / "f.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "integer FR_SEALED_SPELL_ID = 'A191'",
+            globals_text,
+        )
+        self.assertIn(
+            "real FR_SEALED_NOVA_RADIUS = 300.0",
+            globals_text,
+        )
+        self.assertIn(
+            "function FR_OnSealedNovaCast takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "set damage = 50.0 + I2R(GetHeroStr(caster, true)) "
+            "* FR_SEALED_NOVA_DAMAGE_MULT",
+            runtime,
+        )
+        self.assertIn(
+            "not FR_HasSealedItem(caster)",
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerAddAction(fr_spell_trigger, "
+            "function FR_OnSealedNovaCast)",
+            runtime,
+        )
+        self.assertIn(
+            "integer FR_SEALED_ATTACK_ABILITY = 'A187'",
+            globals_text,
+        )
+        self.assertIn(
+            "function FR_SyncItemStats takes unit u, "
+            "boolean fullActive, boolean sealedActive",
+            runtime,
+        )
+        self.assertIn("FR_SyncHiddenItemPassive", runtime)
+        self.assertIn("integer FR_FULL_REGEN_ABILITY = 'A109'", globals_text)
+        self.assertIn("integer FR_SEALED_NOVA_ABILITY = 'A18A'", globals_text)
+        self.assertIn(
+            "boolean FR_NATIVE_PASSIVE_ONLY = false",
+            globals_text,
+        )
+        self.assertNotIn("FR_DiagLog", runtime)
+        self.assertNotIn("FR_DIAG_LOG_FILE", globals_text)
+        self.assertNotIn("ALAS-FrostmourneLog.txt", runtime)
+        self.assertNotIn("PreloadGenEnd", runtime)
+        self.assertNotIn("PASSIVE_EVENT", runtime)
+        self.assertNotIn("PASSIVE_STAT", runtime)
+        self.assertNotIn("PASSIVE_AFTER", runtime)
+        self.assertNotIn("UnitAddAbility(u, 'A18A')", runtime)
+        self.assertNotIn('IssueTargetOrder(dummy, "frostnova"', runtime)
+        self.assertNotIn("function FR_OnAttack takes", runtime)
+        self.assertIn(
+            "real FR_FULL_NOVA_RADIUS = 250.0",
+            globals_text,
+        )
+        self.assertIn(
+            "real FR_FULL_NOVA_STAT_MULT = 2.0",
+            globals_text,
+        )
+        self.assertIn(
+            "function FR_ApplyPassiveNova takes unit caster, "
+            "boolean fullNova, real x, real y returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "function FR_ResolvePassiveNova takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "function FR_OnNovaAttackDamage takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "set statDamage = I2R(GetHeroStr(caster, true)) "
+            "* FR_FULL_NOVA_STAT_MULT",
+            runtime,
+        )
+        self.assertIn(
+            "set statDamage = I2R(GetHeroStr(caster, true)) "
+            "* FR_SEALED_NOVA_DAMAGE_MULT",
+            runtime,
+        )
+        self.assertIn(
+            "call UnitDamageTarget(caster, victim, statDamage, false, false, "
+            "ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)",
+            runtime,
+        )
+        self.assertNotIn("call UnitRemoveAbility(victim, 'Bfro')", runtime)
+        self.assertNotIn("FR_ApplyPassiveSlow4", runtime)
+        self.assertIn("if not FR_NATIVE_PASSIVE_ONLY then", runtime)
+        self.assertIn(
+            "call TriggerRegisterAnyUnitEventBJ(fr_nova_probe_trigger, "
+            "EVENT_PLAYER_UNIT_DAMAGED)",
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerAddAction(fr_nova_probe_trigger, "
+            "function FR_OnNovaAttackDamage)",
+            runtime,
+        )
+        self.assertNotIn("FR_OnPassiveNovaProc", runtime)
+        self.assertNotIn("fr_passive_nova_trigger", runtime)
         self.assertIn(
             "set eliteChance = 5",
             self.hand_runtime,
@@ -597,17 +909,93 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             "set refund = I2R(WG_FINGER_MANA)",
             self.hand_runtime,
         )
-        start = self.runtime.index(
-            "function TT_ApplyActiveCooldownTalent takes"
+
+    def test_time_echo_uses_native_flat_cooldown_reduction(
+        self,
+    ) -> None:
+        cooldown = fields(self.contract_entries["T504"])
+        self.assertEqual(self.contract_entries["T504"]["old"], "AIcr")
+        self.assertEqual(cooldown["Icr1"], 5.0)
+        self.assertEqual(cooldown["Icr2"], 1)
+        self.assertEqual(
+            cooldown["aub1"],
+            "所有技能的冷却时间缩短5秒。",
         )
-        end = self.runtime.index("endfunction", start)
-        cooldown_talent = self.runtime[start:end]
+        for removed in (
+            "TT_ApplyActiveCooldownTalent",
+            "TT_CooldownEchoTick",
+            "TT_ScheduleActiveCooldownTalent",
+            "TT_COOLDOWN_ECHO_HT",
+            "BlzAdjustUnitAbilityCooldownRemaining",
+            "BlzSetUnitAbilityCooldownRemaining",
+        ):
+            self.assertNotIn(removed, self.runtime)
+        on_panel = self.runtime[
+            self.runtime.index("function TT_OnPanelAbility takes"):
+            self.runtime.index("function TT_OnHeroDeath takes")
+        ]
+        self.assertNotIn("CooldownTalent", on_panel)
+        talent_globals = (
+            ROOT / "scripts" / "talent-test" / "g.j"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("TT_COOLDOWN_ECHO_HT", talent_globals)
+        warglaive = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        finish = warglaive[
+            warglaive.index("function WGL_FinishCharge takes"):
+            warglaive.index("function WGL_ChargeTick takes")
+        ]
+        self.assertNotIn("T504", finish)
+        self.assertNotIn("16.0", finish)
+        self.assertNotIn("5.0", finish)
+        self.assertNotIn("BlzAdjustUnitAbilityCooldownRemaining", finish)
+        self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", finish)
+        self.assertNotIn("T504", warglaive)
+        self.assertNotIn("WGL_GetChargeCooldown", warglaive)
+        self.assertNotIn("WGL_EnsureChargeCooldown", warglaive)
+        self.assertNotIn("BlzGetAbilityCooldown", warglaive)
+        self.assertEqual(
+            warglaive.count(
+                "call BlzStartUnitAbilityCooldown("
+                "caster, abilityId, cooldownDuration)"
+            ),
+            2,
+        )
+        self.assertNotIn("BlzAdjustUnitAbilityCooldownRemaining", warglaive)
+        self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", warglaive)
+        self.assertNotIn(
+            'IssueImmediateOrder(caster, "stop")',
+            warglaive,
+        )
+        self.assertIn("if traveled >= chargeDistance then", warglaive)
+        warglaive_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
         self.assertIn(
-            "set remaining = remaining - 5.0",
-            cooldown_talent,
+            "WGL_CHARGE_COOLDOWN = 16.0",
+            warglaive_globals,
         )
-        self.assertNotIn("'A100'", cooldown_talent)
-        self.assertNotIn("'A18C'", cooldown_talent)
+        self.assertIn(
+            "WGL_SEALED_CHARGE_COOLDOWN = 20.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_SEALED_CHARGE_DAMAGE_MULT = 1.5",
+            warglaive_globals,
+        )
+        self.assertNotIn("WGL_CHARGE_RELEASE_MARGIN", warglaive_globals)
+        compat = (
+            ROOT / "tools" / "war3map-injector" / "reforged_compat.j"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn(
+            "BlzAdjustUnitAbilityCooldownRemaining",
+            compat,
+        )
+        self.assertNotIn(
+            "BlzSetUnitAbilityCooldownRemaining",
+            compat,
+        )
 
     def test_sealed_finger_serializes_full_level_data(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -713,7 +1101,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             reset_body,
         )
 
-    def test_contract_tier_six_uses_native_markers_and_runtime(self) -> None:
+    def test_contract_tier_six_uses_native_markers_and_attributes(self) -> None:
         self.assertEqual(self.contract_entries["T503"]["old"], "AIst")
         self.assertEqual(
             fields(self.contract_entries["T503"])["atp1"],
@@ -739,9 +1127,9 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             "均衡契约",
             fields(self.contract_entries["T503"])["aub1"],
         )
-        self.assertEqual(self.contract_entries["T504"]["old"], "AIst")
+        self.assertEqual(self.contract_entries["T504"]["old"], "AIcr")
         self.assertEqual(self.contract_entries["T505"]["old"], "AIst")
-        self.assertIn(
+        self.assertNotIn(
             "set remaining = remaining - 5.0",
             self.runtime,
         )
@@ -822,26 +1210,25 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
 
         hand = fields(self.items[TALENT.SEALED_ARTIFACT_HAND_ID])["utub"]
         self.assertIn("智力+5。|n", hand)
-        self.assertIn(
-            "|cff5ddf26死亡之指：对英雄造成智力×5伤害；"
-            "对非英雄造成智力×10伤害。|r",
-            hand,
-        )
+        self.assertNotIn("死亡之指：对英雄造成", hand)
         self.assertIn(
             "|cff5ddf26重击：攻击时有4%概率造成"
             "300点额外伤害并眩晕。|r",
             hand,
         )
-        self.assertIn("|cff66ccff装备后获得技能：死亡之指（F）。|r", hand)
+        self.assertNotIn("装备后获得技能", hand)
 
         glaive = fields(self.items[TALENT.SEALED_ARTIFACT_WARGLAIVE_ID])["utub"]
         self.assertIn("敏捷+10。|n", glaive)
         self.assertIn("|cff5ddf26攻击速度+30%。|r|n", glaive)
+        self.assertNotIn("雷霆冲锋：", glaive)
+        self.assertNotIn("不会触发命中叠层", glaive)
         self.assertIn(
             "|cff5ddf26裂波：普通攻击有15%概率触发，"
             "攻击英雄时为30%，暴击时为30%；",
             glaive,
         )
+        self.assertNotIn("装备后获得技能", glaive)
         self.assertNotIn("封印裂波", glaive)
         self.assertNotIn("不提供雷霆冲锋", glaive)
 
@@ -851,11 +1238,14 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertIn("攻击力+15。|n", frost)
         self.assertIn("攻击速度+25%。|n", frost)
         self.assertIn("魔法回复+50%。|n", frost)
+        self.assertNotIn("霜冻新星：向敌方单位", frost)
         self.assertIn(
-            "|cff5ddf26霜冻新星：普通攻击有15%概率触发，"
+            "|cff5ddf26霜寒余波：普通攻击有15%概率触发，"
+            "攻击英雄时为30%，暴击时为30%；"
             "对250范围内敌人造成50+力量×2伤害，并减速4秒。",
             frost,
         )
+        self.assertNotIn("装备后获得技能", frost)
         self.assertNotIn("封印霜冻新星", frost)
         self.assertNotIn("不提供冰封践踏", frost)
 
@@ -922,9 +1312,31 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
                 "WGL_HasSealedWarglaive",
                 (warglaive / "f.j").read_text(encoding="utf-8"),
             )
+            warglaive_command = (
+                warglaive / "f.j"
+            ).read_text(encoding="utf-8")
+            self.assertIn(
+                "call UnitAddAbility(u, WGL_SEALED_CHARGE_ABILITY)",
+                warglaive_command,
+            )
+            self.assertIn(
+                "call UnitRemoveAbility(u, WGL_SEALED_CHARGE_ABILITY)",
+                warglaive_command,
+            )
             self.assertIn(
                 "FR_HasSealedItem",
                 (frost / "f.j").read_text(encoding="utf-8"),
+            )
+            frost_command = (
+                frost / "f.j"
+            ).read_text(encoding="utf-8")
+            self.assertIn(
+                "call UnitAddAbility(u, FR_SEALED_SPELL_ID)",
+                frost_command,
+            )
+            self.assertIn(
+                "call UnitRemoveAbility(u, FR_SEALED_SPELL_ID)",
+                frost_command,
             )
 
 

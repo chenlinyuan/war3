@@ -688,6 +688,10 @@ def patch_known_source_script(name: str, script: bytes) -> bytes:
         b"function Trig_Dwarf_Sacrifice_Cinematic_Cancel_Func014002 )"
     )
     count = script.count(anchor)
+    if count == 0 and not has_garithos_dwarf_skip_trigger(script):
+        # Other campaigns can also name a chapter human02.w3m. Only the
+        # Garithos dwarf-skip trigger carries this repair contract.
+        return script
     if count != 1:
         raise SystemExit(
             "human02.w3m has %d Garithos dwarf-skip reset anchors"
@@ -698,6 +702,16 @@ def patch_known_source_script(name: str, script: bytes) -> bytes:
         b"must leave units vulnerable."
     )
     return script.replace(anchor, replacement, 1)
+
+
+def has_garithos_dwarf_skip_trigger(script: bytes) -> bool:
+    return any(
+        marker in script
+        for marker in (
+            b"gg_trg_Dwarf_Sacrifice_Cinematic_Cancel",
+            b"Trig_Dwarf_Sacrifice_Cinematic_Cancel_Func014002",
+        )
+    )
 
 
 def campaign_profile_for_source(source: Path) -> str | None:
@@ -839,6 +853,7 @@ def validate_chapter(
         if (
             path.name.lower() == "human02.w3m"
             and KNOWN_GARITHOS_SKIP_FIX not in script
+            and has_garithos_dwarf_skip_trigger(script)
         ):
             raise SystemExit(
                 "%s is missing the Garithos cinematic-skip fix"
@@ -1140,13 +1155,21 @@ def build(args: argparse.Namespace) -> int:
     run([PY, HERE / "port_wings_campaign.py", "objects",
          "--work", work, "--config", config, "--mounts", "none"], env)
 
+    base = work / "base"
+    trail_sources = [source]
+    campaign_units = base / "war3campaign.w3u"
+    if campaign_units.is_file():
+        trail_sources.append(campaign_units)
+    trail_sources.extend(sorted(base.glob("*.w3x")))
+    trail_sources.extend(sorted(base.glob("*.w3m")))
+    trail_sources.extend(extra_objects.get("w3u", []))
     weapon_sources = WPN.build_sources(
         work,
         args.object_source,
         weapon_ids,
         config_module.BUFFS["warglaive_charge"],
+        trail_sources=trail_sources,
     )
-    base = work / "base"
     for extension in ("w3a", "w3t"):
         target = base / ("war3campaign." + extension)
         if not target.is_file():

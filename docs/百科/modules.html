@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="ALAS 离线改图工具各功能模块及依赖关系。">
+  <title>功能与依赖 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html">百科首页</a>
+<a href="quick-start.html">快速上手</a>
+<a href="modules.html" class="is-current" aria-current="page">功能与依赖</a>
+<a href="talents.html">天赋图鉴</a>
+<a href="equipment.html">神器与装备</a>
+<a href="workshops.html">宝库与工程</a>
+<a href="reference.html">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="page-intro">
+  <p class="eyebrow">MODULES</p>
+  <h1>先确认依赖，再勾选功能</h1>
+  <p class="lead">ALAS 的选项不是一组完全独立的开关。预检查决定哪些能力可用，新背包和天赋栏承载上层天赋与神器契约。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">主依赖链</p>
+    <h2>核心功能怎样组合</h2>
+  </div>
+  <div class="dependency-map" aria-label="核心模块依赖关系">
+    <div class="dependency-box"><span>基础兼容</span><strong>预检查 / 数据迁移</strong><small>按源文件需要启用</small></div>
+    <div class="dependency-arrow" aria-hidden="true">→</div>
+    <div class="dependency-box"><span>容器层</span><strong>新背包系统</strong><small>30格背包与页面</small></div>
+    <div class="dependency-arrow" aria-hidden="true">→</div>
+    <div class="dependency-box"><span>上层系统</span><strong>天赋栏 / 通用天赋</strong><small>经典树或神器契约</small></div>
+  </div>
+  <p class="caption">数据迁移只对预检查判定为旧版格式的源文件开放；并非所有地图都需要先迁移。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">模块矩阵</p>
+    <h2>每个选项负责什么</h2>
+  </div>
+  <div class="table-wrap">
+    <table class="wide-table">
+      <thead><tr><th>模块</th><th>注入内容</th><th>前置或限制</th></tr></thead>
+      <tbody>
+        <tr><td>新背包系统</td><td>30格扩展背包、属性页、装备页、天赋页和背包技能。</td><td>需要预检查确认源文件支持；天赋功能依赖新背包。</td></tr>
+        <tr><td>通用天赋树</td><td>每名英雄独立保存的六层三选一天赋树。</td><td>需要新背包与天赋栏；只在支持的 Reforged JASS/Lua 地图或战役开放。</td></tr>
+        <tr><td>经典 / 神器契约</td><td>通用天赋使用不同第2层与第6层。</td><td>只改变方案，不替代新背包和通用天赋依赖。</td></tr>
+        <tr><td>英雄独立天赋</td><td>对战英雄专属天赋。</td><td>当前开放范围以预检查和方案说明为准；首版图鉴不把它与通用树混写。</td></tr>
+        <tr><td>神器、四翼与物品浏览器</td><td>完整神器、四翼、搜索与添加命令及对应脚本。</td><td>Reforged 走完整注入；Classic 以物品浏览器路线为主。</td></tr>
+        <tr><td>野怪 / 战役装备掉落</td><td>按中立敌对单位和敌方英雄生成装备掉落。</td><td>野怪掉落面向单图，战役掉落按章节处理；可关闭 DE 掉落模型。</td></tr>
+        <tr><td>宝库、合成与工程</td><td>六座宝库、部署核心、秘石合成和工程终端链路。</td><td>与通用天赋及源文件兼容检查联动。</td></tr>
+        <tr><td>压缩、Doctor、存档修复</td><td>成品体积优化、深度检查和存档兼容修复。</td><td>基础压缩与自动修复默认开启；Doctor 与深度压缩按需开启。</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section-block split-section">
+  <div>
+    <p class="eyebrow">装备技能归属</p>
+    <h2>item 与 command 的区别</h2>
+  </div>
+  <div class="compare-grid compare-grid-compact">
+    <article class="compare-card">
+      <span class="tag tag-green">默认</span><h3>item</h3>
+      <p>完整神器从装备栏使用，主动技能与装备面板绑定。适合新背包和装备栏路线。</p>
+    </article>
+    <article class="compare-card">
+      <span class="tag tag-blue">兼容路线</span><h3>command</h3>
+      <p>使用普通背包，主动技能进入英雄命令卡。适合没有装备栏或需要保持普通物品栏的地图。</p>
+    </article>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">掉落模块</p>
+    <h2>谁可以掉落</h2>
+  </div>
+  <div class="card-grid card-grid-three">
+    <article class="info-card"><h3>单图野怪掉落</h3><p>面向中立敌对野怪，按等级缩放掉落品质。</p></article>
+    <article class="info-card"><h3>战役装备掉落</h3><p>按章节扫描，覆盖中立敌对野怪与敌方英雄。</p></article>
+    <article class="info-card"><h3>决定版掉落模型</h3><p>默认随构建导入；关闭可减小体积，但部分物品可能缺少可见地面模型。</p></article>
+  </div>
+</section>
+
+<aside class="callout callout-info"><strong>不要跳过预检查</strong><p>工具会根据预检查结果禁用不支持的选项。手动改配置文件或命令行绕过限制，可能导致章节结构、脚本类型或对象数据不兼容。</p></aside>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

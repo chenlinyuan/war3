@@ -21,6 +21,7 @@ CINEMATIC_NAME_MARKERS = (
     "outro",
     "movie",
     "kaitoudianying",
+    "title",
     "\u7535\u5f71",
     "过场",
     "過場",

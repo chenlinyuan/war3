@@ -114,6 +114,11 @@ for source in offline.glob("*.py"):
 for name in ("pjass.exe", "game_item_catalog_classic.tsv"):
     datas.append((str(offline / "assets" / name), "tools/alas-offline/assets"))
 
+datas.append((
+    str(root / "synthesis" / "lost_temple_recipes.json"),
+    "synthesis",
+))
+
 for source in doctor.rglob("*"):
     if not source.is_file():
         continue

@@ -341,6 +341,11 @@ def build_lua_module(work, item_browser):
     )
     frost_globals = Path(FR_SCRIPT, "g.j").read_text("utf-8", errors="surrogateescape")
     frost_functions = Path(FR_SCRIPT, "f.j").read_text("utf-8", errors="surrogateescape")
+    frost_globals = frost_globals.replace(
+        "boolean FR_NATIVE_PASSIVE_ONLY = false",
+        "boolean FR_NATIVE_PASSIVE_ONLY = true",
+        1,
+    )
     for old, new in (
         ("I105", "I160"),
         ("A105", "A160"), ("A106", "A161"), ("A107", "A162"),

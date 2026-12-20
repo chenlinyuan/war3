@@ -417,7 +417,7 @@ WORKSHOP_SHOP_SPECS = (
         r"Buildings\Other\Frostmourne\Frostmourne.mdx",
         r"ReplaceableTextures\CommandButtons\BTNFrostmourne.blp",
         pathing_texture=r"PathTextures\4x4SimpleSolid.tga",
-        max_hp=150000,
+        max_hp=500,
         model_scale=1.0,
         collision_size=50.0,
     ),
@@ -431,7 +431,7 @@ WORKSHOP_SHOP_SPECS = (
         r"Buildings\Other\Merchant\Merchant.mdx",
         r"ReplaceableTextures\CommandButtons\BTNMerchant.blp",
         pathing_texture=r"PathTextures\12x12Simple.tga",
-        max_hp=150000,
+        max_hp=500,
         model_scale=1.0,
         collision_size=50.0,
     ),
@@ -445,7 +445,7 @@ WORKSHOP_SHOP_SPECS = (
         r"Buildings\Other\HornOfCenarius\HornOfCenarius.mdx",
         r"ReplaceableTextures\CommandButtons\BTNHornOfCenarius.blp",
         pathing_texture=r"PathTextures\4x4SimpleSolid.tga",
-        max_hp=150000,
+        max_hp=500,
         model_scale=1.0,
         collision_size=50.0,
     ),
@@ -968,7 +968,10 @@ def render_formula_quest_description(
     active = artifact_recipes(recipes)
     lines = [
         "|cffff8c00四翼合成公式|r",
-        "在宝库购买秘石与各阶根基物品，",
+        "背包中没有宝库部署核心时，选中英雄后输入 |cffffcc00additem 宝库部署核心|r。",
+        "使用宝库部署核心选中宝库规划师。",
+        "在规划师的建造栏选择所需宝库并放置到空地。",
+        "在宝库购买秘石与各阶根基物品。",
         "使用秘石继续合成中间装备。",
         "",
     ]

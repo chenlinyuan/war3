@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,6 +13,7 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import port_lua_campaign_systems as LUA_PORT  # noqa: E402
+import port_item_skill_campaign as ITEM  # noqa: E402
 
 
 class LuaRuntimeHelpersTest(unittest.TestCase):
@@ -29,6 +31,57 @@ class LuaRuntimeHelpersTest(unittest.TestCase):
         self.assertIn("scale = __div(attackRange, ALUI_RingRadius)", lua)
         self.assertIn("local function __div(a, b)", LUA_PORT.RUNTIME_HEAD)
         self.assertIn("return a / b", LUA_PORT.RUNTIME_HEAD)
+
+    def test_artifact_scripts_stay_lua_safe_without_diagnostic_logs(
+        self,
+    ) -> None:
+        frostmourne = LUA_PORT.transpile(
+            (
+                ROOT / "scripts" / "frostmourne" / "_combined.j"
+            ).read_text(encoding="utf-8"),
+            "frostmourne-lua-contract",
+        )
+        warglaive = LUA_PORT.transpile(
+            (
+                ROOT / "scripts" / "warglaive" / "_combined.j"
+            ).read_text(encoding="utf-8"),
+            "warglaive-lua-contract",
+        )
+
+        self.assertIn("function FR_OnNovaAttackDamage()", frostmourne)
+        self.assertIn("function FR_ResolvePassiveNova()", frostmourne)
+        self.assertIn("EVENT_PLAYER_UNIT_DAMAGED", frostmourne)
+        self.assertNotIn("function FR_OnPassiveNovaProc()", frostmourne)
+        self.assertNotIn("FR_DiagLog", frostmourne)
+        self.assertNotIn("PreloadGenEnd", frostmourne)
+        self.assertNotIn("ALAS-FrostmourneLog.txt", frostmourne)
+        self.assertIn("FR_NATIVE_PASSIVE_ONLY = false", frostmourne)
+        self.assertNotIn("WGL_DiagLog", warglaive)
+        self.assertNotIn("PreloadGenEnd", warglaive)
+        self.assertNotIn("ALAS-WarglaiveLog.txt", warglaive)
+        self.assertNotIn("ALAS-WarglaiveDamageLog.txt", warglaive)
+
+    def test_lua_module_disables_scripted_frostmourne_passive(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            module = ITEM.build_lua_module(
+                Path(temp_name),
+                ROOT / "scripts" / "item-browser",
+                False,
+            )
+
+        text = module.decode("utf-8")
+        self.assertIn("FR_NATIVE_PASSIVE_ONLY = true", text)
+        self.assertIn("function FR_OnNovaAttackDamage()", text)
+        self.assertNotIn("function FR_OnPassiveNovaProc()", text)
+        self.assertNotIn("FR_DiagLog", text)
+        self.assertNotIn("ALAS-FrostmourneLog.txt", text)
+        core_source = (
+            ROOT / "tools" / "alas-offline" / "offline_core.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            'lua_native_frost_nova=(info.script_type == "lua")',
+            core_source,
+        )
 
 
 if __name__ == "__main__":

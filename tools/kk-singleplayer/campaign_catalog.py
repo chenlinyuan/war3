@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Filesystem and cache helpers for the campaign picker."""
+"""Filesystem and cache helpers for the map/campaign picker."""
 from __future__ import annotations
 
 import os
@@ -11,6 +11,8 @@ from typing import Mapping
 
 
 CAMPAIGN_SUFFIX = ".w3n"
+MAP_SUFFIXES = (".w3x", ".w3m")
+SOURCE_SUFFIXES = (CAMPAIGN_SUFFIX, *MAP_SUFFIXES)
 COLOR_TAG = re.compile(r"\|c[0-9a-fA-F]{8}|\|r", re.I)
 
 
@@ -30,16 +32,30 @@ class CampaignFile:
             "%Y-%m-%d %H:%M"
         )
 
+    @property
+    def kind(self) -> str:
+        return "campaign" if self.is_campaign else "map"
 
-def discover_campaign_files(
+    @property
+    def is_campaign(self) -> bool:
+        return self.path.suffix.casefold() == CAMPAIGN_SUFFIX
+
+    @property
+    def is_map(self) -> bool:
+        return self.path.suffix.casefold() in MAP_SUFFIXES
+
+
+def _discover_files(
     source: Path,
     *,
-    recursive: bool = True,
-    excluded_directories: set[str] | frozenset[str] = frozenset(),
+    suffixes: tuple[str, ...],
+    recursive: bool,
+    excluded_directories: set[str] | frozenset[str],
 ) -> list[CampaignFile]:
+    allowed = {suffix.casefold() for suffix in suffixes}
     source = Path(source).resolve()
     if source.is_file():
-        candidates = [source] if source.suffix.casefold() == CAMPAIGN_SUFFIX else []
+        candidates = [source] if source.suffix.casefold() in allowed else []
     elif source.is_dir():
         candidates = []
         if recursive:
@@ -52,13 +68,13 @@ def discover_campaign_files(
                 ]
                 for filename in filenames:
                     path = Path(root) / filename
-                    if path.suffix.casefold() == CAMPAIGN_SUFFIX:
+                    if path.suffix.casefold() in allowed:
                         candidates.append(path)
         else:
             candidates = [
                 path
                 for path in source.iterdir()
-                if path.is_file() and path.suffix.casefold() == CAMPAIGN_SUFFIX
+                if path.is_file() and path.suffix.casefold() in allowed
             ]
     else:
         return []
@@ -77,6 +93,35 @@ def discover_campaign_files(
             )
         )
     return result
+
+
+def discover_source_files(
+    source: Path,
+    *,
+    recursive: bool = True,
+    excluded_directories: set[str] | frozenset[str] = frozenset(),
+) -> list[CampaignFile]:
+    """Discover map and campaign archives supported by the converter."""
+    return _discover_files(
+        source,
+        suffixes=SOURCE_SUFFIXES,
+        recursive=recursive,
+        excluded_directories=excluded_directories,
+    )
+
+
+def discover_campaign_files(
+    source: Path,
+    *,
+    recursive: bool = True,
+    excluded_directories: set[str] | frozenset[str] = frozenset(),
+) -> list[CampaignFile]:
+    return _discover_files(
+        source,
+        suffixes=(CAMPAIGN_SUFFIX,),
+        recursive=recursive,
+        excluded_directories=excluded_directories,
+    )
 
 
 def cache_record(
@@ -122,10 +167,14 @@ def row_values(
         display_path = str(info.path.relative_to(source_root))
     except ValueError:
         display_path = info.path.name
-    chapters = payload.get("chapter_count", "") if payload else ""
+    if payload and payload.get("kind") == "map":
+        chapter_text = "单图"
+    else:
+        chapters = payload.get("chapter_count", "") if payload else ""
+        chapter_text = str(chapters) if chapters != "" else "—"
     return (
         campaign_title(payload, info.path.stem),
-        str(chapters) if chapters != "" else "—",
+        chapter_text,
         format_size(info.size),
         info.modified_text,
         status,

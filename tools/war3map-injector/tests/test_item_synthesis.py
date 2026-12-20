@@ -17,6 +17,7 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import build_losttemple_talent_tree as TALENT  # noqa: E402
+import port_alas_jass_map as MAP  # noqa: E402
 import port_item_skill_campaign as ITEM_BROWSER  # noqa: E402
 import port_wings as WINGS_PORT  # noqa: E402
 import synthesis as SYNTHESIS  # noqa: E402
@@ -47,6 +48,39 @@ def display_id_for(output_id: str) -> str:
 
 
 class LostTempleItemSynthesisTests(unittest.TestCase):
+    def test_lua_map_shop_stock_patch_updates_merged_bytes(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            object_dir = Path(temp) / "_obj_item_skill_map"
+            object_dir.mkdir()
+            merged_w3t = object_dir / "merged.w3t"
+            merged_w3t.write_bytes(b"before")
+            merged = {"war3map.w3t": b"before"}
+            patched_paths = []
+
+            def fake_patch(path: Path) -> None:
+                patched_paths.append(path)
+                path.write_bytes(b"after")
+
+            with mock.patch.object(
+                MAP.SYNTHESIS,
+                "is_lost_temple_source",
+                return_value=True,
+            ), mock.patch.object(
+                MAP.SYNTHESIS,
+                "patch_shop_item_stock",
+                side_effect=fake_patch,
+            ):
+                MAP.patch_lua_shop_stock(
+                    Path("(4)LostTemple_S2.w3x"),
+                    object_dir,
+                    merged,
+                )
+
+        self.assertEqual(patched_paths, [merged_w3t])
+        self.assertEqual(merged["war3map.w3t"], b"after")
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.recipes = SYNTHESIS.load_recipes()
@@ -347,6 +381,18 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             'string SYN_FORMULA_TITLE = "四翼合成公式"',
             globals_text,
         )
+        self.assertIn(
+            "|cffffcc00additem 宝库部署核心|r",
+            globals_text,
+        )
+        self.assertIn(
+            "使用宝库部署核心选中宝库规划师。",
+            globals_text,
+        )
+        self.assertIn(
+            "在规划师的建造栏选择所需宝库并放置到空地。",
+            globals_text,
+        )
         self.assertIn("合成公式", globals_text)
         self.assertIn("灵巧头巾+天灾骨风铃", globals_text)
         self.assertIn("set SYN_RECIPE_COUNT = 20", runtime_text)
@@ -533,7 +579,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         )
         self.assertEqual(
             [spec.max_hp for spec in specs],
-            [485, 500, 450, 150000, 150000, 150000],
+            [485, 500, 450, 500, 500, 500],
         )
         self.assertEqual(
             [spec.pathing_texture for spec in specs],
@@ -719,6 +765,23 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             self.recipes
         )
         self.assertIn("四翼合成公式", description)
+        self.assertIn(
+            "背包中没有宝库部署核心时，选中英雄后输入 "
+            "|cffffcc00additem 宝库部署核心|r。",
+            description,
+        )
+        self.assertIn(
+            "使用宝库部署核心选中宝库规划师。",
+            description,
+        )
+        self.assertIn(
+            "在规划师的建造栏选择所需宝库并放置到空地。",
+            description,
+        )
+        self.assertLess(
+            description.index("additem 宝库部署核心"),
+            description.index("使用宝库部署核心"),
+        )
         for output_id, name, _icon in SYNTHESIS.WING_OUTPUT_SPECS:
             self.assertIn(name, description)
         for recipe in SYNTHESIS.artifact_recipes(self.recipes):
@@ -1024,6 +1087,59 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertTrue(
             {"hBF0", "I1FA", "hSK0", "hpea", "engs"}.issubset(found)
         )
+
+    def test_talent_scanner_reads_leveled_campaign_doodads(self) -> None:
+        mods = (("dnam", 3, 1, 0, b"x", b"\0\0\0\0"),)
+        doodad_data = DOBJ.write_objects_bytes(
+            2,
+            [
+                (1, "LTlt", "D000", mods),
+                (1, "LTlt", "D001", mods),
+            ],
+            True,
+        )
+
+        class FakeArchive:
+            def read_file(self, name: str):
+                if name == "war3campaign.w3d":
+                    return doodad_data
+                return None
+
+        found = UNIVERSAL._object_ids(
+            FakeArchive(),
+            campaign_prefix=True,
+        )
+        self.assertTrue({"LTlt", "D000", "D001"}.issubset(found))
+
+    def test_talent_backpack_ids_avoid_occupied_source_ids(self) -> None:
+        base = UNIVERSAL._choose_backpack_base_id({"Z000"})
+        self.assertEqual(base, "Z001")
+        self.assertEqual(TALENT.backpack_pool_id(0, base), "Z001")
+        self.assertEqual(TALENT.backpack_pool_id(63, base), "Z064")
+
+        _abilities, items, _buffs = UNIVERSAL._generated_ids(
+            artifact_contract=True,
+            item_synthesis=True,
+            backpack_base_id=base,
+        )
+        self.assertIn("Z001", items)
+        self.assertIn("Z064", items)
+        self.assertNotIn("Z000", items)
+
+    def test_talent_script_remaps_backpack_id_range(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "talent"
+            target.mkdir()
+            for path in TALENT.TALENT_SCRIPT.glob("*.j"):
+                (target / path.name).write_bytes(path.read_bytes())
+
+            UNIVERSAL._patch_backpack_script_base(target, "Z001")
+            runtime = (target / "f.j").read_text(encoding="utf-8")
+
+        self.assertGreaterEqual(runtime.count("'Z001'"), 2)
+        self.assertIn("'Z064'", runtime)
+        self.assertNotIn("'Z000'", runtime)
+        self.assertNotIn("'Z063'", runtime)
 
     def test_workshop_id_collisions_rewrite_objects_and_scripts(
         self,

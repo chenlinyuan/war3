@@ -1,9 +1,12 @@
 // Minimal Reforged stubs used only by the classic pjass syntax check.
+type framehandle extends handle
+type originframetype extends handle
 constant native ConvertUnitRealField takes integer i returns integer
 constant native ConvertAbilityStringLevelField takes integer i returns integer
 constant native ConvertAbilityIntegerField takes integer i returns integer
 constant native ConvertAbilityStringField takes integer i returns integer
 constant native ConvertAbilityBooleanField takes integer i returns integer
+constant native ConvertOriginFrameType takes integer i returns originframetype
 
 globals
     constant playerunitevent EVENT_PLAYER_UNIT_DAMAGED = ConvertPlayerUnitEvent(308)
@@ -25,6 +28,8 @@ globals
     constant integer UNIT_WEAPON_BF_ATTACK_SHOW_UI = 6
     constant integer ABILITY_SLF_MISSILE_ART = ConvertAbilityStringLevelField('amat')
     constant integer ABILITY_IF_MISSILE_SPEED = ConvertAbilityIntegerField('amsp')
+    constant integer ABILITY_RLF_CAST_RANGE = 0
+    constant originframetype ORIGIN_FRAME_COMMAND_BUTTON = ConvertOriginFrameType(1)
 endglobals
 
 function ConvertLoadoutSlot takes integer i returns integer
@@ -43,11 +48,11 @@ function ConvertUnitWeaponStringField takes integer i returns integer
     return i
 endfunction
 
-function ConvertAbilityRealLevelField takes integer i returns integer
+function ConvertAbilityIntegerLevelField takes integer i returns integer
     return i
 endfunction
 
-function ConvertAbilityIntegerLevelField takes integer i returns integer
+function ConvertAbilityRealLevelField takes integer i returns integer
     return i
 endfunction
 
@@ -138,6 +143,34 @@ function BlzGetAbilityIcon takes integer abilCode returns string
     return ""
 endfunction
 
+function BlzGetOriginFrame takes originframetype frameType, integer index returns framehandle
+    return null
+endfunction
+
+function BlzFrameIsVisible takes framehandle frame returns boolean
+    return false
+endfunction
+
+function BlzFrameGetAlpha takes framehandle frame returns integer
+    return 0
+endfunction
+
+function BlzFrameGetName takes framehandle frame returns string
+    return ""
+endfunction
+
+function BlzFrameGetText takes framehandle frame returns string
+    return ""
+endfunction
+
+function BlzFrameGetChildrenCount takes framehandle frame returns integer
+    return 0
+endfunction
+
+function BlzFrameGetChild takes framehandle frame, integer index returns framehandle
+    return null
+endfunction
+
 function BlzGetAbilityBooleanField takes ability whichAbility, integer whichField returns boolean
     return false
 endfunction
@@ -194,6 +227,10 @@ function BlzGetUnitAttackCooldown takes unit whichUnit, integer weaponIndex retu
     return 0.0
 endfunction
 
+function BlzGetUnitSkin takes unit whichUnit returns integer
+    return 0
+endfunction
+
 function BlzSetUnitAttackCooldown takes unit whichUnit, real cooldown, integer weaponIndex returns nothing
 endfunction
 
@@ -208,6 +245,14 @@ function BlzUnitDisableAbility takes unit whichUnit, integer abilId, boolean fla
 endfunction
 
 function BlzStartUnitAbilityCooldown takes unit whichUnit, integer abilCode, real cooldown returns nothing
+endfunction
+
+function BlzGetAbilityCooldown takes integer abilId, integer level returns real
+    return 0.0
+endfunction
+
+function BlzGetUnitAbilityCooldown takes unit whichUnit, integer abilCode, integer level returns real
+    return 0.0
 endfunction
 
 function BlzGetUnitAbilityCooldownRemaining takes unit whichUnit, integer abilId returns real

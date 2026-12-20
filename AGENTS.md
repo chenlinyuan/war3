@@ -46,6 +46,22 @@
 - Verify the saved shortcut target after replacement. Do not launch the tool
   or game to perform this verification.
 
+## User-facing UI copy
+
+- Before changing unit, ability, item, or buff tooltips, read the UI copy
+  rules in `docs/07-参考/War3改图避坑总表.md` section 3.7.
+- Never write raw CR/LF or the two-character text `\n`. Use `|n` only between
+  distinct skills, capability sections, or real paragraphs, never to split
+  one sentence or a comma-separated effect list.
+- Do not put half-width spaces between Chinese text and digits or
+  `+/-/×/%`.
+- When the user requests original short copy, keep the native title and
+  explicitly set `utub` to an empty string. Removing the override alone
+  inherits the base object's description and is not equivalent to clearing it.
+- Do not rely on memory: run the relevant generator layout tests before
+  packaging. A generator without a UI-copy guard must gain one instead of
+  releasing unvalidated text.
+
 ## No unrequested scope
 
 - Do not add features, mandatory validation gates, metadata rewrites, or

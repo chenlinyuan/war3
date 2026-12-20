@@ -188,6 +188,14 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
             "function IB_AddRemoveSkillCandidate takes",
             script,
         )
+        self.assertIn(
+            "function IB_CommandButtonSlotVisible takes",
+            script,
+        )
+        self.assertIn("ORIGIN_FRAME_COMMAND_BUTTON", script)
+        self.assertIn("BlzFrameIsVisible(frame)", script)
+        self.assertIn("BlzFrameGetChildrenCount(frame)", script)
+        self.assertIn("BlzFrameGetChild(frame, i)", script)
         self.assertIn("BlzGetUnitAbilityByIndex(u, i)", script)
         self.assertIn("BlzGetAbilityId(runtimeAbility)", script)
         self.assertNotIn("exitwhen runtimeAbility == null", script)
@@ -294,6 +302,8 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
         self.assertIn("BlzGetUnitAbilityByIndex", lua)
         self.assertIn("BlzGetAbilityId", lua)
         self.assertIn("BlzGetAbilityIcon", lua)
+        self.assertIn("BlzGetOriginFrame", lua)
+        self.assertIn("BlzFrameIsVisible", lua)
         self.assertIn("[ALAS-REMOVE]", lua)
         self.assertIn("ALAS-RemoveSkillLog", lua)
         self.assertLess(

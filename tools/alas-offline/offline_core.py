@@ -555,6 +555,7 @@ class BuildResult:
     talent_tree: str
     wild_equipment_drops: bool
     campaign_equipment_drops: bool
+    runtime_debug_logs: bool
     import_drop_art: bool
     follow_game_graphics: bool
     include_cinematic_chapters: bool
@@ -1376,6 +1377,7 @@ class OfflineBuilder:
         talent_tree: str = TALENT_TREE_DEFAULT,
         wild_equipment_drops: bool = False,
         campaign_equipment_drops: bool = False,
+        runtime_debug_logs: bool = False,
         import_drop_art: bool = True,
         follow_game_graphics: bool = False,
         include_cinematic_chapters: bool = False,
@@ -1453,6 +1455,7 @@ class OfflineBuilder:
         self.campaign_equipment_drops = bool(
             campaign_equipment_drops
         )
+        self.runtime_debug_logs = bool(runtime_debug_logs)
         self.import_drop_art = bool(import_drop_art)
         self.include_cinematic_chapters = bool(
             include_cinematic_chapters
@@ -1783,6 +1786,9 @@ class OfflineBuilder:
         )
         env["ALAS_CAMPAIGN_EQUIPMENT_DROPS"] = (
             "1" if self.campaign_equipment_drops else "0"
+        )
+        env["ALAS_RUNTIME_DEBUG_LOGS"] = (
+            "1" if self.runtime_debug_logs else "0"
         )
         env["ALAS_IMPORT_DROP_ART"] = (
             "1" if self.import_drop_art else "0"
@@ -2547,10 +2553,14 @@ class OfflineBuilder:
                             )
                         if abs(
                             float(charge_fields.get("aran", -1))
-                            - 100000.0
+                            - ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE
                         ) > 0.0001:
                             raise OfflineToolError(
-                                "%s: A113 range is not 100000" % name
+                                "%s: A113 range is not %s"
+                                % (
+                                    name,
+                                    ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE,
+                                )
                             )
                         for ident in (
                             "A101", "A102", "W091",
@@ -3283,7 +3293,10 @@ class OfflineBuilder:
                 ) from exc
             if script_type == "lua":
                 try:
-                    ENGINEERING_TERMINAL.validate_lua_script(script)
+                    ENGINEERING_TERMINAL.validate_lua_script(
+                        script,
+                        debug_logging=self.runtime_debug_logs,
+                    )
                 except Exception as exc:
                     raise OfflineToolError(
                         label + " 卓越工程终端 Lua 脚本审计失败: "
@@ -4096,6 +4109,7 @@ class OfflineBuilder:
             talent_tree=TALENT_TREE_DEFAULT,
             wild_equipment_drops=False,
             campaign_equipment_drops=False,
+            runtime_debug_logs=False,
             import_drop_art=self.import_drop_art,
             follow_game_graphics=False,
             include_cinematic_chapters=False,
@@ -4409,6 +4423,7 @@ class OfflineBuilder:
                             self.game_dir or find_wc3_game_root(),
                             injected_chapters,
                             resource_mode=self.resource_mode,
+                            debug_logging=self.runtime_debug_logs,
                         )
                     )
                 else:
@@ -4418,6 +4433,7 @@ class OfflineBuilder:
                             engineering_source,
                             self.game_dir or find_wc3_game_root(),
                             resource_mode=self.resource_mode,
+                            debug_logging=self.runtime_debug_logs,
                         )
                     )
             except Exception as exc:
@@ -4662,6 +4678,7 @@ class OfflineBuilder:
                 self.talent_tree,
                 target_client=self.target_client,
                 workshop_id_preferences=workshop_id_preferences,
+                lua_native_frost_nova=(info.script_type == "lua"),
             )
             self._record_timing(
                 "universal_talent_bundle",
@@ -4739,6 +4756,7 @@ class OfflineBuilder:
                 injected_chapters,
                 import_art=self.import_drop_art,
                 game_root=self.game_dir,
+                debug_logging=self.runtime_debug_logs,
             )
             self._record_timing(
                 "campaign_drop_bundle",
@@ -5152,6 +5170,7 @@ class OfflineBuilder:
             talent_tree=self.talent_tree,
             wild_equipment_drops=self.wild_equipment_drops,
             campaign_equipment_drops=self.campaign_equipment_drops,
+            runtime_debug_logs=self.runtime_debug_logs,
             import_drop_art=self.import_drop_art,
             follow_game_graphics=self.follow_game_graphics,
             include_cinematic_chapters=(
@@ -5187,6 +5206,7 @@ class OfflineBuilder:
             "config": config,
             "campaign_drop_bundle": (
                 {
+                    "debug_logging": campaign_drop_bundle.debug_logging,
                     "catalog": str(campaign_drop_bundle.object_catalog),
                     "chapters": campaign_drop_bundle.object_chapter_count,
                     "definitions": (

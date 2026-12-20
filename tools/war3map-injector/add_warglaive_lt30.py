@@ -35,6 +35,7 @@ sys.path.insert(0, str(DOCTOR))
 import mpq_patch  # noqa: E402
 import objparse  # noqa: E402
 import war3mpq  # noqa: E402
+import alas_item_rules as ITEM_RULES  # noqa: E402
 from PIL import Image, ImageOps  # noqa: E402
 from doctor.data import objects as OBJ  # noqa: E402
 from doctor.models import blpwrite  # noqa: E402
@@ -63,6 +64,8 @@ CHARGE_ICON_SOURCE = (
 )
 SOURCE_ICON_PATH = r"Textures\Warglaive of Azzinoth.blp"
 CHARGE_ABILITY_ID = "A113"
+CHARGE_STUN_ID = "A11A"
+CHARGE_STUN_DURATION = 5.0
 STACK_ATTACK_ID = "A117"
 STACK_STATUS_ID = "A118"
 STACK_BUFF_ID = "B64B"
@@ -109,7 +112,7 @@ ITEM_TOOLTIP = (
     + "|cff5ddf26" + JUDGMENT_NAME + "\uff1a" + JUDGMENT_DESCRIPTION
     + "|r|n"
     + "|cff5ddf26邪魂淬炼：基础攻击有2%概率永久提升1点敏捷。|r|n"
-    + "|cff66ccff装备后获得技能：雷霆冲锋（C）。|r|n|n"
+    + "|n"
     + "|cffffcc00这是卡多雷强大而可怕的恶魔猎手的标志性武器。"
     "刃锋经过邪能锻造，至今仍燃烧着永不熄灭的邪焰。|r"
 )
@@ -121,11 +124,7 @@ CHARGE_ICON_PATH = (
 CHARGE_DISABLED_ICON_PATH = (
     r"ReplaceableTextures\CommandButtonsDisabled\DISBTNGarrekCharge.blp"
 )
-CHARGE_DESCRIPTION = (
-    "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害。"
-    "冲锋距离：100+敏捷×10，最高1200。"
-    "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
-)
+CHARGE_DESCRIPTION = "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600，最高1200。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 STACK_STATUS_TEXT = (
     "受到埃辛诺斯战刃的雷霆冲锋影响："
     "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
@@ -210,24 +209,88 @@ def warglaive_ability_specs():
         mod("aret", ""),
         mod("arac", "other"),
         mod("aord", "channel"),
-        mod("Ncl1", 1.16, level=1, column=1),
-        mod("Ncl2", 2, level=1, column=2),
-        mod("Ncl3", 1, level=1, column=3),
-        mod("Ncl4", 1.16, level=1, column=4),
-        mod("Ncl5", 1, level=1, column=5),
-        mod("Ncl6", "channel", level=1, column=6),
-        mod("atar", "", level=1),
-        mod("aran", 100000.0, level=1),
-        mod("aare", 150.0, level=1),
+        mod(
+            "aran",
+            ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE,
+            typ=objparse.T_UNREAL,
+            level=1,
+        ),
+        mod("aare", 150.0, typ=objparse.T_UNREAL, level=1),
         mod("acdn", 16.0, level=1),
         mod("amcs", 70, level=1),
         mod("acat", ""),
         mod("aeat", ""),
         mod("atat", ""),
+        mod("amat", ""),
         mod("abuf", ""),
-        mod("aani", "attack slam"),
         mod("abpx", 2),
         mod("abpy", 1),
+        mod(
+            "Ncl1",
+            1.16,
+            typ=objparse.T_UNREAL,
+            level=1,
+            column=1,
+        ),
+        mod("Ncl2", 2, level=1, column=2),
+        mod("Ncl3", 1, level=1, column=3),
+        mod(
+            "Ncl4",
+            1.16,
+            typ=objparse.T_UNREAL,
+            level=1,
+            column=4,
+        ),
+        mod("Ncl5", 1, level=1, column=5),
+        mod("Ncl6", "channel", level=1, column=6),
+        mod("atar", "", level=1),
+    ]
+    charge_stun_mods = [
+        mod("anam", CHARGE_NAME + "\u76d1\u7763"),
+        mod("aart", ""),
+        mod("arar", ""),
+        mod("atp1", CHARGE_NAME + "\u76d1\u7763", level=1),
+        mod("aub1", "", level=1),
+        mod("alev", 1),
+        mod("aite", 0),
+        mod("aher", 0),
+        mod("ahky", ""),
+        mod("arhk", ""),
+        mod("acat", ""),
+        mod("aeat", ""),
+        mod("amat", ""),
+        mod(
+            "atar",
+            "ground,air,enemy,neutral,vulnerable",
+            level=1,
+        ),
+        mod(
+            "aare",
+            10.0,
+            typ=objparse.T_UNREAL,
+            level=1,
+        ),
+        mod(
+            "Wrs1",
+            0.0,
+            typ=objparse.T_UNREAL,
+            level=1,
+            column=1,
+        ),
+        mod(
+            "adur",
+            CHARGE_STUN_DURATION,
+            typ=objparse.T_UNREAL,
+            level=1,
+        ),
+        mod(
+            "ahdu",
+            CHARGE_STUN_DURATION,
+            typ=objparse.T_UNREAL,
+            level=1,
+        ),
+        mod("acdn", 0.0, typ=objparse.T_UNREAL, level=1),
+        mod("amcs", 0, level=1),
     ]
     attack_mods = [
         mod("anam", "雷霆冲锋（攻击力）"),
@@ -264,6 +327,7 @@ def warglaive_ability_specs():
         ("AHTj", JUDGMENT_ATTACK_ID, judgment_attack_mods),
         ("AHTs", JUDGMENT_WAVE_ID, judgment_wave_mods),
         ("ANcl", CHARGE_ABILITY_ID, charge_mods),
+        ("AOws", CHARGE_STUN_ID, charge_stun_mods),
         ("AIat", STACK_ATTACK_ID, attack_mods),
         ("AOae", STACK_STATUS_ID, status_mods),
     )
@@ -393,225 +457,6 @@ def upsert(custom, old, new, mods):
     return updated
 
 
-WGL_JASS_GLOBALS = """
-    timer WGL_SYNC_TIMER = null
-    group WGL_SCAN_GROUP = null
-    hashtable WGL_FX_HT = null
-"""
-
-
-WGL_JASS_FUNCTIONS = r"""
-//============================================================================
-// WARGLAIVE OF AZZINOTH - SKILL BAR CHARGE
-//============================================================================
-function WGL_HasWarglaive takes unit u returns boolean
-    local integer i = 0
-    local item it
-    local boolean found = false
-    loop
-        exitwhen i > 5 or found
-        set it = UnitItemInSlot(u, i)
-        if it != null and GetItemTypeId(it) == 'I106' then
-            set found = true
-        endif
-        set i = i + 1
-    endloop
-    set it = null
-    return found
-endfunction
-
-function WGL_SyncUnit takes nothing returns nothing
-    local unit u = GetEnumUnit()
-    if IsUnitType(u, UNIT_TYPE_HERO) then
-        if WGL_HasWarglaive(u) then
-            if GetUnitAbilityLevel(u, 'A113') == 0 then
-                call UnitAddAbility(u, 'A113')
-                call UnitMakeAbilityPermanent(u, true, 'A113')
-            endif
-        else
-            if GetUnitAbilityLevel(u, 'A113') > 0 then
-                call UnitRemoveAbility(u, 'A113')
-            endif
-        endif
-    endif
-    set u = null
-endfunction
-
-function WGL_Sync takes nothing returns nothing
-    call GroupClear(WGL_SCAN_GROUP)
-    call GroupEnumUnitsInRect(WGL_SCAN_GROUP, bj_mapInitialPlayableArea, null)
-    call ForGroup(WGL_SCAN_GROUP, function WGL_SyncUnit)
-endfunction
-
-function WGL_IsChargeTarget takes unit caster, unit target returns boolean
-    local player owner = GetOwningPlayer(caster)
-    if target == null or GetUnitTypeId(target) == 0 then
-        return false
-    endif
-    if target == caster or GetWidgetLife(target) <= 0.405 then
-        return false
-    endif
-    if not IsUnitEnemy(target, owner) then
-        return false
-    endif
-    if IsUnitType(target, UNIT_TYPE_STRUCTURE) then
-        return false
-    endif
-    if IsUnitType(target, UNIT_TYPE_MECHANICAL) then
-        return false
-    endif
-    return true
-endfunction
-
-function WGL_DestroyTimedEffect takes nothing returns nothing
-    local timer t = GetExpiredTimer()
-    local integer id = GetHandleId(t)
-    local effect fx = LoadEffectHandle(WGL_FX_HT, id, 0)
-    call DestroyEffect(fx)
-    call FlushChildHashtable(WGL_FX_HT, id)
-    call DestroyTimer(t)
-    set fx = null
-    set t = null
-endfunction
-
-function WGL_ShowTimedEffect takes string path, real x, real y, real duration returns nothing
-    local timer t = CreateTimer()
-    local effect fx = AddSpecialEffect(path, x, y)
-    call SaveEffectHandle(WGL_FX_HT, GetHandleId(t), 0, fx)
-    call TimerStart(t, duration, false, function WGL_DestroyTimedEffect)
-    set fx = null
-    set t = null
-endfunction
-
-function WGL_CastConditions takes nothing returns boolean
-    return GetSpellAbilityId() == 'A113'
-endfunction
-
-function WGL_CastActions takes nothing returns nothing
-    local unit caster = GetTriggerUnit()
-    local player owner = GetOwningPlayer(caster)
-    local real startX = GetUnitX(caster)
-    local real startY = GetUnitY(caster)
-    local real aimX = GetSpellTargetX()
-    local real aimY = GetSpellTargetY()
-    local real angle = Atan2(aimY - startY, aimX - startX)
-    local real distance = SquareRoot((aimX - startX) * (aimX - startX) + (aimY - startY) * (aimY - startY))
-    local real agility = I2R(GetHeroAgi(caster, true))
-    local real hitDamage = 250.0 + agility * 2.0
-    local real explosionDamage = 50.0 + agility
-    local real healAmount = 20.0 + agility * 0.5
-    local real traveled = 0.0
-    local real stepDistance = 24.0
-    local real nextX
-    local real nextY
-    local real markX
-    local real markY
-    local real healLife
-    local integer guard = 0
-    local group hitGroup = CreateGroup()
-    local group markedGroup = CreateGroup()
-    local unit victim
-    local unit target
-    local effect trail
-    if distance > 800.0 then
-        set distance = 800.0
-    endif
-    set trail = AddSpecialEffectTarget("war3campImported\\Windwalk Fire.mdx", caster, "origin")
-    call SetUnitAnimation(caster, "walk")
-    loop
-        exitwhen traveled >= distance
-        exitwhen guard >= 40
-        exitwhen GetUnitTypeId(caster) == 0
-        exitwhen GetWidgetLife(caster) <= 0.405
-        set guard = guard + 1
-        set traveled = traveled + stepDistance
-        if traveled > distance then
-            set traveled = distance
-        endif
-        set nextX = startX + traveled * Cos(angle)
-        set nextY = startY + traveled * Sin(angle)
-        if not IsUnitType(caster, UNIT_TYPE_FLYING) and not IsTerrainPathable(nextX, nextY, PATHING_TYPE_WALKABILITY) then
-            set traveled = distance
-        else
-            call SetUnitX(caster, nextX)
-            call SetUnitY(caster, nextY)
-            call SetUnitFacing(caster, angle * bj_RADTODEG)
-            call GroupEnumUnitsInRange(hitGroup, nextX, nextY, 256.0, null)
-            loop
-                set victim = FirstOfGroup(hitGroup)
-                exitwhen victim == null
-                call GroupRemoveUnit(hitGroup, victim)
-                if not IsUnitInGroup(victim, markedGroup) and WGL_IsChargeTarget(caster, victim) then
-                    call GroupAddUnit(markedGroup, victim)
-                    if UnitDamageTarget(caster, victim, hitDamage, true, false, ATTACK_TYPE_NORMAL, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS) then
-                        call WGL_ShowTimedEffect("war3campImported\\Ember.mdx", GetUnitX(victim), GetUnitY(victim), 3.0)
-                    endif
-                endif
-            endloop
-            call TriggerSleepAction(0.03)
-        endif
-    endloop
-    call SetUnitAnimation(caster, "stand")
-    call DestroyEffect(trail)
-    set trail = null
-    call TriggerSleepAction(3.0)
-    set victim = FirstOfGroup(markedGroup)
-    loop
-        exitwhen victim == null
-        call GroupRemoveUnit(markedGroup, victim)
-        if GetUnitTypeId(victim) != 0 and GetWidgetLife(victim) > 0.405 then
-            set markX = GetUnitX(victim)
-            set markY = GetUnitY(victim)
-            call GroupEnumUnitsInRange(hitGroup, markX, markY, 200.0, null)
-            loop
-                set target = FirstOfGroup(hitGroup)
-                exitwhen target == null
-                call GroupRemoveUnit(hitGroup, target)
-                if WGL_IsChargeTarget(caster, target) then
-                    call UnitDamageTarget(caster, target, explosionDamage, true, false, ATTACK_TYPE_NORMAL, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
-                    call WGL_ShowTimedEffect("war3campImported\\Damnation Orange.mdx", GetUnitX(target), GetUnitY(target), 0.7)
-                endif
-            endloop
-            if GetUnitTypeId(caster) != 0 and GetWidgetLife(caster) > 0.405 then
-                if SquareRoot((markX - GetUnitX(caster)) * (markX - GetUnitX(caster)) + (markY - GetUnitY(caster)) * (markY - GetUnitY(caster))) <= 600.0 then
-                    set healLife = GetWidgetLife(caster) + healAmount
-                    if healLife > GetUnitState(caster, UNIT_STATE_MAX_LIFE) then
-                        set healLife = GetUnitState(caster, UNIT_STATE_MAX_LIFE)
-                    endif
-                    call SetWidgetLife(caster, healLife)
-                endif
-            endif
-        endif
-        set victim = FirstOfGroup(markedGroup)
-    endloop
-    call DestroyGroup(hitGroup)
-    call DestroyGroup(markedGroup)
-    set hitGroup = null
-    set markedGroup = null
-    set victim = null
-    set target = null
-    set caster = null
-    set owner = null
-endfunction
-
-function WGL_Init takes nothing returns nothing
-    local trigger castTrigger
-    if WGL_SYNC_TIMER != null then
-        return
-    endif
-    set WGL_SCAN_GROUP = CreateGroup()
-    set WGL_FX_HT = InitHashtable()
-    set WGL_SYNC_TIMER = CreateTimer()
-    call TimerStart(WGL_SYNC_TIMER, 0.25, true, function WGL_Sync)
-    set castTrigger = CreateTrigger()
-    call TriggerRegisterAnyUnitEventBJ(castTrigger, EVENT_PLAYER_UNIT_SPELL_EFFECT)
-    call TriggerAddCondition(castTrigger, Condition(function WGL_CastConditions))
-    call TriggerAddAction(castTrigger, function WGL_CastActions)
-    set castTrigger = null
-endfunction
-"""
-
-
 WGL_V3_GLOBALS = """
     boolean WGL_INITED = false
     boolean WGL_ITEM_ACTIVE = false
@@ -635,13 +480,17 @@ WGL_V3_GLOBALS = """
     timer WGL_COOLDOWN_CLOCK = null
     integer WGL_GROWTH_CHANCE_PERCENT = 2
     real WGL_GROWTH_ATTACK_GUARD = 0.12
-    real WGL_CHARGE_BASE_DISTANCE = 100.0
+    real WGL_CHARGE_BASE_DISTANCE = 200.0
     real WGL_CHARGE_AGI_MULT = 10.0
     real WGL_CHARGE_MAX_DISTANCE = 1200.0
+    real WGL_CHARGE_MIN_DISTANCE = 600.0
+    real WGL_CHARGE_CAST_WINDOW = 1.17
     real WGL_CHARGE_STEP = 50.0
     real WGL_CHARGE_INTERVAL = 0.05
     real WGL_CHARGE_RADIUS = 150.0
     real WGL_CHARGE_COOLDOWN = 16.0
+    integer WGL_STUN_DUMMY_TYPE = 'n100'
+    integer WGL_CHARGE_STUN_ABILITY = 'A11A'
     real WGL_STACK_DURATION = 7.0
     integer WGL_STACK_MAX = 20
     real WGL_JUDGMENT_BASE_DAMAGE = 100.0
@@ -995,6 +844,26 @@ function WGL_IsChargeTarget takes unit caster, unit target returns boolean
     return true
 endfunction
 
+function WGL_StunChargeVictim takes unit caster, unit victim returns nothing
+    local unit dummy
+    if caster == null or victim == null then
+        return
+    endif
+    if GetUnitTypeId(victim) == 0 or GetWidgetLife(victim) <= 0.405 then
+        return
+    endif
+    set dummy = CreateUnit(GetOwningPlayer(caster), WGL_STUN_DUMMY_TYPE, GetUnitX(victim), GetUnitY(victim), 0.0)
+    if dummy == null then
+        return
+    endif
+    call ShowUnit(dummy, false)
+    call UnitAddAbility(dummy, WGL_CHARGE_STUN_ABILITY)
+    call SetUnitAbilityLevel(dummy, WGL_CHARGE_STUN_ABILITY, 1)
+    call IssueImmediateOrder(dummy, "stomp")
+    call UnitApplyTimedLife(dummy, 'BTLF', 0.50)
+    set dummy = null
+endfunction
+
 function WGL_RemoveStackAbilities takes unit u returns nothing
     if u == null or GetUnitTypeId(u) == 0 then
         return
@@ -1080,15 +949,16 @@ endfunction
 
 function WGL_FinishCharge takes timer t returns nothing
     local integer timerId = GetHandleId(t)
-    local integer unitId
+    local integer unitId = LoadInteger(WGL_CHARGE_HT, timerId, 10)
     local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
     local group hitGroup = LoadGroupHandle(WGL_CHARGE_HT, timerId, 1)
     local real cooldownRemaining
-    if caster != null and GetUnitTypeId(caster) != 0 then
-        set unitId = GetHandleId(caster)
+    if unitId != 0 then
         if LoadTimerHandle(WGL_CASTER_HT, unitId, 0) == t then
             call FlushChildHashtable(WGL_CASTER_HT, unitId)
         endif
+    endif
+    if caster != null and GetUnitTypeId(caster) != 0 then
         call PauseUnit(caster, false)
         call SetUnitPathing(caster, true)
         call IssueImmediateOrder(caster, "stop")
@@ -1096,7 +966,6 @@ function WGL_FinishCharge takes timer t returns nothing
         if cooldownRemaining < 1.0 then
             call BlzStartUnitAbilityCooldown(caster, 'A113', WGL_CHARGE_COOLDOWN)
         endif
-        call ResetUnitAnimation(caster)
     endif
     if hitGroup != null then
         call DestroyGroup(hitGroup)
@@ -1159,6 +1028,7 @@ function WGL_ChargeTick takes nothing returns nothing
             call WGL_AddChargeStack(caster)
             call UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
             call WGL_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+            call WGL_StunChargeVictim(caster, victim)
         endif
     endloop
     call DestroyGroup(candidates)
@@ -1173,9 +1043,25 @@ function WGL_ChargeTick takes nothing returns nothing
     set t = null
 endfunction
 
+function WGL_BeginChargeTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or not IsUnitPaused(caster) or IsUnitType(caster, UNIT_TYPE_STUNNED) then
+        call WGL_FinishCharge(t)
+        set caster = null
+        set t = null
+        return
+    endif
+    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    set caster = null
+    set t = null
+endfunction
+
 function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolean consumeMana returns nothing
     local integer unitId
     local integer timerId
+    local integer stepCount
     local timer previous
     local timer t
     local group hitGroup
@@ -1185,6 +1071,8 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     local real dy
     local real angle
     local real chargeDistance
+    local real movementDuration
+    local real leadIn
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
         return
     endif
@@ -1223,15 +1111,26 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     call SaveReal(WGL_CHARGE_HT, timerId, 4, startY)
     call SaveReal(WGL_CHARGE_HT, timerId, 5, angle)
     call SaveReal(WGL_CHARGE_HT, timerId, 6, I2R(GetHeroAgi(caster, true)) * 3.0)
-    set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT)
+    set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, RMaxBJ(WGL_CHARGE_MIN_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT))
+    set stepCount = R2I(chargeDistance / WGL_CHARGE_STEP + 0.999)
+    set movementDuration = I2R(stepCount) * WGL_CHARGE_INTERVAL
+    set leadIn = RMaxBJ(0.0, WGL_CHARGE_CAST_WINDOW - movementDuration)
     call SaveReal(WGL_CHARGE_HT, timerId, 7, chargeDistance)
     call SaveTimerHandle(WGL_CASTER_HT, unitId, 0, t)
+    call SaveInteger(WGL_CHARGE_HT, timerId, 10, unitId)
     call SetUnitPathing(caster, false)
     call SetUnitFacing(caster, angle * bj_RADTODEG)
-    call SetUnitAnimation(caster, "attack slam")
+    if WGL_ITEM_ACTIVE then
+        call SetUnitAnimation(caster, "spell")
+        call QueueUnitAnimation(caster, "stand")
+    endif
     call PauseUnit(caster, true)
     call BlzStartUnitAbilityCooldown(caster, 'A113', WGL_CHARGE_COOLDOWN)
-    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    if leadIn > 0.0 then
+        call TimerStart(t, leadIn, false, function WGL_BeginChargeTick)
+    else
+        call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    endif
     set previous = null
     set t = null
     set hitGroup = null
@@ -1438,6 +1337,7 @@ def patch_objects(map_path):
         JUDGMENT_ATTACK_ID,
         JUDGMENT_WAVE_ID,
         CHARGE_ABILITY_ID,
+        CHARGE_STUN_ID,
         STACK_ATTACK_ID,
         STACK_STATUS_ID,
     }
@@ -1613,7 +1513,7 @@ def patch_script(data):
         + newline
     )
     protect_line = (
-        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' then"
+        b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' or abilId == 'A11A' then"
     )
     old_protect_lines = (
         b"    elseif abilId == 'A110' or abilId == 'A111' or abilId == 'A116' then",
@@ -1859,7 +1759,7 @@ def assert_patched(archive):
         "Ncl4": 1.16,
         "Ncl5": 1,
         "Ncl6": "channel",
-        "aran": 100000.0,
+        "aran": ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE,
         "acdn": 16.0,
         "amcs": 70,
         "aart": CHARGE_ICON_PATH,
@@ -1880,6 +1780,45 @@ def assert_patched(archive):
     for field in ("abuf", "chr1", "chr2", "ubr1", "ubr2", "ubr3"):
         if field in charge_fields:
             raise RuntimeError("A113 must not depend on native AUbr field " + field)
+
+    charge_stun = by_id.get(CHARGE_STUN_ID)
+    if charge_stun is None or charge_stun["old"] != "AOws":
+        raise RuntimeError("A11A must be based on AOws")
+    charge_stun_fields = {
+        item[0]: item[4] for item in charge_stun["mods"]
+    }
+    expected_charge_stun = {
+        "aart": "",
+        "arar": "",
+        "aite": 0,
+        "aher": 0,
+        "ahky": "",
+        "arhk": "",
+        "acat": "",
+        "aeat": "",
+        "amat": "",
+        "atar": "ground,air,enemy,neutral,vulnerable",
+        "aare": 10.0,
+        "Wrs1": 0.0,
+        "adur": CHARGE_STUN_DURATION,
+        "ahdu": CHARGE_STUN_DURATION,
+        "acdn": 0.0,
+        "amcs": 0,
+        "alev": 1,
+    }
+    for field, expected in expected_charge_stun.items():
+        actual = charge_stun_fields.get(field)
+        if isinstance(expected, float):
+            if actual is None or abs(float(actual) - expected) > 0.0001:
+                raise RuntimeError(
+                    "A11A.%s is %r, expected %r"
+                    % (field, actual, expected)
+                )
+        elif actual != expected:
+            raise RuntimeError(
+                "A11A.%s is %r, expected %r"
+                % (field, actual, expected)
+            )
 
     attack = by_id.get(STACK_ATTACK_ID)
     if attack is None or attack["old"] != "AIat":
@@ -1944,7 +1883,7 @@ def assert_patched(archive):
         b"set ib_itemList[276] = 'I106'",
         b"set ib_itemCount = 277",
         b'IB_StrEqCI(ib_addName, "warglaive")',
-        b"abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118'",
+        b"abilId == 'A110' or abilId == 'A111' or abilId == 'A112' or abilId == 'A114' or abilId == 'AHTj' or abilId == 'AHTs' or abilId == 'A116' or abilId == 'A117' or abilId == 'A118' or abilId == 'A11A'",
         b"function WGL_Init takes nothing returns nothing",
         b"function WGL_OnGrowthAttack takes nothing returns nothing",
         b"BlzGetEventIsAttack()",
@@ -1964,14 +1903,25 @@ def assert_patched(archive):
         b"call TimerStart(t, 0.05, false, function WGL_DeferredSync)",
         b"function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolean consumeMana returns nothing",
         b"if not WGL_HasWarglaive(caster) then",
+        b"call BlzStartUnitAbilityCooldown(caster, 'A113', WGL_CHARGE_COOLDOWN)",
         b"function WGL_OnCharge takes nothing returns nothing",
         b"function WGL_OnChargeOrder takes nothing returns nothing",
         b'GetIssuedOrderId() == OrderId("channel")',
         b"GetUnitAbilityLevel(caster, 'A113') > 0 and WGL_HasWarglaive(caster)",
         b"function WGL_ChargeTick takes nothing returns nothing",
+        b"function WGL_BeginChargeTick takes nothing returns nothing",
         b"function WGL_FinishCharge takes timer t returns nothing",
         b"function WGL_AddChargeStack takes unit u returns nothing",
+        b"function WGL_StunChargeVictim takes unit caster, unit victim returns nothing",
         b"function WGL_StackTick takes nothing returns nothing",
+        b"integer WGL_STUN_DUMMY_TYPE = 'n100'",
+        b"integer WGL_CHARGE_STUN_ABILITY = 'A11A'",
+        b"CreateUnit(GetOwningPlayer(caster), WGL_STUN_DUMMY_TYPE, GetUnitX(victim), GetUnitY(victim), 0.0)",
+        b"call ShowUnit(dummy, false)",
+        b"call UnitAddAbility(dummy, WGL_CHARGE_STUN_ABILITY)",
+        b'call IssueImmediateOrder(dummy, "stomp")',
+        b"call UnitApplyTimedLife(dummy, 'BTLF', 0.50)",
+        b"call WGL_StunChargeVictim(caster, victim)",
         b"call BlzUnitHideAbility(u, 'A117', true)",
         b"call BlzUnitHideAbility(u, 'A118', true)",
         b'call IssueImmediateOrder(caster, "stop")',
@@ -1979,18 +1929,21 @@ def assert_patched(archive):
         b"set traveled = I2R(step) * WGL_CHARGE_STEP",
         b"not IsUnitInGroup(victim, hitGroup)",
         b"call WGL_AddChargeStack(caster)",
-        b"real WGL_CHARGE_BASE_DISTANCE = 100.0",
+        b"real WGL_CHARGE_BASE_DISTANCE = 200.0",
         b"real WGL_CHARGE_AGI_MULT = 10.0",
         b"real WGL_CHARGE_MAX_DISTANCE = 1200.0",
-        b"set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT)",
+        b"real WGL_CHARGE_MIN_DISTANCE = 600.0",
+        b"real WGL_CHARGE_CAST_WINDOW = 1.17",
+        b"set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, RMaxBJ(WGL_CHARGE_MIN_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT))",
         b"real WGL_CHARGE_STEP = 50.0",
         b"real WGL_CHARGE_INTERVAL = 0.05",
         b"real WGL_CHARGE_RADIUS = 150.0",
         b"real WGL_CHARGE_COOLDOWN = 16.0",
         b"real WGL_STACK_DURATION = 7.0",
-        b"BlzStartUnitAbilityCooldown(caster, 'A113', WGL_CHARGE_COOLDOWN)",
-        b"BlzGetUnitAbilityCooldownRemaining(caster, 'A113')",
-        b"call SetUnitAnimation(caster, \"attack slam\")",
+        b"if WGL_ITEM_ACTIVE then",
+        b"call SetUnitAnimation(caster, \"spell\")",
+        b"call QueueUnitAnimation(caster, \"stand\")",
+        b"call TimerStart(t, leadIn, false, function WGL_BeginChargeTick)",
         b"call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)",
         b"call TriggerRegisterAnyUnitEventBJ(WGL_CAST_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)",
         b"call TriggerAddAction(WGL_CAST_TRIGGER, function WGL_OnCharge)",
@@ -2012,8 +1965,10 @@ def assert_patched(archive):
     for token in (
         b"function WGL_Init takes nothing returns nothing",
         b"call WGL_Init(  )",
-        b"real WGL_CHARGE_BASE_DISTANCE = 100.0",
+        b"real WGL_CHARGE_BASE_DISTANCE = 200.0",
         b"real WGL_CHARGE_MAX_DISTANCE = 1200.0",
+        b"real WGL_CHARGE_MIN_DISTANCE = 600.0",
+        b"real WGL_CHARGE_CAST_WINDOW = 1.17",
         b"hashtable WGL_STACK_TIMER_HT = null",
         b"hashtable WGL_COOLDOWN_HT = null",
     ):

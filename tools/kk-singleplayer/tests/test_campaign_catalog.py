@@ -56,6 +56,26 @@ class CampaignCatalogTest(unittest.TestCase):
 
         self.assertEqual([item.filename for item in files], ["alpha.w3n"])
 
+    def test_source_scan_includes_campaigns_melee_maps_and_maps(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="source-catalog-") as directory:
+            root = Path(directory)
+            (root / "nested").mkdir()
+            (root / "alpha.w3n").write_bytes(b"a")
+            (root / "melee.w3m").write_bytes(b"m")
+            (root / "nested" / "custom.W3X").write_bytes(b"x")
+            (root / "notes.txt").write_bytes(b"n")
+
+            files = CATALOG.discover_source_files(root)
+
+        self.assertEqual(
+            [item.filename for item in files],
+            ["alpha.w3n", "melee.w3m", "custom.W3X"],
+        )
+        self.assertEqual(
+            [item.kind for item in files],
+            ["campaign", "map", "map"],
+        )
+
     def test_cache_requires_matching_size_and_timestamp(self) -> None:
         with tempfile.TemporaryDirectory(prefix="campaign-catalog-") as directory:
             path = Path(directory) / "campaign.w3n"
@@ -93,6 +113,27 @@ class CampaignCatalogTest(unittest.TestCase):
         self.assertEqual(values[1], "25")
         self.assertEqual(values[5], "194213.w3n")
 
+    def test_map_row_uses_single_map_type(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="map-catalog-") as directory:
+            root = Path(directory)
+            path = root / "LostTemple.w3x"
+            path.write_bytes(b"map")
+            info = CATALOG.discover_source_files(root)[0]
+            values = CATALOG.row_values(
+                info,
+                {
+                    "kind": "map",
+                    "title": "Lost Temple",
+                    "chapter_count": 1,
+                },
+                "可用",
+                root,
+            )
+
+        self.assertEqual(values[0], "Lost Temple")
+        self.assertEqual(values[1], "单图")
+        self.assertEqual(values[5], "LostTemple.w3x")
+
     def test_exact_selected_campaign_files_override_directory_scan(self) -> None:
         with tempfile.TemporaryDirectory(prefix="campaign-catalog-") as directory:
             root = Path(directory)
@@ -109,6 +150,26 @@ class CampaignCatalogTest(unittest.TestCase):
             )
 
         self.assertEqual(selected, [second.resolve(), first.resolve()])
+
+    def test_discover_sources_accepts_mixed_map_and_campaign_selection(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="source-mixed-") as directory:
+            root = Path(directory)
+            campaign = root / "campaign.w3n"
+            melee = root / "melee.w3m"
+            custom = root / "custom.w3x"
+            campaign.write_bytes(b"c")
+            melee.write_bytes(b"m")
+            custom.write_bytes(b"x")
+
+            selected = CONVERTER.discover_sources(
+                root,
+                [str(melee), str(campaign), str(custom), str(melee)],
+            )
+
+        self.assertEqual(
+            selected,
+            [melee.resolve(), campaign.resolve(), custom.resolve()],
+        )
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ SOURCE_WEAPON_ABILITY_IDS = {
     "A110", "A111", "A113", "A116", "A170",
 }
 WEAPON_ABILITY_IDS = SOURCE_WEAPON_ABILITY_IDS | {
-    "A112", "A114", "A117", "A118", "A171",
+    "A112", "A114", "A117", "A118", "A171", "A193",
 }
 ITEM_NAMES = {
     "I103": "魔神之握",
@@ -139,15 +139,17 @@ FROSTMOURNE_ACTIVE_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNBreathOfFrost.blp"
 )
 FROSTMOURNE_SLOW_ABILITY = "A171"
+FROSTMOURNE_NOVA_TRIGGER_ID = "A193"
 FROSTMOURNE_ITEM_TOOLTIP = (
     "|cffff8c00神器|r|n|n"
     "攻击力+30，攻击速度+50%，魔法恢复+100%。|n"
     "|cff5ddf26霜冻新星：普通攻击有30%概率触发，"
-    "对250范围内敌人造成100点伤害，"
-    "主目标额外受到50点伤害并减速4秒。|r|n"
+    "攻击英雄时为45%，暴击时为45%；"
+    "对主目标造成150点伤害，"
+    "对250范围内其他敌人造成100点伤害，并减速4秒。|r|n"
     "|cff5ddf26噬魂：击杀普通敌人有5%概率永久+1力量；"
     "击杀英雄时为50%。|r|n"
-    "|cff66ccff装备后获得技能：冰封践踏（D）。|r|n|n"
+    "|n"
     "|cffffcc00巫妖王的低语凝成寒霜。"
     "凡被剑锋吞噬的灵魂，都将在永恒的冰狱中继续哀嚎。|r"
 )
@@ -436,7 +438,7 @@ def configure_equipment_ownership(
     if item_active:
         item_fields = {
             "I103": ("A100,A101,A102,W091", "A100"),
-            "I105": ("A105,A106,A108,A109", "A105"),
+            "I105": ("A105,A193,A106,A108", "A105"),
             "I106": (
                 "A113," + WARGLAIVE_ITEM_ABILITIES,
                 "A113",
@@ -445,20 +447,20 @@ def configure_equipment_ownership(
         if "I107" in existing_items:
             item_fields.update({
                 "I107": ("A18C,A180,A182,A18F", "A18C"),
-                "I108": ("A183,A184,A185,A18F", ""),
-                "I109": ("A187,A188,A189,A18F", ""),
+                "I108": ("A190,A184,A185,A18F", "A190"),
+                "I109": ("A191,A194,A188,A18F", "A191"),
             })
     else:
         item_fields = {
             "I103": ("A101,A102,W091", ""),
-            "I105": ("A106,A108,A109", ""),
+            "I105": ("A106,A108,A109,A193", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
         if "I107" in existing_items:
             item_fields.update({
                 "I107": ("A180,A182,A18F", ""),
                 "I108": ("A183,A184,A185,A18F", ""),
-                "I109": ("A187,A188,A189,A18F", ""),
+                "I109": ("A194,A187,A188,A18F", ""),
             })
     for ident, (abilities, cooldown) in item_fields.items():
         set_object_mod_value(
@@ -484,7 +486,9 @@ def configure_equipment_ownership(
         entry[2].replace("\0", "")
         for entry in ability_entries
     }
-    for ident in ("A100", "A105", "A113", "A18C"):
+    for ident in (
+        "A100", "A105", "A113", "A18C", "A190", "A191",
+    ):
         if ident not in existing_abilities:
             continue
         set_object_mod_value(
@@ -507,7 +511,8 @@ def configure_equipment_ownership(
         "A106", "A108", "A109",
         "A110", "A111", "A112",
         "A180", "A182", "A183", "A184", "A185",
-        "A187", "A188", "A189", "A18A",
+        "A187", "A188", "A189",
+        "A193", "A194",
     ):
         if ident not in existing_abilities:
             continue
@@ -1583,7 +1588,7 @@ def patch_frostmourne_source(sources: dict[str, Path]) -> None:
     )
     set_object_mod_value(
         sources["w3t"], "w3t", "I105", "iabi",
-        level=0, column=0, value="A106,A108,A109",
+        level=0, column=0, value="A106,A108,A109," + FROSTMOURNE_NOVA_TRIGGER_ID,
     )
     set_object_mod_value(
         sources["w3t"], "w3t", "I105", "iusa",
@@ -1632,6 +1637,30 @@ def patch_frostmourne_source(sources: dict[str, Path]) -> None:
     )
     add_custom_ability(
         sources["w3a"],
+        FROSTMOURNE_NOVA_TRIGGER_ID,
+        "AHTj",
+        [
+            ability_mod("anam", 3, "霜之哀伤·霜冻新星触发"),
+            ability_mod("aart", 3, ""),
+            ability_mod("arar", 3, ""),
+            ability_mod("atp1", 3, "霜冻新星", level=1),
+            ability_mod("aub1", 3, "普通攻击有30%概率触发，攻击英雄时为45%，暴击时为45%。", level=1),
+            ability_mod("alev", 0, 1),
+            ability_mod("aite", 0, 1),
+            ability_mod("aher", 0, 0),
+            ability_mod("ahky", 3, ""),
+            ability_mod("arhk", 3, ""),
+            ability_mod("opp1", 3, "A170", level=1, column=1),
+            ability_mod("opp2", 0, 100, level=1, column=2),
+            ability_mod("opp3", 0, 1, level=1, column=3),
+            ability_mod("oap1", 0, 30, level=1, column=4),
+            ability_mod("oap2", 0, 45, level=1, column=5),
+            ability_mod("oap3", 0, 30, level=1, column=6),
+            ability_mod("oap4", 0, 45, level=1, column=7),
+        ],
+    )
+    add_custom_ability(
+        sources["w3a"],
         FROSTMOURNE_SLOW_ABILITY,
         "Aslo",
         [
@@ -1640,60 +1669,87 @@ def patch_frostmourne_source(sources: dict[str, Path]) -> None:
             ability_mod("arar", 3, ""),
             ability_mod("atp1", 3, "冰缓", level=1),
             ability_mod("aub1", 3, "移动速度降低。", level=1),
-            ability_mod("alev", 0, 3),
+            ability_mod("alev", 0, 4),
             ability_mod("aite", 0, 0),
             ability_mod("aher", 0, 0),
             ability_mod("abuf", 3, "Bfro", level=1),
             ability_mod("abuf", 3, "Bfro", level=2),
             ability_mod("abuf", 3, "Bfro", level=3),
+            ability_mod("abuf", 3, "Bslo", level=4),
             ability_mod("atar", 3, "air,ground,enemy,neutral", level=1),
             ability_mod("atar", 3, "air,ground,enemy,neutral", level=2),
             ability_mod("atar", 3, "air,ground,enemy,neutral", level=3),
+            ability_mod("atar", 3, "air,ground,enemy,neutral", level=4),
             ability_mod("aare", 2, 0.0, level=1),
             ability_mod("aare", 2, 0.0, level=2),
             ability_mod("aare", 2, 0.0, level=3),
+            ability_mod("aare", 2, 0.0, level=4),
             ability_mod("acdn", 2, 0.0, level=1),
             ability_mod("acdn", 2, 0.0, level=2),
             ability_mod("acdn", 2, 0.0, level=3),
+            ability_mod("acdn", 2, 0.0, level=4),
             ability_mod("amcs", 0, 0, level=1),
             ability_mod("amcs", 0, 0, level=2),
             ability_mod("amcs", 0, 0, level=3),
+            ability_mod("amcs", 0, 0, level=4),
             ability_mod("acas", 2, 0.0, level=1),
             ability_mod("acas", 2, 0.0, level=2),
             ability_mod("acas", 2, 0.0, level=3),
+            ability_mod("acas", 2, 0.0, level=4),
             ability_mod("aani", 3, "stand"),
             ability_mod("acat", 3, ""),
             ability_mod("Slo1", 2, 0.8, level=1, column=1),
             ability_mod("Slo1", 2, 0.6, level=2, column=1),
             ability_mod("Slo1", 2, 0.4, level=3, column=1),
+            ability_mod("Slo1", 2, 0.5, level=4, column=1),
             ability_mod("Slo2", 2, 0.0, level=1, column=2),
             ability_mod("Slo2", 2, 0.0, level=2, column=2),
             ability_mod("Slo2", 2, 0.0, level=3, column=2),
+            ability_mod("Slo2", 2, 0.5, level=4, column=2),
             ability_mod("adur", 2, 3.0, level=1),
             ability_mod("adur", 2, 6.0, level=2),
             ability_mod("adur", 2, 9.0, level=3),
+            ability_mod("adur", 2, 4.0, level=4),
             ability_mod("ahdu", 2, 3.0, level=1),
             ability_mod("ahdu", 2, 6.0, level=2),
             ability_mod("ahdu", 2, 9.0, level=3),
+            ability_mod("ahdu", 2, 4.0, level=4),
         ],
     )
-    _version, ability_entries = read_objects_from_path(
-        sources["w3a"], "w3a"
+    add_custom_ability(
+        sources["w3a"],
+        "A170",
+        "Acrz",
+        [
+            ability_mod("anam", 3, "霜之哀伤·霜冻新星"),
+            ability_mod("aart", 3, FROSTMOURNE_ACTIVE_ICON),
+            ability_mod("arar", 3, FROSTMOURNE_ACTIVE_ICON),
+            ability_mod("atp1", 3, "霜冻新星", level=1),
+            ability_mod(
+                "aub1",
+                3,
+                "对主目标造成150点伤害，"
+                "对250范围内其他敌人造成100点伤害，并减速4秒。",
+                level=1,
+            ),
+            ability_mod("alev", 0, 1),
+            ability_mod("aite", 0, 1),
+            ability_mod("aher", 0, 0),
+            ability_mod("acdn", 2, 0.01, level=1),
+            ability_mod("amcs", 0, 0, level=1),
+            ability_mod("aare", 2, 250.0, level=1),
+            ability_mod("Ufn1", 2, 100.0, level=1, column=1),
+            ability_mod("Ufn2", 2, 150.0, level=1, column=2),
+            ability_mod(
+                "atar",
+                3,
+                "ground,air,organic,enemy,neutral",
+                level=1,
+            ),
+            ability_mod("adur", 2, 4.0, level=1),
+            ability_mod("ahdu", 2, 4.0, level=1),
+        ],
     )
-    if any(
-        entry[2].replace("\0", "") == "A170"
-        for entry in ability_entries
-    ):
-        for field_id in ("aart", "arar"):
-            set_object_mod_value(
-                sources["w3a"],
-                "w3a",
-                "A170",
-                field_id,
-                0,
-                0,
-                FROSTMOURNE_ACTIVE_ICON,
-            )
     _version, ability_entries = read_objects_from_path(
         sources["w3a"], "w3a"
     )
@@ -1712,17 +1768,80 @@ def patch_frostmourne_source(sources: dict[str, Path]) -> None:
             mod[0]: decode_value(mod[4])
             for mod in entry[3]
         }
-        for field_id in ("aart", "arar"):
-            if fields.get(field_id, "") != FROSTMOURNE_ACTIVE_ICON:
-                raise SystemExit(
-                    "%s.%s must use %s, got %r" %
-                    (
-                        ident,
-                        field_id,
-                        FROSTMOURNE_ACTIVE_ICON,
-                        fields.get(field_id, ""),
+        if ident == "A105":
+            for field_id in ("aart", "arar"):
+                if fields.get(field_id, "") != FROSTMOURNE_ACTIVE_ICON:
+                    raise SystemExit(
+                        "%s.%s must use %s, got %r" %
+                        (
+                            ident,
+                            field_id,
+                            FROSTMOURNE_ACTIVE_ICON,
+                            fields.get(field_id, ""),
+                        )
                     )
+        if ident == "A170":
+            if entry[1].replace("\0", "") != "Acrz":
+                raise SystemExit(
+                    "A170 must clone the native item Frost Nova Acrz"
                 )
+            for field_id, expected in {
+                "Ufn1": 100.0,
+                "Ufn2": 150.0,
+            }.items():
+                if abs(float(fields.get(field_id, -1.0)) - expected) > 0.0001:
+                    raise SystemExit(
+                        "A170.%s must provide the native base damage %r"
+                        % (field_id, expected)
+                    )
+            if fields.get("aite") != "1":
+                raise SystemExit("A170 must remain an item-triggered nova")
+            if abs(float(fields.get("acdn", -1.0)) - 0.01) > 0.0001:
+                raise SystemExit(
+                    "A170.acdn must match native Acrz at 0.01"
+                )
+            for field_id, expected in {
+                "atp1": "霜冻新星",
+                "aub1": (
+                    "对主目标造成150点伤害，"
+                    "对250范围内其他敌人造成100点伤害，并减速4秒。"
+                ),
+            }.items():
+                if fields.get(field_id) != expected:
+                    raise SystemExit(
+                        "A170.%s does not match native frost nova copy"
+                        % field_id
+                    )
+    _version, ability_entries = read_objects_from_path(
+        sources["w3a"], "w3a"
+    )
+    a193 = next(
+        (
+            entry for entry in ability_entries
+            if entry[2].replace("\0", "") == FROSTMOURNE_NOVA_TRIGGER_ID
+        ),
+        None,
+    )
+    if a193 is None or a193[1] != "AHTj":
+        raise SystemExit(
+            "A193 must clone the native Aoas trigger AHTj"
+        )
+    a193_fields = {
+        mod[0]: decode_value(mod[4]) for mod in a193[3]
+    }
+    for field_id, expected in {
+        "opp1": "A170",
+        "oap1": "30",
+        "oap2": "45",
+        "oap3": "30",
+        "oap4": "45",
+        "aite": "1",
+    }.items():
+        if a193_fields.get(field_id) != expected:
+            raise SystemExit(
+                "A193.%s=%r, expected %r"
+                % (field_id, a193_fields.get(field_id), expected)
+            )
 
 
 def strip_mdx_chunks(data: bytes, removed_tags: set[bytes]) -> bytes:
@@ -1920,6 +2039,7 @@ def build_lua_module(
     output_suffix: str = "",
     extra_script: Path | None = None,
     unit_info_script: Path | None = None,
+    warglaive_dir: Path | None = None,
 ) -> bytes:
     wing_globals = (WING_DIR / "g.j").read_text(encoding="utf-8")
     wing_functions = (WING_DIR / "f.j").read_text(encoding="utf-8")
@@ -1967,7 +2087,18 @@ def build_lua_module(
         "boolean FR_ITEM_ACTIVE = " + ("true" if item_active else "false"),
         1,
     )
-    wgl_globals = WGL.WGL_V3_GLOBALS.replace(
+    fr_globals = fr_globals.replace(
+        "boolean FR_NATIVE_PASSIVE_ONLY = false",
+        "boolean FR_NATIVE_PASSIVE_ONLY = true",
+        1,
+    )
+    if warglaive_dir is not None:
+        wgl_globals = (warglaive_dir / "g.j").read_text(encoding="utf-8")
+        wgl_functions = (warglaive_dir / "f.j").read_text(encoding="utf-8")
+    else:
+        wgl_globals = WGL.WGL_V3_GLOBALS
+        wgl_functions = WGL.WGL_V3_FUNCTIONS
+    wgl_globals = wgl_globals.replace(
         "boolean WGL_ITEM_ACTIVE = false",
         "boolean WGL_ITEM_ACTIVE = " + ("true" if item_active else "false"),
         1,
@@ -1984,7 +2115,7 @@ def build_lua_module(
         + "endglobals\n"
         + wing_functions + "\n"
         + fr_functions + "\n"
-        + WGL.WGL_V3_FUNCTIONS + "\n"
+        + wgl_functions + "\n"
         + browser_functions + "\n"
         + loot_functions + "\n"
         + extra_functions + "\n"
@@ -2150,6 +2281,20 @@ def merge_chapter_objects(
     return output
 
 
+def validate_charge_cast_range(
+    charge_fields: dict[object, object],
+) -> None:
+    expected = ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE
+    try:
+        actual = float(charge_fields.get("aran", -1))
+    except (TypeError, ValueError):
+        actual = -1.0
+    if abs(actual - expected) > 0.0001:
+        raise SystemExit(
+            "A113 must use %s cast range" % expected
+        )
+
+
 def validate_managed_chapter_objects(
     object_dir: Path,
     item_active: bool,
@@ -2172,7 +2317,7 @@ def validate_managed_chapter_objects(
     if item_active:
         expected_items = {
             "I103": ("A100,A101,A102,W091", "A100"),
-            "I105": ("A105,A106,A108,A109", "A105"),
+            "I105": ("A105,A193,A106,A108", "A105"),
             "I106": (
                 "A113," + WARGLAIVE_ITEM_ABILITIES,
                 "A113",
@@ -2181,20 +2326,20 @@ def validate_managed_chapter_objects(
         if "I107" in items:
             expected_items.update({
                 "I107": ("A18C,A180,A182,A18F", "A18C"),
-                "I108": ("A183,A184,A185,A18F", ""),
-                "I109": ("A187,A188,A189,A18F", ""),
+                "I108": ("A190,A184,A185,A18F", "A190"),
+                "I109": ("A191,A194,A188,A18F", "A191"),
             })
     else:
         expected_items = {
             "I103": ("A101,A102,W091", ""),
-            "I105": ("A106,A108,A109", ""),
+            "I105": ("A106,A108,A109,A193", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
         if "I107" in items:
             expected_items.update({
                 "I107": ("A180,A182,A18F", ""),
                 "I108": ("A183,A184,A185,A18F", ""),
-                "I109": ("A187,A188,A189,A18F", ""),
+                "I109": ("A194,A187,A188,A18F", ""),
             })
     for ident, (ability_list, cooldown_id) in expected_items.items():
         if ident not in items:
@@ -2211,7 +2356,16 @@ def validate_managed_chapter_objects(
                 raise SystemExit(ident + " does not use the Trinket slot")
             if field_values(mods, "iusa")[-1] != "0":
                 raise SystemExit(ident + " must not be right-click usable")
-    for ident in ("A105", "A113"):
+    required_active_abilities = [
+        "A105", "A113", "A193", "A170",
+    ]
+    if "I107" in items:
+        required_active_abilities.append("A18C")
+    if "I108" in items:
+        required_active_abilities.extend(("A190", "A192"))
+    if "I109" in items:
+        required_active_abilities.extend(("A191", "A194", "A18A"))
+    for ident in required_active_abilities:
         if ident not in abilities:
             raise SystemExit("missing managed ability " + ident)
     if abilities["A105"][0] != "AOws":
@@ -2244,8 +2398,78 @@ def validate_managed_chapter_objects(
         raise SystemExit("A105 native War Stomp stun must remain zero")
     if a105_fields.get("abuf") != b"":
         raise SystemExit("A105 must clear the native War Stomp buff")
+    expected_nova_triggers = {
+        "A193": ("A170", "30", "45", "30", "45"),
+    }
+    if "A194" in abilities:
+        expected_nova_triggers["A194"] = (
+            "A18A", "15", "30", "15", "30",
+        )
+    for trigger_id, expected in expected_nova_triggers.items():
+        trigger = abilities.get(trigger_id)
+        if trigger is None or trigger[0] != "AHTj":
+            raise SystemExit(
+                trigger_id + " must clone the native Aoas trigger AHTj"
+            )
+        trigger_fields = {
+            mod[0]: mod[4] for mod in trigger[1]
+        }
+        actual = (
+            trigger_fields.get("opp1"),
+            trigger_fields.get("oap1"),
+            trigger_fields.get("oap2"),
+            trigger_fields.get("oap3"),
+            trigger_fields.get("oap4"),
+        )
+        normalized = (
+            decode_value(trigger_fields.get("opp1", "")),
+            str(trigger_fields.get("oap1")),
+            str(trigger_fields.get("oap2")),
+            str(trigger_fields.get("oap3")),
+            str(trigger_fields.get("oap4")),
+        )
+        if normalized != expected:
+            raise SystemExit(
+                "%s nova trigger mismatch: %r"
+                % (trigger_id, actual)
+            )
+        if int(trigger_fields.get("aite", -1)) != 1:
+            raise SystemExit(
+                trigger_id + " must be an item-triggered passive"
+            )
+    expected_nova_damage = {
+        "A170": {"Ufn1": 100.0, "Ufn2": 150.0},
+        "A18A": {"Ufn1": 50.0, "Ufn2": 50.0},
+    }
+    for nova_id in ("A170", "A18A"):
+        if nova_id not in abilities:
+            continue
+        nova_entry = abilities[nova_id]
+        if nova_entry[0] != "Acrz":
+            raise SystemExit(
+                nova_id + " must clone the native item Frost Nova Acrz"
+            )
+        nova_fields = {
+            mod[0]: mod[4] for mod in nova_entry[1]
+        }
+        for field_id, expected in expected_nova_damage[nova_id].items():
+            if (
+                abs(float(nova_fields.get(field_id, -1.0)) - expected)
+                > 0.0001
+            ):
+                raise SystemExit(
+                    "%s.%s must provide native base damage %r"
+                    % (nova_id, field_id, expected)
+                )
+        if abs(float(nova_fields.get("acdn", -1.0)) - 0.01) > 0.0001:
+            raise SystemExit(nova_id + ".acdn must match native Acrz")
     expected_aite = 1 if item_active else 0
-    for ident in ("A100", "A105", "A113"):
+    active_ability_ids = ["A100", "A105", "A113"]
+    active_ability_ids.extend(
+        ident for ident in ("A18C", "A190", "A191")
+        if ident in abilities
+    )
+    for ident in active_ability_ids:
         fields = {
             mod[0]: mod[4] for mod in abilities[ident][1]
         }
@@ -2278,8 +2502,101 @@ def validate_managed_chapter_objects(
             )
     if field_values(abilities["A113"][1], "Ncl6")[-1] != "channel":
         raise SystemExit("A113.Ncl6 must use channel")
-    if abs(float(charge_fields.get("aran", -1)) - 100000.0) > 0.0001:
-        raise SystemExit("A113 must use 100000 cast range")
+    validate_charge_cast_range(charge_fields)
+    if "A190" in abilities:
+        sealed_charge = abilities["A190"]
+        if sealed_charge[0] != "ANcl":
+            raise SystemExit("A190 must use the Channel shell")
+        sealed_charge_fields = {
+            mod[0]: mod[4] for mod in sealed_charge[1]
+        }
+        if (
+            field_values(sealed_charge[1], "aord")[-1]
+            != "wglsealedcharge"
+            or field_values(sealed_charge[1], "Ncl6")[-1]
+            != "wglsealedcharge"
+        ):
+            raise SystemExit("A190 must use its independent charge order")
+        for field_id, expected in {
+            "aran": 800.0,
+            "acdn": 20.0,
+            "amcs": 60,
+            "aare": 150.0,
+        }.items():
+            actual = sealed_charge_fields.get(field_id)
+            if actual is None or abs(float(actual) - expected) > 0.0001:
+                raise SystemExit(
+                    "A190.%s=%r, expected %r"
+                    % (field_id, actual, expected)
+                )
+        for field_id, expected in {
+            "Ncl1": 1.16,
+            "Ncl2": 2,
+            "Ncl3": 1,
+            "Ncl4": 1.16,
+            "Ncl5": 1,
+        }.items():
+            actual = sealed_charge_fields.get(field_id)
+            if actual is None or abs(float(actual) - expected) > 0.0001:
+                raise SystemExit(
+                    "A190.%s=%r, expected %r"
+                    % (field_id, actual, expected)
+                )
+        if "A192" not in abilities or abilities["A192"][0] != "AOws":
+            raise SystemExit("A192 must be the sealed charge stun")
+        stun_fields = {
+            mod[0]: mod[4] for mod in abilities["A192"][1]
+        }
+        for field_id, expected in {
+            "adur": 2.0,
+            "ahdu": 2.0,
+            "Wrs1": 0.0,
+            "acdn": 0.0,
+            "amcs": 0,
+        }.items():
+            actual = stun_fields.get(field_id)
+            if actual is None or abs(float(actual) - expected) > 0.0001:
+                raise SystemExit(
+                    "A192.%s=%r, expected %r"
+                    % (field_id, actual, expected)
+                )
+    if "A191" in abilities:
+        sealed_nova = abilities["A191"]
+        if sealed_nova[0] != "AUfn":
+            raise SystemExit("A191 must use the native Frost Nova shell")
+        sealed_nova_fields = {
+            mod[0]: mod[4] for mod in sealed_nova[1]
+        }
+        for field_id, expected in {
+            "aran": 800.0,
+            "aare": 300.0,
+            "acdn": 18.0,
+            "amcs": 80,
+            "Ufn1": 0.0,
+            "Ufn2": 0.0,
+            "adur": 4.0,
+            "ahdu": 4.0,
+        }.items():
+            actual = sealed_nova_fields.get(field_id)
+            if actual is None or abs(float(actual) - expected) > 0.0001:
+                raise SystemExit(
+                    "A191.%s=%r, expected %r"
+                    % (field_id, actual, expected)
+                )
+        for field_id in ("aart", "arar"):
+            if field_id in sealed_nova_fields:
+                raise SystemExit(
+                    "A191.%s must inherit the native Lich icon"
+                    % field_id
+                )
+        if "A18A" in abilities:
+            sealed_nova = {
+                mod[0]: mod[4] for mod in abilities["A18A"][1]
+            }
+            if int(sealed_nova.get("aite", -1)) != 1:
+                raise SystemExit(
+                    "A18A must remain an item-triggered Frost Nova"
+                )
     for ident in (
         "A101", "A102", "W091",
         "A106", "A108", "A109",
@@ -2558,22 +2875,21 @@ def validate_chapter(
                 "%s: item browser add path still uses the ineffective delay"
                 % chapter.name
             )
-        pickup_start = script.find(b"function WG_OnArtifactPickup()")
-        pickup_end = script.find(b"function ", pickup_start + 1)
-        if pickup_start < 0 or pickup_end < 0:
+        pickup = _lua_function_bytes(script, "WG_OnArtifactPickup")
+        if not pickup:
             raise SystemExit(
                 "%s: artifact pickup handler is missing"
                 % chapter.name
             )
-        if (
-            not item_active
-            and b"UnitAddAbility(u, 1093742899)" not in script[
-                pickup_start:pickup_end
-            ]
-        ):
+        if b"WG_EnforceArtifactExclusivity(u, it)" not in pickup:
             raise SystemExit(
-                "%s: artifact pickup does not add the Warglaive ability"
+                "%s: artifact pickup exclusivity handler is missing"
                 % chapter.name
+            )
+        if not item_active and not _command_pickup_syncs_warglaive(script):
+            raise SystemExit(
+                "%s: command-mode artifact pickup does not sync the "
+                "Warglaive ability" % chapter.name
             )
         for stale in (
             b"fr_cast_guard_table",
@@ -2601,6 +2917,37 @@ def validate_chapter(
             )
     finally:
         archive.close()
+
+
+def _lua_function_bytes(script: bytes, name: str) -> bytes:
+    marker = re.search(
+        rb"(?m)^function " + re.escape(name.encode("ascii")) + rb"\(",
+        script,
+    )
+    if marker is None:
+        return b""
+    end = re.search(
+        rb"(?m)^end[ \t]*(?:\r?\n|$)",
+        script[marker.start():],
+    )
+    if end is None:
+        return b""
+    return script[marker.start():marker.start() + end.end()]
+
+
+def _command_pickup_syncs_warglaive(script: bytes) -> bool:
+    item_event = _lua_function_bytes(script, "WGL_OnItemEvent")
+    sync = _lua_function_bytes(script, "WGL_SyncUnit")
+    return (
+        b"TriggerRegisterAnyUnitEventBJ(itemTrigger, "
+        b"EVENT_PLAYER_UNIT_PICKUP_ITEM)" in script
+        and b"TriggerAddAction(itemTrigger, WGL_OnItemEvent)" in script
+        and b"WGL_SyncUnit(u)" in item_event
+        and b"WGL_ScheduleSync(u)" in item_event
+        and b"WGL_HasFullWarglaive(u)" in sync
+        and b"UnitAddAbility(u, 1093742899)" in sync
+        and b"UnitMakeAbilityPermanent(u, true, 1093742899)" in sync
+    )
 
 
 def prepare_integrated_backpack(
@@ -2826,6 +3173,13 @@ def main() -> int:
     if not base.is_dir():
         raise SystemExit("extract the campaign first with port_wings_campaign.py extract")
     work.mkdir(parents=True, exist_ok=True)
+    chapters, skipped_cinematics = CAMP.select_campaign_chapters(
+        base,
+        preserve_source,
+        include_cinematic=args.include_cinematic_chapters,
+    )
+    if not chapters:
+        raise SystemExit("no chapters found in " + str(base))
     import apply_new_backpack as BACKPACK
 
     backpack_panels = BACKPACK.parse_panels(
@@ -2853,6 +3207,18 @@ def main() -> int:
         campaign_loot = WILD_DROPS.load_campaign_manifest(
             args.campaign_loot_manifest.resolve()
         )
+    import port_weapon_campaign as WPN
+
+    trail_sources = list(chapters)
+    if wing_sources.get("w3u"):
+        trail_sources.append(wing_sources["w3u"])
+    trail_sources.extend(extra_objects.get("w3u", []))
+    trail_w3u, _trail_mapping = WPN.prepare_trail_dummies(
+        work,
+        DEFAULT_OBJECT_SOURCE,
+        trail_sources,
+    )
+    warglaive_module = WPN.build_warglaive_module(work, "I106")
     backpack_item: Path | None = None
     backpack_runtime = b""
     campaign_backpack_object: Path | None = None
@@ -2878,7 +3244,7 @@ def main() -> int:
             weapon_sources["w3t"],
             wing_sources["w3t"],
         ],
-        "w3u": [wing_sources["w3u"]],
+        "w3u": [wing_sources["w3u"], trail_w3u],
         "w3h": [wing_sources["w3h"]],
     }
     for extension, paths in extra_objects.items():
@@ -2930,26 +3296,28 @@ def main() -> int:
     module_command = (
         None
         if campaign_loot is not None
-        else build_lua_module(work, browser_dir, False)
+        else build_lua_module(
+            work,
+            browser_dir,
+            False,
+            warglaive_dir=warglaive_module,
+        )
     )
     module_item = (
         None
         if campaign_loot is not None
-        else build_lua_module(work, browser_dir, True)
+        else build_lua_module(
+            work,
+            browser_dir,
+            True,
+            warglaive_dir=warglaive_module,
+        )
     )
     asset_names = [internal for _path, internal in assets]
-
-    chapters, skipped_cinematics = CAMP.select_campaign_chapters(
-        base,
-        preserve_source,
-        include_cinematic=args.include_cinematic_chapters,
-    )
     chapter_keys = {
         CAMP.chapter_key(base, chapter): chapter
         for chapter in chapters
     }
-    if not chapters:
-        raise SystemExit("no chapters found in " + str(base))
     if skipped_cinematics:
         print("skipped cinematic chapters:", flush=True)
         for key, reason in skipped_cinematics.items():
@@ -3054,6 +3422,7 @@ def main() -> int:
                 output_suffix=chapter.stem,
                 extra_script=extra_script,
                 unit_info_script=unit_info_script,
+                warglaive_dir=warglaive_module,
             )
             if (
                 campaign_loot is not None

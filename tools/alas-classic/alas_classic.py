@@ -42,7 +42,9 @@ def run_cli(args: argparse.Namespace) -> int:
         include_wings=not args.no_wings,
         include_hand=not args.no_hand,
         include_frostmourne=not args.no_frostmourne,
+        include_warglaive=not args.no_warglaive,
         include_terminals=not args.no_terminals,
+        include_shops=not args.no_shops,
         run_doctor=not args.no_doctor,
     )
     print("ALAS Classic", APP_VERSION)
@@ -74,10 +76,12 @@ def run_gui() -> int:
     wings_var = tk.BooleanVar(value=True)
     hand_var = tk.BooleanVar(value=True)
     frost_var = tk.BooleanVar(value=True)
+    warglaive_var = tk.BooleanVar(value=True)
     terminal_var = tk.BooleanVar(value=True)
+    shops_var = tk.BooleanVar(value=True)
     doctor_var = tk.BooleanVar(value=True)
     status_var = tk.StringVar(
-        value="第一版：四翼、魔神之握、霜之哀伤、卓越/超载工程终端"
+        value="四翼、三神器、工程终端、宝库与秘石合成"
     )
     events: queue.Queue[tuple[str, str]] = queue.Queue()
 
@@ -166,18 +170,28 @@ def run_gui() -> int:
     ).grid(row=0, column=2, sticky="w")
     ttk.Checkbutton(
         options,
-        text="卓越 / 超载工程终端 I10B / I10C",
+        text="宝库与秘石合成",
+        variable=shops_var,
+    ).grid(row=1, column=0, sticky="w", pady=(8, 0))
+    ttk.Checkbutton(
+        options,
+        text="Alpha / 卓越工程终端 I10B / I10D",
         variable=terminal_var,
-    ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+    ).grid(row=1, column=1, sticky="w", padx=24, pady=(8, 0))
+    ttk.Checkbutton(
+        options,
+        text="埃辛诺斯战刃 I106",
+        variable=warglaive_var,
+    ).grid(row=1, column=2, sticky="w", pady=(8, 0))
     ttk.Checkbutton(
         options,
         text="运行 Map Doctor 1.27",
         variable=doctor_var,
-    ).grid(row=1, column=2, sticky="w", pady=(8, 0))
+    ).grid(row=2, column=0, sticky="w", pady=(8, 0))
 
     ttk.Label(
         frame,
-        text="第一版不包含蛋刀 I106；不启动游戏。",
+        text="不包含通用天赋和天赋重修之书；不启动游戏。",
         foreground="#7a4a00",
     ).grid(row=5, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
@@ -225,6 +239,12 @@ def run_gui() -> int:
         if not source_var.get() or not output_var.get():
             messagebox.showwarning("ALAS Classic", "请选择源地图和输出路径。")
             return
+        if shops_var.get() and not wings_var.get():
+            messagebox.showwarning(
+                "ALAS Classic",
+                "宝库包含四翼合成配方，请同时启用四翼。",
+            )
+            return
         if not source.is_file():
             messagebox.showerror("ALAS Classic", "源地图不存在。")
             return
@@ -242,7 +262,9 @@ def run_gui() -> int:
                     include_wings=wings_var.get(),
                     include_hand=hand_var.get(),
                     include_frostmourne=frost_var.get(),
+                    include_warglaive=warglaive_var.get(),
                     include_terminals=terminal_var.get(),
+                    include_shops=shops_var.get(),
                     run_doctor=doctor_var.get(),
                 )
                 events.put((
@@ -273,7 +295,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-wings", action="store_true")
     parser.add_argument("--no-hand", action="store_true")
     parser.add_argument("--no-frostmourne", action="store_true")
+    parser.add_argument("--no-warglaive", action="store_true")
     parser.add_argument("--no-terminals", action="store_true")
+    parser.add_argument("--no-shops", action="store_true")
     parser.add_argument("--no-doctor", action="store_true")
     return parser
 

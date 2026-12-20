@@ -36,7 +36,7 @@ $Shortcut.TargetPath = $TargetPath
 $Shortcut.Arguments = $Arguments
 $Shortcut.WorkingDirectory = $WorkingDirectory
 $Shortcut.IconLocation = "$env:SystemRoot\System32\shell32.dll,137"
-$Shortcut.Description = "KK平台战役单机化工具（不启动游戏）"
+$Shortcut.Description = "KK平台地图与战役单机化工具（不启动游戏）"
 $Shortcut.Save()
 
 [pscustomobject]@{

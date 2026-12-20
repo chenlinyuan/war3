@@ -29,6 +29,7 @@ ARTIFACT_MARKER_ID = "T480"
 HERO_POOL_SIZE = 64
 TALENT_ID_BASE = "Q000"
 BACKPACK_ID_BASE = "Z000"
+BACKPACK_ID_END = "Z063"
 EQUIPMENT_IDS = (
     "I100", "I101", "I102", "I103", "I104", "I105", "I106",
 )
@@ -120,6 +121,10 @@ SEALED_FROST_REGEN_ID = "A189"
 SEALED_FROST_NOVA_ID = "A18A"
 ARTIFACT_UNSEAL_ABILITY_ID = "A18B"
 SEALED_FINGER_ABILITY_ID = "A18C"
+SEALED_GLAIVE_CHARGE_ID = "A190"
+SEALED_FROST_ACTIVE_NOVA_ID = "A191"
+SEALED_GLAIVE_STUN_ID = "A192"
+SEALED_FROST_TRIGGER_ID = "A194"
 CRITICAL_STRIKE_CHILD_ID = "T212"
 MAGIC_RESIST_CHILD_ID = "T213"
 RESOLVE_CHILD_ID = "T214"
@@ -228,6 +233,9 @@ ICON_GLAIVE = (
     r"ReplaceableTextures\CommandButtons"
     r"\BTNDemonicWarglaives.blp"
 )
+ICON_GLAIVE_CHARGE = (
+    r"ReplaceableTextures\CommandButtons\BTNGarrekCharge.blp"
+)
 ICON_FROST = (
     r"ReplaceableTextures\CommandButtons"
     r"\BTNFrostmourne_30HD.blp"
@@ -251,10 +259,8 @@ SEALED_PENALTY_DESCRIPTION = (
 )
 SEALED_HAND_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
     "智力+5。|n"
-    "|cff5ddf26死亡之指：对英雄造成智力×5伤害；对非英雄造成智力×10伤害。|r|n"
     "|cff5ddf26重击：攻击时有4%概率造成300点额外伤害并眩晕。|r|n"
-    "|cff5ddf26夺魂：死亡之指击杀英雄时永久+1智力；击杀等级≥8，或最大生命≥2000的强敌时，有5%概率永久+1智力。|r|n"
-    "|cff66ccff装备后获得技能：死亡之指（F）。|r"
+    "|cff5ddf26夺魂：死亡之指击杀英雄时永久+1智力；击杀等级≥8，或最大生命≥2000的强敌时，有5%概率永久+1智力。|r"
 )
 SEALED_GLAIVE_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
     "敏捷+10。|n"
@@ -266,8 +272,23 @@ SEALED_FROST_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
     "攻击力+15。|n"
     "攻击速度+25%。|n"
     "魔法回复+50%。|n"
-    "|cff5ddf26霜冻新星：普通攻击有15%概率触发，对250范围内敌人造成50+力量×2伤害，并减速4秒。|r|n"
+    "|cff5ddf26霜寒余波：普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；对250范围内敌人造成50+力量×2伤害，并减速4秒。|r|n"
     "|cff5ddf26噬魂：击杀普通敌人有2%概率永久+1力量；击杀英雄时为25%。|r"
+)
+SEALED_FROST_NATIVE_DESCRIPTION = SEALED_PENALTY_DESCRIPTION + (
+    "攻击力+15。|n"
+    "攻击速度+25%。|n"
+    "魔法回复+50%。|n"
+    "|cff5ddf26霜寒余波：普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；对250范围内敌人造成50点伤害并减速4秒。|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有2%概率永久+1力量；击杀英雄时为25%。|r"
+)
+SEALED_FROST_NOVA_DESCRIPTION = (
+    "普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；"
+    "对250范围内敌人造成50+力量×2伤害，并减速4秒。"
+)
+SEALED_FROST_NOVA_NATIVE_DESCRIPTION = (
+    "普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；"
+    "对250范围内敌人造成50点伤害并减速4秒。"
 )
 
 
@@ -321,8 +342,17 @@ def talent_pool_id(index: int) -> str:
     return "Q%03d" % index
 
 
-def backpack_pool_id(index: int) -> str:
-    return "Z%03d" % index
+def backpack_pool_id(
+    index: int,
+    base_id: str = BACKPACK_ID_BASE,
+) -> str:
+    if (
+        len(base_id) != 4
+        or base_id[0] != "Z"
+        or not base_id[1:].isdigit()
+    ):
+        raise ValueError("invalid backpack ID base: " + str(base_id))
+    return "Z%03d" % (int(base_id[1:]) + index)
 
 
 def ability_entry(
@@ -1197,7 +1227,9 @@ def workshop_unit_entries() -> list[dict[str, object]]:
     return entries
 
 
-def sealed_artifact_ability_entries() -> list[dict[str, object]]:
+def sealed_artifact_ability_entries(
+    native_frost_nova: bool = False,
+) -> list[dict[str, object]]:
     wing_config = importlib.import_module(WING_CONFIG)
     finger_range = float(
         wing_config.COMMON.get("finger_range", 800.0)
@@ -1223,6 +1255,20 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
     )
     finger_tip = (
         "对英雄造成智力×5伤害；对非英雄造成智力×10伤害。"
+    )
+    sealed_charge_tip = (
+        "向目标方向冲锋，对沿途每个敌人造成敏捷×1.5伤害并眩晕2秒；"
+        "冲锋距离为400+敏捷×4，最高800。"
+    )
+    sealed_frost_nova_tip = (
+        "向敌方单位释放一波冰霜冲击，对目标造成50+力量×2点伤害，"
+        "并对目标周围300范围内的其他敌人造成50+力量×2点新星伤害。"
+        "冰霜伤害会降低敌人的移动速度和攻击速度，持续4秒。"
+    )
+    sealed_frost_passive_tip = (
+        SEALED_FROST_NOVA_NATIVE_DESCRIPTION
+        if native_frost_nova
+        else SEALED_FROST_NOVA_DESCRIPTION
     )
     finger_targets = (
         "air,ground,hero,nonhero,ancient,nonancient,"
@@ -1301,6 +1347,123 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             extra=[mod("Iint", 5, level=1, column=2)],
         ),
         ability_entry(
+            SEALED_GLAIVE_CHARGE_ID,
+            "ANcl",
+            "雷霆冲锋",
+            sealed_charge_tip,
+            icon=ICON_GLAIVE_CHARGE,
+            extra=[
+                mod("ansf", ""),
+                mod("ahky", "C"),
+                mod("arhk", ""),
+                mod("aret", ""),
+                mod("arac", "other"),
+                mod("aord", "wglsealedcharge"),
+                mod(
+                    "aran",
+                    800.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "aare",
+                    150.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "acdn",
+                    20.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod("amcs", 60, level=1),
+                mod("acat", ""),
+                mod("aeat", ""),
+                mod("atat", ""),
+                mod("amat", ""),
+                mod("abuf", ""),
+                mod("abpx", 2),
+                mod("abpy", 1),
+                mod(
+                    "Ncl1",
+                    1.16,
+                    O.T_UNREAL,
+                    level=1,
+                    column=1,
+                ),
+                mod("Ncl2", 2, level=1, column=2),
+                mod("Ncl3", 1, level=1, column=3),
+                mod(
+                    "Ncl4",
+                    1.16,
+                    O.T_UNREAL,
+                    level=1,
+                    column=4,
+                ),
+                mod("Ncl5", 1, level=1, column=5),
+                mod(
+                    "Ncl6",
+                    "wglsealedcharge",
+                    level=1,
+                    column=6,
+                ),
+                mod("atar", "", level=1),
+            ],
+        ),
+        ability_entry(
+            SEALED_GLAIVE_STUN_ID,
+            "AOws",
+            "封印·雷霆冲锋眩晕",
+            "供雷霆冲锋使用的眩晕效果。",
+            icon="",
+            item_ability=0,
+            extra=[
+                mod("ahky", ""),
+                mod("arhk", ""),
+                mod("acat", ""),
+                mod("aeat", ""),
+                mod("amat", ""),
+                mod(
+                    "atar",
+                    "ground,air,enemy,neutral,vulnerable",
+                    level=1,
+                ),
+                mod(
+                    "aare",
+                    10.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "Wrs1",
+                    0.0,
+                    O.T_UNREAL,
+                    level=1,
+                    column=1,
+                ),
+                mod(
+                    "adur",
+                    2.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "ahdu",
+                    2.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "acdn",
+                    0.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod("amcs", 0, level=1),
+            ],
+        ),
+        ability_entry(
             SEALED_GLAIVE_AGILITY_ID,
             "AIa1",
             "封印·埃辛诺斯战刃·敏捷",
@@ -1348,6 +1511,64 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
             ],
         ),
         ability_entry(
+            SEALED_FROST_ACTIVE_NOVA_ID,
+            "AUfn",
+            "霜冻新星",
+            sealed_frost_nova_tip,
+            extra=[
+                mod("ahky", "D"),
+                mod("arhk", "D"),
+                mod(
+                    "aran",
+                    800.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "aare",
+                    300.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod(
+                    "acdn",
+                    18.0,
+                    O.T_UNREAL,
+                    level=1,
+                ),
+                mod("amcs", 80, level=1),
+                mod("Ufn1", 0.0, O.T_UNREAL, level=1, column=1),
+                mod("Ufn2", 0.0, O.T_UNREAL, level=1, column=2),
+                mod(
+                    "atar",
+                    "ground,air,organic,enemy,neutral",
+                    level=1,
+                ),
+                mod("adur", 4.0, O.T_UNREAL, level=1),
+                mod("ahdu", 4.0, O.T_UNREAL, level=1),
+                mod("abpx", 2),
+                mod("abpy", 1),
+            ],
+        ),
+        ability_entry(
+            SEALED_FROST_TRIGGER_ID,
+            "AHTj",
+            "霜寒余波",
+            "普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%。",
+            icon="",
+            extra=[
+                mod("ahky", ""),
+                mod("arhk", ""),
+                mod("opp1", SEALED_FROST_NOVA_ID, level=1, column=1),
+                mod("opp2", 100, level=1, column=2),
+                mod("opp3", 1, level=1, column=3),
+                mod("oap1", 15, level=1, column=4),
+                mod("oap2", 30, level=1, column=5),
+                mod("oap3", 15, level=1, column=6),
+                mod("oap4", 30, level=1, column=7),
+            ],
+        ),
+        ability_entry(
             SEALED_FROST_ATTACK_ID,
             "AIat",
             "封印·霜之哀伤·攻击",
@@ -1377,16 +1598,16 @@ def sealed_artifact_ability_entries() -> list[dict[str, object]]:
         ),
         ability_entry(
             SEALED_FROST_NOVA_ID,
-            "AUfn",
-            "霜冻新星",
-            "普通攻击有15%概率触发，对250范围内敌人造成50+力量×2伤害，并减速4秒。",
+            "Acrz",
+            "霜寒余波",
+            sealed_frost_passive_tip,
             icon=ICON_FROST,
             extra=[
-                mod("acdn", 0.0, O.T_UNREAL, level=1),
+                mod("acdn", 0.01, O.T_UNREAL, level=1),
                 mod("amcs", 0, level=1),
                 mod("aare", 250.0, O.T_UNREAL, level=1),
-                mod("Ufn1", 0.0, O.T_UNREAL, level=1, column=1),
-                mod("Ufn2", 0.0, O.T_UNREAL, level=1, column=2),
+                mod("Ufn1", 50.0, O.T_UNREAL, level=1, column=1),
+                mod("Ufn2", 50.0, O.T_UNREAL, level=1, column=2),
                 mod(
                     "atar",
                     "ground,air,organic,enemy,neutral",
@@ -1550,11 +1771,16 @@ def artifact_contract_talent_entries() -> list[dict[str, object]]:
                 "|n若持有 Alpha 工程终端，"
                 "原位替换为卓越工程终端。"
         ),
-        marker_talent_entry(
+        ability_entry(
             "T504",
+            "AIcr",
             "时之回响",
-            ICON_COOLDOWN,
-            "施放主动技能后，|n该技能剩余冷却时间额外减少 5 秒。",
+            "所有技能的冷却时间缩短5秒。",
+            icon=ICON_COOLDOWN,
+            extra=[
+                mod("Icr1", 5.0, O.T_UNREAL, level=1, column=1),
+                mod("Icr2", 1, O.T_INT, level=1, column=2),
+            ],
         ),
         marker_talent_entry(
             "T505",
@@ -1572,6 +1798,7 @@ def build_entries(
     inciting_aura_buff_id: str = INCITING_AURA_BUFF_ID,
     excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
     item_synthesis: bool = False,
+    native_frost_nova: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         *[
@@ -1861,7 +2088,9 @@ def build_entries(
         ),
     ]
     if artifact_contract:
-        entries.extend(sealed_artifact_ability_entries())
+        entries.extend(
+            sealed_artifact_ability_entries(native_frost_nova)
+        )
         inciting_entries = inciting_aura_entries(
             inciting_aura_buff_id,
             excellent_inciting_aura_buff_id,
@@ -1911,10 +2140,16 @@ def build_entries(
     return entries
 
 
-def sealed_artifact_item_entries() -> list[dict[str, object]]:
+def sealed_artifact_item_entries(
+    native_frost_nova: bool = False,
+) -> list[dict[str, object]]:
     hand_tip = SEALED_HAND_DESCRIPTION
     glaive_tip = SEALED_GLAIVE_DESCRIPTION
-    frost_tip = SEALED_FROST_DESCRIPTION
+    frost_tip = (
+        SEALED_FROST_NATIVE_DESCRIPTION
+        if native_frost_nova
+        else SEALED_FROST_DESCRIPTION
+    )
     unlock_tip = "点击后将一件封印神器原位替换为完整神器；"
     return [
         {
@@ -1958,7 +2193,7 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
                 mod(
                     "iabi",
                     ",".join((
-                        SEALED_GLAIVE_AGILITY_ID,
+                        SEALED_GLAIVE_CHARGE_ID,
                         SEALED_GLAIVE_SPEED_ID,
                         SEALED_GLAIVE_JUDGMENT_ID,
                         CONTRACT_SEALED_PENALTY_BOOK_ID,
@@ -1970,7 +2205,7 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
                 mod("igol", 0),
                 mod("ihtp", 75),
                 mod("iusa", 0),
-                mod("icid", ""),
+                mod("icid", SEALED_GLAIVE_CHARGE_ID),
                 mod("idro", 1),
                 mod("ifil", "Chest_Legendary.mdx"),
                 mod("ipaw", 0),
@@ -1988,9 +2223,9 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
                 mod(
                     "iabi",
                     ",".join((
-                        SEALED_FROST_ATTACK_ID,
+                        SEALED_FROST_ACTIVE_NOVA_ID,
+                        SEALED_FROST_TRIGGER_ID,
                         SEALED_FROST_SPEED_ID,
-                        SEALED_FROST_REGEN_ID,
                         CONTRACT_SEALED_PENALTY_BOOK_ID,
                     )),
                 ),
@@ -2000,7 +2235,7 @@ def sealed_artifact_item_entries() -> list[dict[str, object]]:
                 mod("igol", 0),
                 mod("ihtp", 75),
                 mod("iusa", 0),
-                mod("icid", ""),
+                mod("icid", SEALED_FROST_ACTIVE_NOVA_ID),
                 mod("idro", 1),
                 mod("ifil", r"war3campImported\Frostmourne.mdx"),
                 mod("ipaw", 0),
@@ -2036,16 +2271,20 @@ def build_item_entries(
     artifact_contract: bool = False,
     item_synthesis: bool = False,
     standard_item_names: dict[str, str] | None = None,
+    backpack_base_id: str = BACKPACK_ID_BASE,
+    native_frost_nova: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         backpack_entry(
-            backpack_pool_id(index),
+            backpack_pool_id(index, backpack_base_id),
             talent_pool_id(index),
         )
         for index in range(HERO_POOL_SIZE)
     ]
     if artifact_contract:
-        entries.extend(sealed_artifact_item_entries())
+        entries.extend(
+            sealed_artifact_item_entries(native_frost_nova)
+        )
         entries.append(inciting_totem_item_entry())
         entries.append(excellent_inciting_totem_item_entry())
     if item_synthesis:
@@ -2087,6 +2326,8 @@ def write_talent_objects(
     item_synthesis: bool = False,
     unit_path: Path | None = None,
     standard_item_names: dict[str, str] | None = None,
+    backpack_base_id: str = BACKPACK_ID_BASE,
+    native_frost_nova: bool = False,
 ) -> None:
     data = DOBJ.write_objects_bytes(
         3,
@@ -2099,6 +2340,7 @@ def write_talent_objects(
                 inciting_aura_buff_id,
                 excellent_inciting_aura_buff_id,
                 item_synthesis,
+                native_frost_nova,
             )
         ],
         True,
@@ -2112,6 +2354,8 @@ def write_talent_objects(
                 artifact_contract,
                 item_synthesis,
                 standard_item_names,
+                backpack_base_id,
+                native_frost_nova,
             )
         ],
         False,
@@ -3015,8 +3259,6 @@ def verify(output: Path) -> None:
         b"call TT_SyncTalentPassive(u, 'T213', immortal)",
         b"call TT_SyncTalentPassive(u, 'T214', immortal)",
         b"call TT_SyncTalentPassive(u, 'T215', spellCritical)",
-        b"function TT_ApplyActiveCooldownTalent takes unit u, integer abilityId returns nothing",
-        b"set remaining = remaining - 5.0",
         b"return 350.0",
         b"return 90",
         b"attackDamage * 0.20",
@@ -3155,6 +3397,8 @@ def verify(output: Path) -> None:
         b"damage * 0.85",
         b"event=TALENT_SPELL_CRIT",
         b"GetEventDamage() * 1.50",
+        b"function TT_ApplyActiveCooldownTalent takes",
+        b"TT_COOLDOWN_ECHO_HT",
     ):
         if forbidden in script:
             raise SystemExit(

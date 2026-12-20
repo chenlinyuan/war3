@@ -1,1 +1,0 @@
-call pj_xwuyou()

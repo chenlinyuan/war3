@@ -116,9 +116,10 @@ function WGL_JudgmentExpire takes nothing returns nothing
     set t = null
 endfunction
 
-function WGL_RegisterJudgmentTargets takes unit u, unit spellTarget, real targetX, real targetY returns integer
+function WGL_RegisterJudgmentTargets takes unit u, unit spellTarget, real targetX, real targetY, boolean sealedWave returns integer
     local timer t = CreateTimer()
     local integer castId = GetHandleId(t)
+    local integer casterId = GetHandleId(u)
     local integer hits
     local integer count = 0
     local group scan = CreateGroup()
@@ -136,6 +137,7 @@ function WGL_RegisterJudgmentTargets takes unit u, unit spellTarget, real target
     local real relY
     local real forward
     local real lateral
+    local real sealedDamage = 50.0 + I2R(GetHeroAgi(u, true)) * 0.5
     if distance < 1.0 then
         set dirX = Cos(GetUnitFacing(u) * bj_DEGTORAD)
         set dirY = Sin(GetUnitFacing(u) * bj_DEGTORAD)
@@ -155,8 +157,10 @@ function WGL_RegisterJudgmentTargets takes unit u, unit spellTarget, real target
             set lateral = RAbsBJ(relX * dirY - relY * dirX)
             if forward >= -64.0 and forward <= WGL_JUDGMENT_PATH_LENGTH and lateral <= WGL_JUDGMENT_PATH_RADIUS then
                 call GroupAddUnit(targets, target)
-                set hits = LoadInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(target))
-                call SaveInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(target), hits + 1)
+                if not sealedWave then
+                    set hits = LoadInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(target))
+                    call SaveInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(target), hits + 1)
+                endif
                 set count = count + 1
             endif
         endif
@@ -164,20 +168,39 @@ function WGL_RegisterJudgmentTargets takes unit u, unit spellTarget, real target
     endloop
     if spellTarget != null and GetWidgetLife(spellTarget) > 0.405 and IsUnitEnemy(spellTarget, owner) and not IsUnitInGroup(spellTarget, targets) then
         call GroupAddUnit(targets, spellTarget)
-        set hits = LoadInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(spellTarget))
-        call SaveInteger(WGL_JUDGMENT_HT, GetHandleId(u), GetHandleId(spellTarget), hits + 1)
+        if not sealedWave then
+            set hits = LoadInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(spellTarget))
+            call SaveInteger(WGL_JUDGMENT_HT, casterId, GetHandleId(spellTarget), hits + 1)
+        endif
         set count = count + 1
     endif
-    if count > 0 then
-        call SaveUnitHandle(WGL_JUDGMENT_CAST_HT, castId, 0, u)
-        call SaveGroupHandle(WGL_JUDGMENT_CAST_HT, castId, 1, targets)
-        call SaveInteger(WGL_JUDGMENT_CAST_HT, castId, 2, GetHandleId(u))
-        call TimerStart(t, WGL_JUDGMENT_DAMAGE_WINDOW, false, function WGL_JudgmentExpire)
-        set targets = null
-    else
+    if sealedWave then
+        if count > 0 then
+            set WGL_APPLYING_JUDGMENT_DAMAGE = true
+            loop
+                set target = FirstOfGroup(targets)
+                exitwhen target == null
+                call GroupRemoveUnit(targets, target)
+                call UnitDamageTarget(u, target, sealedDamage, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
+                set target = null
+            endloop
+            set WGL_APPLYING_JUDGMENT_DAMAGE = false
+        endif
         call DestroyGroup(targets)
         call DestroyTimer(t)
         set targets = null
+    else
+        if count > 0 then
+            call SaveUnitHandle(WGL_JUDGMENT_CAST_HT, castId, 0, u)
+            call SaveGroupHandle(WGL_JUDGMENT_CAST_HT, castId, 1, targets)
+            call SaveInteger(WGL_JUDGMENT_CAST_HT, castId, 2, casterId)
+            call TimerStart(t, WGL_JUDGMENT_DAMAGE_WINDOW, false, function WGL_JudgmentExpire)
+            set targets = null
+        else
+            call DestroyGroup(targets)
+            call DestroyTimer(t)
+            set targets = null
+        endif
     endif
     call DestroyGroup(scan)
     set scan = null
@@ -190,6 +213,7 @@ function WGL_SyncUnit takes unit u returns nothing
     local integer unitId
     local boolean hasFull
     local boolean hasSealed
+    local boolean sealedActive
     local real cooldownRemaining
     local real cooldownExpires
     if u == null or GetUnitTypeId(u) == 0 then
@@ -198,11 +222,22 @@ function WGL_SyncUnit takes unit u returns nothing
     if not IsUnitType(u, UNIT_TYPE_HERO) then
         return
     endif
-    if WGL_ITEM_ACTIVE then
-        return
-    endif
     set hasFull = WGL_HasFullWarglaive(u)
     set hasSealed = WGL_HasSealedWarglaive(u)
+    set sealedActive = hasSealed and not hasFull
+    if WGL_ITEM_ACTIVE then
+        if sealedActive then
+            if GetUnitAbilityLevel(u, WGL_SEALED_AGILITY_ABILITY) == 0 then
+                call UnitAddAbility(u, WGL_SEALED_AGILITY_ABILITY)
+                call UnitMakeAbilityPermanent(u, true, WGL_SEALED_AGILITY_ABILITY)
+            endif
+            call BlzUnitHideAbility(u, WGL_SEALED_AGILITY_ABILITY, true)
+        elseif GetUnitAbilityLevel(u, WGL_SEALED_AGILITY_ABILITY) > 0 then
+            call UnitMakeAbilityPermanent(u, false, WGL_SEALED_AGILITY_ABILITY)
+            call UnitRemoveAbility(u, WGL_SEALED_AGILITY_ABILITY)
+        endif
+        return
+    endif
     if hasFull then
         if GetUnitAbilityLevel(u, 'A114') == 0 then
             call UnitAddAbility(u, 'A114')
@@ -240,15 +275,39 @@ function WGL_SyncUnit takes unit u returns nothing
             call UnitRemoveAbility(u, 'A113')
         endif
     endif
-    if hasSealed and not hasFull then
+    if sealedActive then
         if GetUnitAbilityLevel(u, 'A186') == 0 then
             call UnitAddAbility(u, 'A186')
             call UnitMakeAbilityPermanent(u, true, 'A186')
         endif
         call BlzUnitHideAbility(u, 'A186', true)
-    elseif GetUnitAbilityLevel(u, 'A186') > 0 then
-        call UnitMakeAbilityPermanent(u, false, 'A186')
-        call UnitRemoveAbility(u, 'A186')
+        if GetUnitAbilityLevel(u, WGL_SEALED_CHARGE_ABILITY) == 0 then
+            call UnitAddAbility(u, WGL_SEALED_CHARGE_ABILITY)
+            call UnitMakeAbilityPermanent(u, true, WGL_SEALED_CHARGE_ABILITY)
+            set unitId = GetHandleId(u)
+            set cooldownExpires = LoadReal(WGL_COOLDOWN_HT, unitId, 1)
+            set cooldownRemaining = cooldownExpires - TimerGetElapsed(WGL_COOLDOWN_CLOCK)
+            if cooldownRemaining > 0.0 then
+                call BlzStartUnitAbilityCooldown(u, WGL_SEALED_CHARGE_ABILITY, cooldownRemaining)
+            endif
+            call RemoveSavedReal(WGL_COOLDOWN_HT, unitId, 1)
+        endif
+    else
+        if GetUnitAbilityLevel(u, 'A186') > 0 then
+            call UnitMakeAbilityPermanent(u, false, 'A186')
+            call UnitRemoveAbility(u, 'A186')
+        endif
+        if GetUnitAbilityLevel(u, WGL_SEALED_CHARGE_ABILITY) > 0 then
+            set unitId = GetHandleId(u)
+            set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, WGL_SEALED_CHARGE_ABILITY)
+            if cooldownRemaining > 0.0 then
+                call SaveReal(WGL_COOLDOWN_HT, unitId, 1, TimerGetElapsed(WGL_COOLDOWN_CLOCK) + cooldownRemaining)
+            else
+                call RemoveSavedReal(WGL_COOLDOWN_HT, unitId, 1)
+            endif
+            call UnitMakeAbilityPermanent(u, false, WGL_SEALED_CHARGE_ABILITY)
+            call UnitRemoveAbility(u, WGL_SEALED_CHARGE_ABILITY)
+        endif
     endif
 endfunction
 
@@ -422,6 +481,32 @@ function WGL_IsChargeTarget takes unit caster, unit target returns boolean
     return true
 endfunction
 
+function WGL_StunChargeVictim takes unit caster, unit victim, boolean sealedCharge returns nothing
+    local unit dummy
+    local integer stunAbility
+    if caster == null or victim == null then
+        return
+    endif
+    if GetUnitTypeId(victim) == 0 or GetWidgetLife(victim) <= 0.405 then
+        return
+    endif
+    set dummy = CreateUnit(GetOwningPlayer(caster), WGL_STUN_DUMMY_TYPE, GetUnitX(victim), GetUnitY(victim), 0.0)
+    if dummy == null then
+        return
+    endif
+    if sealedCharge then
+        set stunAbility = WGL_SEALED_STUN_ABILITY
+    else
+        set stunAbility = WGL_CHARGE_STUN_ABILITY
+    endif
+    call ShowUnit(dummy, false)
+    call UnitAddAbility(dummy, stunAbility)
+    call SetUnitAbilityLevel(dummy, stunAbility, 1)
+    call IssueImmediateOrder(dummy, "stomp")
+    call UnitApplyTimedLife(dummy, 'BTLF', 0.50)
+    set dummy = null
+endfunction
+
 function WGL_RemoveStackAbilities takes unit u returns nothing
     if u == null or GetUnitTypeId(u) == 0 then
         return
@@ -539,14 +624,28 @@ endfunction
 function WGL_CreateAfterimage takes unit u, real x, real y returns nothing
     local integer i = 0
     local unit trailUnit
-    local integer dummyType
+    local integer dummyType = 0
+    local integer dummyKey = 0
+    local integer unitType
+    local integer skinType
     local real facing
     local real spawnX
     local real spawnY
     if u == null or GetUnitTypeId(u) == 0 then
         return
     endif
-    set dummyType = LoadInteger(WGL_DUMMY_HT, GetUnitTypeId(u), 0)
+    set unitType = GetUnitTypeId(u)
+    set skinType = BlzGetUnitSkin(u)
+    if skinType != 0 then
+        set dummyType = LoadInteger(WGL_DUMMY_HT, skinType, 0)
+        if dummyType != 0 then
+            set dummyKey = skinType
+        endif
+    endif
+    if dummyType == 0 then
+        set dummyType = LoadInteger(WGL_DUMMY_HT, unitType, 0)
+        set dummyKey = unitType
+    endif
     if dummyType == 0 then
         return
     endif
@@ -566,7 +665,11 @@ function WGL_CreateAfterimage takes unit u, real x, real y returns nothing
     endif
     call SetUnitInvulnerable(trailUnit, true)
     call SetUnitPathing(trailUnit, false)
-    call SetUnitAnimation(trailUnit, "walk")
+    if LoadInteger(WGL_DUMMY_HT, dummyKey, 1) != 0 then
+        call SetUnitAnimation(trailUnit, "walk alternate")
+    else
+        call SetUnitAnimation(trailUnit, "walk")
+    endif
     call SetUnitVertexColor(trailUnit, 255, 255, 255, 180)
     set WGL_TRAIL_UNITS[i] = trailUnit
     set WGL_TRAIL_ALPHA[i] = 180
@@ -575,6 +678,23 @@ function WGL_CreateAfterimage takes unit u, real x, real y returns nothing
         call TimerStart(WGL_FADE_TIMER, 0.04, true, function WGL_FadeTick)
     endif
     set trailUnit = null
+endfunction
+
+function WGL_UsesAlternateAnimations takes unit u returns boolean
+    local integer unitType
+    local integer skinType
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    set unitType = GetUnitTypeId(u)
+    set skinType = BlzGetUnitSkin(u)
+    if skinType != 0 and HaveSavedInteger(WGL_DUMMY_HT, skinType, 1) then
+        return LoadInteger(WGL_DUMMY_HT, skinType, 1) != 0
+    endif
+    if HaveSavedInteger(WGL_DUMMY_HT, unitType, 1) then
+        return LoadInteger(WGL_DUMMY_HT, unitType, 1) != 0
+    endif
+    return false
 endfunction
 
 function WGL_EnumFilter takes nothing returns boolean
@@ -648,29 +768,41 @@ endfunction
 
 function WGL_FinishCharge takes timer t returns nothing
     local integer timerId = GetHandleId(t)
-    local integer unitId
+    local integer unitId = LoadInteger(WGL_CHARGE_HT, timerId, 10)
+    local integer abilityId = LoadInteger(WGL_CHARGE_HT, timerId, 12)
     local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
     local group hitGroup = LoadGroupHandle(WGL_CHARGE_HT, timerId, 1)
     local real originalAcquireRange = LoadReal(WGL_CHARGE_HT, timerId, 8)
     local effect chargeEffect = LoadEffectHandle(WGL_CHARGE_HT, timerId, 9)
     local real cooldownRemaining
-    if caster != null and GetUnitTypeId(caster) != 0 then
-        set unitId = GetHandleId(caster)
+    local real cooldownDuration
+    local boolean sealedCharge = LoadInteger(WGL_CHARGE_HT, timerId, 11) != 0
+    if unitId != 0 then
         if LoadTimerHandle(WGL_CASTER_HT, unitId, 0) == t then
             call FlushChildHashtable(WGL_CASTER_HT, unitId)
         endif
+    endif
+    if caster != null and GetUnitTypeId(caster) != 0 then
         call PauseUnit(caster, false)
         call SetUnitPathing(caster, true)
         if originalAcquireRange <= 0.0 then
             set originalAcquireRange = GetUnitDefaultAcquireRange(caster)
         endif
         call SetUnitAcquireRange(caster, originalAcquireRange)
-        call IssueImmediateOrder(caster, "stop")
-        set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(caster, 'A113')
-        if cooldownRemaining < 1.0 then
-            call BlzStartUnitAbilityCooldown(caster, 'A113', WGL_CHARGE_COOLDOWN)
+        if abilityId == 0 then
+            set abilityId = 'A113'
         endif
-        call ResetUnitAnimation(caster)
+        if sealedCharge then
+            set cooldownDuration = WGL_SEALED_CHARGE_COOLDOWN
+        else
+            set cooldownDuration = WGL_CHARGE_COOLDOWN
+        endif
+        if GetUnitAbilityLevel(caster, abilityId) > 0 then
+            set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(caster, abilityId)
+            if cooldownRemaining < 1.0 then
+                call BlzStartUnitAbilityCooldown(caster, abilityId, cooldownDuration)
+            endif
+        endif
     endif
     if hitGroup != null then
         call DestroyGroup(hitGroup)
@@ -683,6 +815,18 @@ function WGL_FinishCharge takes timer t returns nothing
     set caster = null
     set hitGroup = null
     set chargeEffect = null
+endfunction
+
+function WGL_CancelChargeForUnit takes unit u returns nothing
+    local timer t
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    set t = LoadTimerHandle(WGL_CASTER_HT, GetHandleId(u), 0)
+    if t != null then
+        call WGL_FinishCharge(t)
+    endif
+    set t = null
 endfunction
 
 function WGL_ChargeTick takes nothing returns nothing
@@ -703,7 +847,22 @@ function WGL_ChargeTick takes nothing returns nothing
     local real traveled
     local real x
     local real y
+    local boolean sealedCharge = LoadInteger(WGL_CHARGE_HT, timerId, 11) != 0
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call WGL_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    if sealedCharge and not WGL_HasSealedWarglaive(caster) then
+        call WGL_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    if not sealedCharge and not WGL_HasFullWarglaive(caster) then
         call WGL_FinishCharge(t)
         set caster = null
         set hitGroup = null
@@ -738,9 +897,12 @@ function WGL_ChargeTick takes nothing returns nothing
         call GroupRemoveUnit(candidates, victim)
         if not IsUnitInGroup(victim, hitGroup) and WGL_IsChargeTarget(caster, victim) then
             call GroupAddUnit(hitGroup, victim)
-            call WGL_AddChargeStack(caster)
+            if not sealedCharge then
+                call WGL_AddChargeStack(caster)
+            endif
             call UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
             call WGL_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+            call WGL_StunChargeVictim(caster, victim, sealedCharge)
         endif
     endloop
     call DestroyGroup(candidates)
@@ -758,10 +920,7 @@ endfunction
 function WGL_BeginChargeMove takes unit caster, integer timerId returns nothing
     local sound rushSound
     local effect chargeEffect
-    call IssueImmediateOrder(caster, "stop")
-    call PauseUnit(caster, true)
     call SetUnitPathing(caster, false)
-    call SetUnitAnimation(caster, "walk")
     set chargeEffect = AddSpecialEffectTarget("Abilities\\Spells\\Human\\ValiantCharge\\ValiantCharge.mdl", caster, "origin")
     call SaveEffectHandle(WGL_CHARGE_HT, timerId, 9, chargeEffect)
     set chargeEffect = null
@@ -774,11 +933,24 @@ function WGL_BeginChargeMove takes unit caster, integer timerId returns nothing
     set rushSound = null
 endfunction
 
-function WGL_WindupTick takes nothing returns nothing
+function WGL_BeginChargeTick takes nothing returns nothing
     local timer t = GetExpiredTimer()
     local integer timerId = GetHandleId(t)
     local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
-    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+    local boolean sealedCharge = LoadInteger(WGL_CHARGE_HT, timerId, 11) != 0
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or not IsUnitPaused(caster) or IsUnitType(caster, UNIT_TYPE_STUNNED) then
+        call WGL_FinishCharge(t)
+        set caster = null
+        set t = null
+        return
+    endif
+    if sealedCharge and not WGL_HasSealedWarglaive(caster) then
+        call WGL_FinishCharge(t)
+        set caster = null
+        set t = null
+        return
+    endif
+    if not sealedCharge and not WGL_HasFullWarglaive(caster) then
         call WGL_FinishCharge(t)
         set caster = null
         set t = null
@@ -790,9 +962,11 @@ function WGL_WindupTick takes nothing returns nothing
     set t = null
 endfunction
 
-function WGL_OnChargePoint takes unit caster, real targetX, real targetY returns nothing
+function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolean sealedCharge returns nothing
     local integer unitId
     local integer timerId
+    local integer stepCount
+    local integer abilityId
     local timer previous
     local timer t
     local group hitGroup
@@ -802,10 +976,17 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY returns
     local real dy
     local real angle
     local real chargeDistance
+    local real chargeDamage
+    local real cooldownDuration
+    local real movementDuration
+    local real leadIn
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
         return
     endif
-    if not WGL_HasWarglaive(caster) then
+    if sealedCharge and not WGL_HasSealedWarglaive(caster) then
+        return
+    endif
+    if not sealedCharge and not WGL_HasFullWarglaive(caster) then
         return
     endif
     set unitId = GetHandleId(caster)
@@ -823,6 +1004,17 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY returns
     else
         set angle = Atan2(dy, dx)
     endif
+    if sealedCharge then
+        set abilityId = WGL_SEALED_CHARGE_ABILITY
+        set chargeDamage = I2R(GetHeroAgi(caster, true)) * WGL_SEALED_CHARGE_DAMAGE_MULT
+        set chargeDistance = RMinBJ(WGL_SEALED_CHARGE_MAX_DISTANCE, WGL_SEALED_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_SEALED_CHARGE_AGI_MULT)
+        set cooldownDuration = WGL_SEALED_CHARGE_COOLDOWN
+    else
+        set abilityId = 'A113'
+        set chargeDamage = I2R(GetHeroAgi(caster, true)) * 3.0
+        set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, RMaxBJ(WGL_CHARGE_MIN_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT))
+        set cooldownDuration = WGL_CHARGE_COOLDOWN
+    endif
     set t = CreateTimer()
     set timerId = GetHandleId(t)
     set hitGroup = CreateGroup()
@@ -832,16 +1024,40 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY returns
     call SaveReal(WGL_CHARGE_HT, timerId, 3, startX)
     call SaveReal(WGL_CHARGE_HT, timerId, 4, startY)
     call SaveReal(WGL_CHARGE_HT, timerId, 5, angle)
-    call SaveReal(WGL_CHARGE_HT, timerId, 6, I2R(GetHeroAgi(caster, true)) * 3.0)
-    set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT)
+    call SaveReal(WGL_CHARGE_HT, timerId, 6, chargeDamage)
+    set stepCount = R2I(chargeDistance / WGL_CHARGE_STEP + 0.999)
+    set movementDuration = I2R(stepCount) * WGL_CHARGE_INTERVAL
+    set leadIn = RMaxBJ(0.0, WGL_CHARGE_CAST_WINDOW - movementDuration)
     call SaveReal(WGL_CHARGE_HT, timerId, 7, chargeDistance)
     call SaveReal(WGL_CHARGE_HT, timerId, 8, GetUnitAcquireRange(caster))
     call SaveTimerHandle(WGL_CASTER_HT, unitId, 0, t)
-    call IssueImmediateOrder(caster, "stop")
-    call PauseUnit(caster, true)
+    call SaveInteger(WGL_CHARGE_HT, timerId, 10, unitId)
+    if sealedCharge then
+        call SaveInteger(WGL_CHARGE_HT, timerId, 11, 1)
+    else
+        call SaveInteger(WGL_CHARGE_HT, timerId, 11, 0)
+    endif
+    call SaveInteger(WGL_CHARGE_HT, timerId, 12, abilityId)
     call SetUnitPathing(caster, false)
+    call SetUnitFacingTimed(caster, angle * bj_RADTODEG, 0.0)
+    if WGL_ITEM_ACTIVE then
+        if WGL_UsesAlternateAnimations(caster) then
+            call SetUnitAnimation(caster, "spell alternate")
+            call QueueUnitAnimation(caster, "stand alternate")
+        else
+            call SetUnitAnimation(caster, "spell")
+            call QueueUnitAnimation(caster, "stand")
+        endif
+    endif
+    call PauseUnit(caster, true)
+    call BlzStartUnitAbilityCooldown(caster, abilityId, cooldownDuration)
     call SetUnitAcquireRange(caster, 0.0)
-    call TimerStart(t, WGL_CHARGE_WINDUP, false, function WGL_WindupTick)
+    if leadIn > 0.0 then
+        call TimerStart(t, leadIn, false, function WGL_BeginChargeTick)
+    else
+        call WGL_BeginChargeMove(caster, timerId)
+        call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    endif
     set previous = null
     set t = null
     set hitGroup = null
@@ -851,13 +1067,16 @@ function WGL_OnCharge takes nothing returns nothing
     local unit caster
     local real targetX
     local real targetY
-    if GetSpellAbilityId() != 'A113' then
+    local integer abilityId = GetSpellAbilityId()
+    local boolean sealedCharge
+    if abilityId != 'A113' and abilityId != WGL_SEALED_CHARGE_ABILITY then
         return
     endif
+    set sealedCharge = abilityId == WGL_SEALED_CHARGE_ABILITY
     set caster = GetTriggerUnit()
     set targetX = GetSpellTargetX()
     set targetY = GetSpellTargetY()
-    call WGL_OnChargePoint(caster, targetX, targetY)
+    call WGL_OnChargePoint(caster, targetX, targetY, sealedCharge)
     set caster = null
 endfunction
 
@@ -869,6 +1088,24 @@ function WGL_OnItemEvent takes nothing returns nothing
     set u = GetTriggerUnit()
     set it = GetManipulatedItem()
     if u == null or GetUnitTypeId(u) == 0 then
+        set it = null
+        set u = null
+        return
+    endif
+    if GetTriggerEventId() == EVENT_PLAYER_UNIT_DROP_ITEM and it != null and GetItemTypeId(it) == 'I108' then
+        call WGL_CancelChargeForUnit(u)
+        if not WGL_ITEM_ACTIVE and GetUnitAbilityLevel(u, WGL_SEALED_CHARGE_ABILITY) > 0 then
+            set unitId = GetHandleId(u)
+            set cooldownRemaining = BlzGetUnitAbilityCooldownRemaining(u, WGL_SEALED_CHARGE_ABILITY)
+            if cooldownRemaining > 0.0 then
+                call SaveReal(WGL_COOLDOWN_HT, unitId, 1, TimerGetElapsed(WGL_COOLDOWN_CLOCK) + cooldownRemaining)
+            else
+                call RemoveSavedReal(WGL_COOLDOWN_HT, unitId, 1)
+            endif
+            call UnitMakeAbilityPermanent(u, false, WGL_SEALED_CHARGE_ABILITY)
+            call UnitRemoveAbility(u, WGL_SEALED_CHARGE_ABILITY)
+        endif
+        call WGL_ScheduleSync(u)
         set it = null
         set u = null
         return
@@ -910,6 +1147,7 @@ function WGL_OnJudgmentSpell takes nothing returns nothing
     local integer targetCount = 0
     local integer priorCount = 0
     local boolean hasWarglaive = false
+    local boolean sealedWave = false
     local real targetX = GetSpellTargetX()
     local real targetY = GetSpellTargetY()
     local real priorAt = 0.0
@@ -922,12 +1160,15 @@ function WGL_OnJudgmentSpell takes nothing returns nothing
     if u != null and WGL_HasWarglaive(u) then
         set hasWarglaive = true
     endif
+    if u != null and WGL_HasSealedWarglaive(u) and not WGL_HasFullWarglaive(u) then
+        set sealedWave = true
+    endif
     if target != null and GetUnitTypeId(target) != 0 then
         set targetX = GetUnitX(target)
         set targetY = GetUnitY(target)
     endif
     if hasWarglaive and GetTriggerEventId() == EVENT_PLAYER_UNIT_SPELL_CAST then
-        set targetCount = WGL_RegisterJudgmentTargets(u, target, targetX, targetY)
+        set targetCount = WGL_RegisterJudgmentTargets(u, target, targetX, targetY, sealedWave)
         call SaveInteger(WGL_CAST_REGISTER_HT, GetHandleId(u), 0, targetCount)
         call SaveReal(WGL_CAST_REGISTER_HT, GetHandleId(u), 1, now)
     endif
@@ -935,7 +1176,7 @@ function WGL_OnJudgmentSpell takes nothing returns nothing
         set priorCount = LoadInteger(WGL_CAST_REGISTER_HT, GetHandleId(u), 0)
         set priorAt = LoadReal(WGL_CAST_REGISTER_HT, GetHandleId(u), 1)
         if priorCount <= 0 or now - priorAt > 0.25 then
-            set targetCount = WGL_RegisterJudgmentTargets(u, target, targetX, targetY)
+            set targetCount = WGL_RegisterJudgmentTargets(u, target, targetX, targetY, sealedWave)
         else
             set targetCount = priorCount
         endif

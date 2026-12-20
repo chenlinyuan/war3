@@ -40,6 +40,7 @@ DOCTOR = (
 sys.path[:0] = [str(INJECTOR), str(DOCTOR)]
 
 import war3mpq as W  # noqa: E402
+import alas_item_rules as ITEM_RULES  # noqa: E402
 from doctor.data import campaign_info  # noqa: E402
 from doctor.data import objects as OBJ  # noqa: E402
 from wing_copy_contract import (  # noqa: E402
@@ -257,7 +258,11 @@ def function_source(
     return script[start:end] if start >= 0 and end >= 0 else ""
 
 
-def lua_runtime_failures(name: str, script: str) -> list[str]:
+def lua_runtime_failures(
+    name: str,
+    script: str,
+    item_active: bool = False,
+) -> list[str]:
     failures = []
     required = (
         "function WG_OnRangedVamp()",
@@ -293,13 +298,12 @@ def lua_runtime_failures(name: str, script: str) -> list[str]:
     required_text = (
         "FR_SOUL_NORMAL_CHANCE = 0.05",
         "FR_SOUL_HERO_CHANCE = 0.50",
-        "WGL_CHARGE_BASE_DISTANCE = 100.0",
+        "WGL_CHARGE_BASE_DISTANCE = 200.0",
         "WGL_CHARGE_AGI_MULT = 10.0",
         "WGL_CHARGE_MAX_DISTANCE = 1200.0",
         "WGL_CHARGE_STEP = 50.0",
         "WGL_CHARGE_INTERVAL = 0.05",
         "WGL_CHARGE_RADIUS = 150.0",
-        "WGL_CHARGE_COOLDOWN = 16.0",
         "WGL_GROWTH_CHANCE_PERCENT = 2",
         "WG_PLUNDER_ENABLE = 1",
         "FreezingBreathTargetArt.mdl",
@@ -372,17 +376,29 @@ def lua_runtime_failures(name: str, script: str) -> list[str]:
         failures.append(
             f"{name}: artifact grant helper is not unique"
         )
-    pickup_start = script.find("function WG_OnArtifactPickup()")
-    pickup_end = script.find("function ", pickup_start + 1)
-    if (
-        pickup_start < 0
-        or pickup_end < 0
-        or "UnitAddAbility(u, 1093742899)"
-        not in script[pickup_start:pickup_end]
-    ):
+    pickup = function_source(script, "WG_OnArtifactPickup", True)
+    if not pickup or "WG_EnforceArtifactExclusivity(u, it)" not in pickup:
         failures.append(
-            f"{name}: artifact pickup does not add the Warglaive ability"
+            f"{name}: artifact pickup exclusivity handler is missing"
         )
+    if not item_active:
+        item_event = function_source(script, "WGL_OnItemEvent", True)
+        sync = function_source(script, "WGL_SyncUnit", True)
+        if (
+            "TriggerRegisterAnyUnitEventBJ(itemTrigger, "
+            "EVENT_PLAYER_UNIT_PICKUP_ITEM)" not in script
+            or "TriggerAddAction(itemTrigger, WGL_OnItemEvent)" not in script
+            or "WGL_SyncUnit(u)" not in item_event
+            or "WGL_ScheduleSync(u)" not in item_event
+            or "WGL_HasFullWarglaive(u)" not in sync
+            or "UnitAddAbility(u, 1093742899)" not in sync
+            or "UnitMakeAbilityPermanent(u, true, 1093742899)"
+            not in sync
+        ):
+            failures.append(
+                f"{name}: command-mode artifact pickup does not sync the "
+                "Warglaive ability"
+            )
     return failures
 
 
@@ -791,7 +807,9 @@ def audit(
                                 f"expected {expected!r}"
                             )
                     expected_charge_numbers = {
-                        "aran": 100000.0,
+                        "aran": (
+                            ITEM_RULES.WARGLAIVE_CHARGE_CAST_RANGE
+                        ),
                         "aare": 150.0,
                         "acdn": 16.0,
                     }
@@ -1051,7 +1069,13 @@ def audit(
                     ):
                         failures.append(f"{name}: missing ranged lifesteal runtime")
                     if lua_data:
-                        failures.extend(lua_runtime_failures(name, script))
+                        failures.extend(
+                            lua_runtime_failures(
+                                name,
+                                script,
+                                item_active,
+                            )
+                        )
                     wgl_start = script.find(
                         "WARGLAIVE OF AZZINOTH - SCRIPTED BARBARIC CHARGE"
                     )
@@ -1132,13 +1156,14 @@ def audit(
                         "SaveEffectHandle(WGL_CHARGE_HT, timerId, 9, chargeEffect)",
                         "DestroyEffect(chargeEffect)",
                         "DemonBoltImpactSilent.mdx",
-                        "real WGL_CHARGE_BASE_DISTANCE = 100.0",
+                        "real WGL_CHARGE_BASE_DISTANCE = 200.0",
                         "real WGL_CHARGE_AGI_MULT = 10.0",
                         "real WGL_CHARGE_MAX_DISTANCE = 1200.0",
                         "set chargeDistance = RMinBJ("
-                        "WGL_CHARGE_MAX_DISTANCE, "
+                        "WGL_CHARGE_MAX_DISTANCE, RMaxBJ("
+                        "WGL_CHARGE_MIN_DISTANCE, "
                         "WGL_CHARGE_BASE_DISTANCE + "
-                        "I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT)",
+                        "I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT))",
                         "real WGL_CHARGE_STEP = 50.0",
                         "real WGL_CHARGE_INTERVAL = 0.05",
                         "real WGL_CHARGE_RADIUS = 150.0",
@@ -1169,15 +1194,14 @@ def audit(
                         "BlzStartUnitAbilityCooldown(u, 'A113', "
                         "cooldownRemaining)",
                         "set u = GetTriggerUnit()",
-                        'IssueImmediateOrder(caster, "stop")',
-                        "BlzStartUnitAbilityCooldown(caster, 'A113', "
-                        "WGL_CHARGE_COOLDOWN)",
-                        "BlzGetUnitAbilityCooldownRemaining(caster, 'A113')",
+                        "if traveled >= chargeDistance then",
+                        "real WGL_CHARGE_WINDUP = 0.20",
                         "function WGL_WindupTick takes",
+                        "call TimerStart(t, WGL_CHARGE_WINDUP, false, "
+                        "function WGL_WindupTick)",
                         "function WGL_CreateAfterimage takes",
                         "function WGL_BreakTreesOnPath takes",
                         'CreateSound("Abilities\\\\Spells\\\\Orc\\\\MirrorImage\\\\MirrorImage.ogg"',
-                        "real WGL_CHARGE_COOLDOWN = 16.0",
                         "TriggerRegisterAnyUnitEventBJ(WGL_CAST_TRIGGER, "
                         "EVENT_PLAYER_UNIT_SPELL_EFFECT)",
                         "set traveled = I2R(step) * WGL_CHARGE_STEP",

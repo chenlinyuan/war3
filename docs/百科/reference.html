@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="CLI 参数、兼容边界、排错与验证范围。">
+  <title>参考与排错 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html">百科首页</a>
+<a href="quick-start.html">快速上手</a>
+<a href="modules.html">功能与依赖</a>
+<a href="talents.html">天赋图鉴</a>
+<a href="equipment.html">神器与装备</a>
+<a href="workshops.html">宝库与工程</a>
+<a href="reference.html" class="is-current" aria-current="page">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="page-intro">
+  <p class="eyebrow">REFERENCE</p>
+  <h1>参数、兼容边界与排错入口</h1>
+  <p class="lead">这里汇总首版百科最常用的参考信息。工具的预检查结果仍然是可构建范围的最终提示。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">兼容边界</p>
+    <h2>先确认目标客户端</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>路线</th><th>面向对象</th><th>能力范围</th></tr></thead>
+      <tbody>
+        <tr><td>Reforged 3.0</td><td>JASS/Lua 单图与战役，包含批量源文件夹</td><td>完整功能路线；具体选项仍由预检查逐项决定。</td></tr>
+        <tr><td>Classic 1.27</td><td>经典版地图</td><td>物品浏览器路线；不支持的功能不会开放。</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">常用 CLI 参数</p>
+    <h2>GUI 选项的命令行对应</h2>
+  </div>
+  <div class="table-wrap">
+    <table class="wide-table">
+      <thead><tr><th>参数</th><th>用途</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>--target-client</code></td><td>选择 reforged / classic</td><td>默认 reforged。</td></tr>
+        <tr><td><code>--source</code> / <code>--output</code></td><td>源文件与成品路径</td><td>单图支持文件，批量构建支持源文件夹。</td></tr>
+        <tr><td><code>--preflight</code></td><td>只输出预检查结果</td><td>不生成成品。</td></tr>
+        <tr><td><code>--new-backpack</code></td><td>开启新背包</td><td>配合 <code>--new-backpack-panels</code> 使用。</td></tr>
+        <tr><td><code>--universal-talents</code></td><td>开启通用天赋</td><td>配合 <code>--talent-tree classic|sealed-artifact-contract</code>。</td></tr>
+        <tr><td><code>--equipment-mode</code></td><td>选择 item / command</td><td>决定主动技能归属。</td></tr>
+        <tr><td><code>--resource-mode</code></td><td>选择工程资源经济</td><td>auto / gold_lumber / gold_only。</td></tr>
+        <tr><td><code>--wild-equipment-drops</code></td><td>单图野怪掉落</td><td>仅对支持的源文件开放。</td></tr>
+        <tr><td><code>--campaign-equipment-drops</code></td><td>战役装备掉落</td><td>按章节规则处理。</td></tr>
+        <tr><td><code>--no-compact</code> / <code>--deep-compact</code></td><td>控制压缩</td><td>默认保留基础压缩；深度压缩按需开启。</td></tr>
+        <tr><td><code>--doctor</code> / <code>--no-doctor</code></td><td>控制 Map Doctor</td><td>默认关闭。</td></tr>
+        <tr><td><code>--no-repair-saves</code></td><td>关闭自动存档修复</td><td>默认开启修复。</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">快速排错</p>
+    <h2>按现象定位</h2>
+  </div>
+  <div class="trouble-list">
+    <details open><summary>功能选项是灰色的</summary><p>先等待预检查完成。源文件类型、脚本语言、客户端路线或旧版数据格式不满足条件时，工具会主动禁用模块。</p></details>
+    <details><summary>找不到“百科”首页</summary><p>确认完整解压了便携版，并存在 <code>docs\百科\index.html</code>。按钮不会联网下载页面；文件缺失时会显示工具期望检查的路径。</p></details>
+    <details><summary>天赋已启用，但树没有出现</summary><p>检查新背包、天赋栏和通用天赋是否同时启用。神器契约和经典树都只是通用天赋的下层方案。</p></details>
+    <details><summary>神器主动技能位置不对</summary><p>核对“装备技能归属”：item 使用装备栏技能，command 使用普通背包并将主动技能放入英雄命令卡。</p></details>
+    <details><summary>地图标题被改写或本地化丢失</summary><p>当前版本优先解析简体中文本地化标题并保留中文名，再添加 ALAS 前缀。若仍有问题，记录源标题、源语言文件和构建日志。</p></details>
+    <details><summary>关闭掉落模型后装备不可见</summary><p>关闭 DE 地面模型可减小体积，但缺少 HD 对应模型的物品可能没有可见地面外观。需要检查掉落模型时保持该选项开启。</p></details>
+  </div>
+</section>
+
+<section class="section-block split-section">
+  <div>
+    <p class="eyebrow">验证边界</p>
+    <h2>静态通过之后还需要什么</h2>
+  </div>
+  <div class="check-grid">
+    <div><strong>工具可以自动完成</strong><p>对象字段、脚本编译、资源依赖、归档结构和部署文件哈希。</p></div>
+    <div><strong>需要使用者进入游戏确认</strong><p>聊天命令是否响应、天赋面板是否打开、技能效果、掉落模型、拾取事件与界面交互。</p></div>
+  </div>
+</section>
+
+<aside class="callout callout-info"><strong>离线百科与版本同步</strong><p>百科由工具源码中的版本信息生成。工具升级后应重新生成页面并随便携版复制，首页页脚会显示当前适用版本与生成日期。</p></aside>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="四翼、完整神器、技能归属、互斥规则与物品浏览器。">
+  <title>神器与装备 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html">百科首页</a>
+<a href="quick-start.html">快速上手</a>
+<a href="modules.html">功能与依赖</a>
+<a href="talents.html">天赋图鉴</a>
+<a href="equipment.html" class="is-current" aria-current="page">神器与装备</a>
+<a href="workshops.html">宝库与工程</a>
+<a href="reference.html">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="page-intro">
+  <p class="eyebrow">EQUIPMENT CODEX</p>
+  <h1>四翼、三件完整神器与两种技能归属</h1>
+  <p class="lead">核心装备既可以由物品浏览器查找，也能作为宝库、合成与掉落系统的产物。主动技能放在哪里由“装备技能归属”决定。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">核心规则</p>
+    <h2>先看归属，再看效果</h2>
+  </div>
+  <div class="compare-grid">
+    <article class="compare-card">
+      <span class="tag tag-green">item · 默认</span><h3>装备栏技能</h3>
+      <p>完整神器位于装备栏，主动能力由装备面板持有。适合新背包与装备栏完整路线。</p>
+    </article>
+    <article class="compare-card">
+      <span class="tag tag-blue">command</span><h3>英雄命令卡技能</h3>
+      <p>普通背包存放神器，主动能力进入英雄命令卡。卸下物品时移除技能，再装备时恢复剩余冷却。</p>
+    </article>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">装备图鉴</p>
+    <h2>搜索名称或对象 ID</h2>
+  </div>
+  <div class="filter-bar">
+    <div class="filter-group" role="group" aria-label="装备类别">
+      <button class="chip is-active" type="button" data-item-filter="all" aria-pressed="true">全部 7</button>
+      <button class="chip" type="button" data-item-filter="wings" aria-pressed="false">四翼 4</button>
+      <button class="chip" type="button" data-item-filter="artifacts" aria-pressed="false">完整神器 3</button>
+    </div>
+    <label class="search-box">
+      <span>搜索</span>
+      <input id="equipment-search" type="search" placeholder="名称 / ID / 效果…">
+    </label>
+    <span class="result-count" id="equipment-count">7 / 7</span>
+  </div>
+  <div class="item-grid" id="equipment-grid"><article class="item-card" data-category="wings" data-search="I100 堕落天使之翼 四翼之一，作为可检索、可添加的核心物品随装备系统注入。 四翼"><div class="item-emblem">I100</div><div class="item-copy"><div class="item-top"><span class="tag">四翼</span><span class="item-id">I100</span></div><h3>堕落天使之翼</h3><p>四翼之一，作为可检索、可添加的核心物品随装备系统注入。</p></div></article><article class="item-card" data-category="wings" data-search="I101 炽天使之翼 四翼之一，参与特定构建档案中的主动与被动效果。 四翼"><div class="item-emblem">I101</div><div class="item-copy"><div class="item-top"><span class="tag">四翼</span><span class="item-id">I101</span></div><h3>炽天使之翼</h3><p>四翼之一，参与特定构建档案中的主动与被动效果。</p></div></article><article class="item-card" data-category="wings" data-search="I102 恶魔之翼 四翼之一，拥有独立的物品说明、模型与能力配置。 四翼"><div class="item-emblem">I102</div><div class="item-copy"><div class="item-top"><span class="tag">四翼</span><span class="item-id">I102</span></div><h3>恶魔之翼</h3><p>四翼之一，拥有独立的物品说明、模型与能力配置。</p></div></article><article class="item-card" data-category="wings" data-search="I104 星魂之力 四翼之一，与另外三件翅膀共同组成完整四翼集合。 四翼"><div class="item-emblem">I104</div><div class="item-copy"><div class="item-top"><span class="tag">四翼</span><span class="item-id">I104</span></div><h3>星魂之力</h3><p>四翼之一，与另外三件翅膀共同组成完整四翼集合。</p></div></article><article class="item-card" data-category="artifacts" data-search="I103 魔神之握（阿克蒙德之手） 以智力成长为核心的完整神器，提供命令卡技能“死亡之指”，默认快捷键 F。 完整神器"><div class="item-emblem">I103</div><div class="item-copy"><div class="item-top"><span class="tag">完整神器</span><span class="item-id">I103</span></div><h3>魔神之握（阿克蒙德之手）</h3><p>以智力成长为核心的完整神器，提供命令卡技能“死亡之指”，默认快捷键 F。</p></div></article><article class="item-card" data-category="artifacts" data-search="I105 霜之哀伤 以力量成长、冰冻与霜冻新星为核心的完整神器，提供命令卡技能，默认快捷键 D。 完整神器"><div class="item-emblem">I105</div><div class="item-copy"><div class="item-top"><span class="tag">完整神器</span><span class="item-id">I105</span></div><h3>霜之哀伤</h3><p>以力量成长、冰冻与霜冻新星为核心的完整神器，提供命令卡技能，默认快捷键 D。</p></div></article><article class="item-card" data-category="artifacts" data-search="I106 埃辛诺斯战刃 以敏捷成长、顺劈与雷霆冲锋为核心的完整神器，提供命令卡技能，默认快捷键 C。 完整神器"><div class="item-emblem">I106</div><div class="item-copy"><div class="item-top"><span class="tag">完整神器</span><span class="item-id">I106</span></div><h3>埃辛诺斯战刃</h3><p>以敏捷成长、顺劈与雷霆冲锋为核心的完整神器，提供命令卡技能，默认快捷键 C。</p></div></article></div>
+  <p class="empty-state" id="equipment-empty" hidden>没有匹配的装备。</p>
+</section>
+
+<aside class="callout callout-warning"><strong>完整神器互斥</strong><p>同一英雄只能携带 I103、I105、I106 中的一件。第二次获得完整神器时，新物品会落到英雄脚边，不会覆盖已装备神器。</p></aside>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">物品浏览器</p>
+    <h2>在游戏内按名称查找</h2>
+  </div>
+  <div class="code-block">
+    <button class="copy-button" type="button">复制</button>
+    <pre><code>search 霜之哀伤
+additem 霜之哀伤</code></pre>
+  </div>
+  <p class="caption">浏览器从实际注入后的对象表建立条目；如果目标地图存在对象 ID 冲突，工具会重分配 ID，并让命令继续引用最终成品中的条目。</p>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">装备来源</p>
+    <h2>浏览器之外还能从哪里获得</h2>
+  </div>
+  <div class="card-grid card-grid-three">
+    <article class="info-card"><h3>天赋与契约</h3><p>经典树第 6 层可直接发放完整神器；神器契约通过封印神器与解封符完成路线。</p></article>
+    <article class="info-card"><h3>宝库与合成</h3><p>六座宝库提供基础物品、进阶配方与神器合成公式；四翼有独立合成路线。</p></article>
+    <article class="info-card"><h3>野怪与敌方英雄</h3><p>开启掉落模块后，按单图或战役范围生成装备掉落；可控制是否导入 DE 地面模型。</p></article>
+  </div>
+</section>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="ALAS 离线改图工具的离线使用说明、功能依赖和内容图鉴。">
+  <title>ALAS 改图工具百科 · ALAS 改图工具百科</title>
+  <link rel="icon" href="assets/crest.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="masthead">
+    <a class="brand" href="index.html" aria-label="返回百科首页">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 13c6-5 14-6 22-3v33c-8-3-16-2-22 3-6-5-14-6-22-3V10c8-3 16-2 22 3Z"/>
+  <path d="M32 13v33M7 8 1 13v31l6-4M57 8l6 5v31l-6-4"/>
+  <path d="M18 24c4-1 8 0 11 2M18 31c4-1 8 0 11 2M35 26c3-2 7-3 11-2M35 33c3-2 7-3 11-2"/>
+</svg>
+      <span><strong>ALAS 改图工具百科</strong><small>离线使用说明与内容图鉴</small></span>
+    </a>
+    <div class="version-badge"><span>适用版本</span><strong>v391</strong><small>2026-12-19</small></div>
+  </header>
+  <div class="site-layout">
+    <aside class="rail">
+      <nav class="side-nav" aria-label="百科页面">
+        <p class="nav-title">百科目录</p>
+        <a href="index.html" class="is-current" aria-current="page">百科首页</a>
+<a href="quick-start.html">快速上手</a>
+<a href="modules.html">功能与依赖</a>
+<a href="talents.html">天赋图鉴</a>
+<a href="equipment.html">神器与装备</a>
+<a href="workshops.html">宝库与工程</a>
+<a href="reference.html">参考与排错</a>
+      </nav>
+      <div class="rail-note">
+        <strong>本地百科</strong>
+        <p>不请求网络资源。可通过工具主界面的“百科”按钮重新打开。</p>
+      </div>
+    </aside>
+    <main class="page-sheet" id="main">
+      
+<section class="hero-panel">
+  <div class="hero-copy">
+    <p class="eyebrow">OFFLINE CODEX · LOCAL FIRST</p>
+    <h1>把一张旧地图，变成一套完整系统。</h1>
+    <p class="lead">这里说明 ALAS 离线改图工具的构建流程、功能依赖和注入内容。所有页面随工具本地打包，不联网，也不需要启动游戏或 World Editor。</p>
+    <div class="hero-actions">
+      <a class="button button-primary" href="quick-start.html">第一次使用：快速上手</a>
+      <a class="button button-quiet" href="modules.html">查看功能依赖</a>
+    </div>
+  </div>
+  <div class="hero-crest" aria-hidden="true">
+    <svg viewBox="0 0 220 220" role="img">
+      <path d="M110 47c20-18 49-21 76-10v103c-28-12-55-8-76 10-21-18-48-22-76-10V37c27-11 56-8 76 10Z"/>
+      <path d="M110 48v102M24 32 1 47v97l23-15M196 32l23 15v97l-23-15"/>
+      <path d="M59 76c12-3 24-1 34 6M59 98c12-3 24-1 34 6M127 82c10-7 22-9 34-6M127 104c10-7 22-9 34-6"/>
+    </svg>
+  </div>
+</section>
+
+<div class="stat-grid">
+  <div class="stat-card"><strong>2</strong><span>客户端路线</span></div><div class="stat-card"><strong>6 层</strong><span>通用天赋树</span></div><div class="stat-card"><strong>4 件</strong><span>核心翅膀</span></div><div class="stat-card"><strong>3 件</strong><span>完整神器</span></div>
+</div>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">从这里开始</p>
+    <h2>按你现在要解决的问题进入</h2>
+    <p>先读操作页再查图鉴；图鉴中的对象 ID 和机制说明放在折叠区，方便普通使用与排障共用。</p>
+  </div>
+  <div class="card-grid card-grid-three">
+    <a class="link-card" href="quick-start.html">
+      <span class="card-index">01</span><h3>我还没构建过</h3>
+      <p>从选源文件、预检查、勾选功能到查看结果，完整走一遍。</p>
+    </a>
+    <a class="link-card" href="talents.html">
+      <span class="card-index">02</span><h3>我想了解天赋</h3>
+      <p>对比经典天赋树与神器契约树，查看六层节点和神器获取路线。</p>
+    </a>
+    <a class="link-card" href="equipment.html">
+      <span class="card-index">03</span><h3>我想了解装备</h3>
+      <p>查看四翼、三件完整神器、技能归属、互斥规则和物品浏览器。</p>
+    </a>
+    <a class="link-card" href="modules.html">
+      <span class="card-index">04</span><h3>不知道选项能不能勾</h3>
+      <p>先看模块依赖：哪些选项必须组合，哪些只对特定源文件开放。</p>
+    </a>
+    <a class="link-card" href="workshops.html">
+      <span class="card-index">05</span><h3>我想了解宝库与工程</h3>
+      <p>查看六座宝库、秘石合成、部署核心和工程终端。</p>
+    </a>
+    <a class="link-card" href="reference.html">
+      <span class="card-index">06</span><h3>构建遇到问题</h3>
+      <p>核对 GUI 与 CLI 参数、兼容边界和常见失败现象。</p>
+    </a>
+  </div>
+</section>
+
+<section class="section-block split-section">
+  <div>
+    <p class="eyebrow">工具主干</p>
+    <h2>一次构建，依次完成四件事</h2>
+  </div>
+  <div class="flow-list">
+    <div class="flow-step"><span>1</span><div><strong>识别源文件</strong><p>判断地图、战役、JASS/Lua 与可用模块。</p></div></div>
+    <div class="flow-step"><span>2</span><div><strong>组合功能</strong><p>按依赖注入背包、天赋、装备、掉落、宝库和脚本。</p></div></div>
+    <div class="flow-step"><span>3</span><div><strong>生成成品</strong><p>一次解包与一次封装，直接写出目标地图或战役。</p></div></div>
+    <div class="flow-step"><span>4</span><div><strong>静态校验</strong><p>可选压缩、Map Doctor 与默认存档修复。</p></div></div>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-heading">
+    <p class="eyebrow">适用边界</p>
+    <h2>先看客户端，再看功能</h2>
+  </div>
+  <div class="compare-grid">
+    <article class="compare-card">
+      <span class="tag tag-green">完整路线</span>
+      <h3>Reforged 3.0</h3>
+      <p>支持当前完整功能：新背包、通用天赋、神器契约、装备、掉落、宝库、合成与工程终端。</p>
+    </article>
+    <article class="compare-card">
+      <span class="tag tag-gold">精简路线</span>
+      <h3>Classic 1.27</h3>
+      <p>以经典版物品浏览器为主。预检查中未开放的模块不会出现在可构建选项里。</p>
+    </article>
+  </div>
+</section>
+
+    </main>
+  </div>
+  <footer class="site-footer">
+    <span>ALAS 离线改图工具 · 百科 v391</span>
+    <span>生成日期 2026-12-19 · 静态离线页面</span>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

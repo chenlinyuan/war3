@@ -166,7 +166,6 @@ def _render_hand_text(cfg, source_text, skill_line, soul_line):
     if _has_artifact_header(body):
         sections.append("|cffff8c00神器|r")
     sections.append(stats)
-    sections.append(ITEM_ACTIVE_COLOR + "死亡之指：秒杀目标单位。|r")
     bash = hand.get("bash")
     chance = int(common.get("hand_bash_chance", 0) or 0)
     if bash and chance > 0:
@@ -185,7 +184,6 @@ def _render_hand_text(cfg, source_text, skill_line, soul_line):
         )
     if soul_line:
         sections.append(soul_line)
-    sections.append(skill_line)
     result = "|n".join(sections)
     if lore:
         result += "|n|n" + lore
@@ -235,7 +233,6 @@ def _canonical_hand_text(text, skill_line, soul_line, keep_lore):
     if base_lines:
         stats = "，".join(line.rstrip("。") for line in base_lines)
         sections.append(stats.rstrip("，") + "。")
-    sections.append(ITEM_ACTIVE_COLOR + "死亡之指：秒杀目标单位。|r")
     for label in ("重击", "掠夺"):
         if effects[label]:
             effect_text = "".join(effects[label])
@@ -244,7 +241,6 @@ def _canonical_hand_text(text, skill_line, soul_line, keep_lore):
             )
     if soul_line:
         sections.append(soul_line)
-    sections.append(skill_line)
     result = "|n".join(section for section in sections if section)
     if lore:
         result += "|n|n" + lore

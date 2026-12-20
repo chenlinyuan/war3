@@ -40,6 +40,12 @@ def _write_campaign(path: Path, chapter: bytes) -> None:
 
 
 class CampaignMetadataTests(unittest.TestCase):
+    def test_title_map_is_not_an_injectable_chapter(self) -> None:
+        self.assertEqual(
+            C.cinematic_chapter_reason("JF00Title.w3x"),
+            "chapter filename contains 'title'",
+        )
+
     def test_order_chapter_names_uses_authored_order(self) -> None:
         names = ["c.w3m", "a.w3x", "b.w3x"]
         ordered = C.order_chapter_names(

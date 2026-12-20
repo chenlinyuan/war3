@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Desktop front-end for the maintained KK/KKWE campaign converter."""
+"""Desktop front-end for the maintained KK/KKWE map converter."""
 from __future__ import annotations
 
 import json
@@ -31,6 +31,7 @@ SETTINGS = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "KKSingleplayerTo
 CAMPAIGN_CACHE = SETTINGS.with_name("campaign-cache.json")
 DZ_DIR = Path(r"H:\Games\War3\Campaigns\dz")
 DEPLOY_DIR = DZ_DIR.parent
+MAPS_DIR = DEPLOY_DIR.parent / "Maps"
 PROGRESS = re.compile(r"\[(?P<name>[^\]]+)\s+(?P<done>\d+)/(?P<total>\d+)\]\s*(?P<chapter>.+)")
 WAR3_COLOR_TAG = re.compile(r"\|c[0-9a-fA-F]{8}|\|r", re.I)
 CAMPAIGN_SCAN_DELAY_MS = 250
@@ -47,7 +48,11 @@ TARGET_LABELS = {
 
 
 def format_campaign_preview(payload: Mapping[str, object]) -> tuple[str, str]:
-    title = WAR3_COLOR_TAG.sub("", str(payload.get("title") or "未命名战役")).strip()
+    is_map = str(payload.get("kind") or "") == "map"
+    title = WAR3_COLOR_TAG.sub(
+        "",
+        str(payload.get("title") or ("未命名地图" if is_map else "未命名战役")),
+    ).strip()
     author = WAR3_COLOR_TAG.sub("", str(payload.get("author") or "未知")).strip()
     filename = str(payload.get("filename") or "未知文件").strip()
     hm3w_title = WAR3_COLOR_TAG.sub(
@@ -57,15 +62,30 @@ def format_campaign_preview(payload: Mapping[str, object]) -> tuple[str, str]:
     chapter_count = payload.get("chapter_count", 0)
     source_sha256 = str(payload.get("source_sha256") or "").strip()
 
-    details = [
-        "作者：%s    章节：%s" % (author, chapter_count),
-    ]
+    if is_map:
+        details = ["作者：%s    类型：单张地图" % author]
+    else:
+        details = ["作者：%s    章节：%s" % (author, chapter_count)]
     if hm3w_title and hm3w_title.casefold() != title.casefold():
         details.append("平台标题：%s" % hm3w_title)
     details.append("源文件：%s" % filename)
     if source_sha256:
         details.append("SHA-256：%s" % source_sha256)
-    return "战役名称：%s" % title, "    ".join(details)
+    label = "地图名称" if is_map else "战役名称"
+    return "%s：%s" % (label, title), "    ".join(details)
+
+
+def is_supported_source_path(path: Path) -> bool:
+    return path.suffix.casefold() in CATALOG.SOURCE_SUFFIXES
+
+
+def automatic_output_directory(paths: list[Path]) -> Path | None:
+    """Prefer the game Maps directory for a pure standalone-map batch."""
+    if not paths:
+        return None
+    if all(path.suffix.casefold() in CATALOG.MAP_SUFFIXES for path in paths):
+        return MAPS_DIR if MAPS_DIR.is_dir() else None
+    return DEPLOY_DIR if DEPLOY_DIR.is_dir() else None
 
 
 def run_hidden(arguments: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
@@ -147,7 +167,7 @@ def initial_source() -> str:
     configured = str(load_settings().get("source", "") or "")
     if configured and Path(configured).exists():
         configured_path = Path(configured).resolve()
-        if configured_path.is_file() and configured_path.suffix.casefold() == ".w3n":
+        if configured_path.is_file() and is_supported_source_path(configured_path):
             return str(configured_path.parent)
         return str(configured_path)
     if DZ_DIR.is_dir():
@@ -194,7 +214,7 @@ class App(tk.Tk):
         configured_source = Path(str(saved_settings.get("source", "") or ""))
         if (
             configured_source.is_file()
-            and configured_source.suffix.casefold() == ".w3n"
+            and is_supported_source_path(configured_source)
         ):
             selected_campaigns.append(str(configured_source.resolve()))
         self.saved_selection = {
@@ -215,9 +235,11 @@ class App(tk.Tk):
         )
         self.status_var = tk.StringVar(value="就绪")
         self.chapter_var = tk.StringVar(value="")
-        self.campaign_list_status_var = tk.StringVar(value="尚未扫描战役目录")
-        self.campaign_name_var = tk.StringVar(value="尚未选择战役")
-        self.campaign_details_var = tk.StringVar(value="选择战役目录后，从下方列表勾选需要的地图。")
+        self.campaign_list_status_var = tk.StringVar(value="尚未扫描地图 / 战役目录")
+        self.campaign_name_var = tk.StringVar(value="尚未选择地图 / 战役")
+        self.campaign_details_var = tk.StringVar(
+            value="选择目录后，从下方列表勾选需要的地图或战役。"
+        )
 
         self._build_ui()
         self._source_changed()
@@ -232,27 +254,31 @@ class App(tk.Tk):
         outer = ttk.Frame(self, padding=10)
         outer.pack(fill="both", expand=True)
 
-        title = ttk.Label(outer, text="KK / KKWE 战役单机化", font=("Microsoft YaHei UI", 15, "bold"))
+        title = ttk.Label(
+            outer,
+            text="KK / KKWE 地图单机化",
+            font=("Microsoft YaHei UI", 15, "bold"),
+        )
         title.grid(row=0, column=0, columnspan=4, sticky="w")
         subtitle = ttk.Label(
             outer,
-            text="从平台原版重新提取、还原脚本并做静态校验；不会启动游戏或编辑器。",
+            text="支持战役（.w3n）与单张地图（.w3x/.w3m）；静态转换，不会启动游戏或编辑器。",
             foreground="#555555",
         )
         subtitle.grid(row=1, column=0, columnspan=4, sticky="w", pady=(1, 7))
 
-        ttk.Label(outer, text="源战役 / 目录").grid(row=2, column=0, sticky="w")
+        ttk.Label(outer, text="源地图 / 战役 / 目录").grid(row=2, column=0, sticky="w")
         self.source_entry = ttk.Entry(outer, textvariable=self.source_var)
         self.source_entry.grid(row=3, column=0, columnspan=2, sticky="ew", padx=(0, 8), pady=(4, 0))
         self.source_var.trace_add("write", lambda *_args: self._source_changed())
-        ttk.Button(outer, text="选择战役目录...", command=self._pick_directory).grid(
+        ttk.Button(outer, text="选择目录...", command=self._pick_directory).grid(
             row=3, column=2, sticky="ew", padx=(0, 8)
         )
-        ttk.Button(outer, text="选择单个 W3N...", command=self._pick_file).grid(
+        ttk.Button(outer, text="选择单个地图/战役...", command=self._pick_file).grid(
             row=3, column=3, sticky="ew"
         )
 
-        campaign_list = ttk.LabelFrame(outer, text="战役列表", padding=6)
+        campaign_list = ttk.LabelFrame(outer, text="地图 / 战役列表", padding=6)
         campaign_list.grid(row=4, column=0, columnspan=4, sticky="nsew", pady=(6, 0))
         list_toolbar = ttk.Frame(campaign_list)
         list_toolbar.grid(row=0, column=0, sticky="ew")
@@ -279,8 +305,8 @@ class App(tk.Tk):
             height=11,
         )
         headings = {
-            "title": ("战役名称", 280),
-            "chapters": ("章节", 70),
+            "title": ("地图 / 战役名称", 280),
+            "chapters": ("类型 / 章节", 80),
             "size": ("大小", 90),
             "modified": ("修改时间", 125),
             "status": ("状态", 100),
@@ -324,7 +350,7 @@ class App(tk.Tk):
             lambda _event: self._select_all_campaigns(),
         )
 
-        preview = ttk.LabelFrame(outer, text="已选战役", padding=(7, 4))
+        preview = ttk.LabelFrame(outer, text="已选地图 / 战役", padding=(7, 4))
         preview.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(6, 0))
         ttk.Label(
             preview,
@@ -376,7 +402,7 @@ class App(tk.Tk):
         ).grid(row=0, column=4, sticky="w", padx=(18, 0))
         ttk.Checkbutton(
             options,
-            text="只提取章节",
+            text="只提取原图/章节",
             variable=self.extract_only_var,
         ).grid(row=1, column=0, sticky="w", pady=(5, 0))
         ttk.Checkbutton(
@@ -444,20 +470,26 @@ class App(tk.Tk):
         self._update_campaign_actions()
 
         if source is None or not source.exists():
-            self.campaign_list_status_var.set("尚未扫描战役目录")
-            self.campaign_name_var.set("尚未选择战役")
-            self.campaign_details_var.set("选择战役目录后，从下方列表勾选需要的地图。")
+            self.campaign_list_status_var.set("尚未扫描地图 / 战役目录")
+            self.campaign_name_var.set("尚未选择地图 / 战役")
+            self.campaign_details_var.set(
+                "选择目录后，从下方列表勾选需要的地图或战役。"
+            )
             return
-        if not source.is_dir() and source.suffix.lower() != ".w3n":
-            self.campaign_name_var.set("所选文件不是 W3N 战役")
+        if not source.is_dir() and not is_supported_source_path(source):
+            self.campaign_name_var.set("所选文件不是地图或战役")
             self.campaign_details_var.set("源文件：%s" % source.name)
-            self.campaign_list_status_var.set("请选择目录或 .w3n 文件")
+            self.campaign_list_status_var.set("请选择目录或 .w3n/.w3x/.w3m 文件")
             return
 
         self.scan_source_root = source.parent if source.is_file() else source
-        self.campaign_list_status_var.set("正在扫描 W3N 并读取战役名称…")
-        self.campaign_name_var.set("正在加载战役列表")
-        self.campaign_details_var.set("先显示文件列表，再在后台逐个读取战役名称。")
+        self.campaign_list_status_var.set(
+            "正在扫描地图 / 战役并读取名称…"
+        )
+        self.campaign_name_var.set("正在加载列表")
+        self.campaign_details_var.set(
+            "先显示文件列表，再在后台逐个读取名称。"
+        )
         self.scan_after_id = self.after(
             CAMPAIGN_SCAN_DELAY_MS,
             lambda: self._start_campaign_scan(source, generation),
@@ -485,7 +517,7 @@ class App(tk.Tk):
 
     def _scan_campaign_source(self, source: Path, generation: int) -> None:
         try:
-            files = CATALOG.discover_campaign_files(
+            files = CATALOG.discover_source_files(
                 source,
                 excluded_directories=CAMPAIGN_EXCLUDED_DIRS,
             )
@@ -630,7 +662,7 @@ class App(tk.Tk):
             )
             suffix = "，%d 个读取失败" % failed if failed else ""
             self.campaign_list_status_var.set(
-                "扫描完成：%d 个战役%s" % (count, suffix)
+                "扫描完成：%d 个地图 / 战役%s" % (count, suffix)
             )
         save_campaign_cache(self.campaign_cache)
         if not self.campaign_tree.selection():
@@ -659,8 +691,10 @@ class App(tk.Tk):
     def _campaign_selection_changed(self) -> None:
         paths = self._selected_campaign_paths()
         if not paths:
-            self.campaign_name_var.set("尚未选择战役")
-            self.campaign_details_var.set("从上方列表选择一个或多个战役。")
+            self.campaign_name_var.set("尚未选择地图 / 战役")
+            self.campaign_details_var.set(
+                "从上方列表选择一个或多个地图或战役。"
+            )
             self._update_campaign_actions()
             return
         if len(paths) == 1:
@@ -671,7 +705,7 @@ class App(tk.Tk):
                 self.campaign_name_var.set(name)
                 self.campaign_details_var.set(details)
             else:
-                self.campaign_name_var.set("无法读取战役信息")
+                self.campaign_name_var.set("无法读取地图 / 战役信息")
                 self.campaign_details_var.set(
                     "文件：%s\n%s"
                     % (paths[0].name, row.get("error") or "后台读取失败")
@@ -686,12 +720,28 @@ class App(tk.Tk):
                 )
                 for path in paths
             ]
-            self.campaign_name_var.set("已选择 %d 个战役" % len(paths))
+            self.campaign_name_var.set(
+                "已选择 %d 个地图 / 战役" % len(paths)
+            )
             self.campaign_details_var.set(
                 "将按列表顺序逐个处理：\n" + "\n".join(names[:8])
                 + ("\n…" if len(names) > 8 else "")
             )
+        self._update_automatic_output(paths)
         self._update_campaign_actions()
+
+    def _update_automatic_output(self, paths: list[Path]) -> None:
+        current = self.output_var.get().strip()
+        automatic_values = {
+            str(DEPLOY_DIR).casefold(),
+            str(MAPS_DIR).casefold(),
+            "",
+        }
+        if current.casefold() not in automatic_values:
+            return
+        target = automatic_output_directory(paths)
+        if target is not None:
+            self.output_var.set(str(target))
 
     def _update_campaign_actions(self) -> None:
         if not hasattr(self, "start_button"):
@@ -718,9 +768,14 @@ class App(tk.Tk):
             initial = initial.parent
         selected = filedialog.askopenfilename(
             parent=self,
-            title="选择 KK 战役",
+            title="选择 KK 地图或战役",
             initialdir=str(initial if initial.is_dir() else DZ_DIR),
-            filetypes=[("Warcraft III Campaign", "*.w3n"), ("All files", "*.*")],
+            filetypes=[
+                ("KK 地图或战役", "*.w3n *.w3x *.w3m"),
+                ("Warcraft III Campaign", "*.w3n"),
+                ("Warcraft III Map", "*.w3x *.w3m"),
+                ("All files", "*.*"),
+            ],
         )
         if selected:
             self.source_var.set(selected)
@@ -729,7 +784,11 @@ class App(tk.Tk):
         initial = Path(self.source_var.get()) if self.source_var.get() else DZ_DIR
         if initial.is_file():
             initial = initial.parent
-        selected = filedialog.askdirectory(parent=self, title="选择包含 W3N 的目录", initialdir=str(initial))
+        selected = filedialog.askdirectory(
+            parent=self,
+            title="选择包含地图或战役的目录",
+            initialdir=str(initial),
+        )
         if selected:
             self.source_var.set(selected)
 
@@ -743,11 +802,19 @@ class App(tk.Tk):
             return
         selected_paths = self._selected_campaign_paths()
         if not selected_paths:
-            messagebox.showerror("未选择战役", "请先从战役列表中选择至少一个 W3N。", parent=self)
+            messagebox.showerror(
+                "未选择地图或战役",
+                "请先从列表中选择至少一个地图或战役。",
+                parent=self,
+            )
             return
         source = Path(self.source_var.get().strip()).resolve()
         if not source.exists():
-            messagebox.showerror("路径无效", "源战役或目录不存在。", parent=self)
+            messagebox.showerror(
+                "路径无效",
+                "源地图、战役或目录不存在。",
+                parent=self,
+            )
             return
         if not PYTHON.is_file() or not CONVERTER.is_file():
             messagebox.showerror("工具不完整", "Python 环境或底层转换器不存在。", parent=self)
@@ -758,7 +825,7 @@ class App(tk.Tk):
         arguments = [str(PYTHON), "-u", str(CONVERTER), str(command_source)]
         if len(selected_paths) > 1:
             for path in selected_paths:
-                arguments.extend(["--campaign-file", str(path)])
+                arguments.extend(["--source-file", str(path)])
         output = self.output_var.get().strip()
         if output:
             arguments.extend(["--output-dir", output])
@@ -868,7 +935,7 @@ class App(tk.Tk):
             )
         stripped = line.strip()
         if stripped.startswith("Repacking"):
-            self.status_var.set("正在重新打包战役")
+            self.status_var.set("正在重新打包")
             self.chapter_var.set("")
         elif stripped.startswith("Published:"):
             self.status_var.set("静态校验通过，正在发布")
@@ -882,7 +949,11 @@ class App(tk.Tk):
             self.status_var.set("完成")
             self.chapter_var.set("")
             self._append_log("\n转换完成。\n")
-            messagebox.showinfo("转换完成", "单机版战役已生成并通过静态校验。", parent=self)
+            messagebox.showinfo(
+                "转换完成",
+                "单机版地图 / 战役已生成并通过静态校验。",
+                parent=self,
+            )
         elif self.stopping:
             self.status_var.set("已停止")
             self._append_log("\n用户停止了转换。\n")

@@ -35,6 +35,12 @@ $WingSource = Join-Path $Root "maps\_wing_src"
 if (-not (Test-Path -LiteralPath $WingSource -PathType Container)) {
     throw "Required wing asset directory not found: $WingSource"
 }
+$EncyclopediaFolder = -join @([char]0x767E, [char]0x79D1)
+$EncyclopediaSource = Join-Path (Join-Path $Root "docs") $EncyclopediaFolder
+$EncyclopediaIndex = Join-Path $EncyclopediaSource "index.html"
+if (-not (Test-Path -LiteralPath $EncyclopediaIndex -PathType Leaf)) {
+    throw "Required encyclopedia page not found: $EncyclopediaIndex"
+}
 
 $PyArgs = @(
     "-m", "PyInstaller",
@@ -62,6 +68,16 @@ if (-not (Test-Path -LiteralPath $WorkerExe)) {
 Copy-Item -LiteralPath $WorkerExe -Destination $CliExe -Force
 Copy-Item -LiteralPath (Join-Path $AppDir "README.md") `
     -Destination (Join-Path $Dist "$Name\README.md") -Force
+$DocsDestination = Join-Path $Dist "$Name\docs"
+New-Item -ItemType Directory -Path $DocsDestination -Force | Out-Null
+Copy-Item -LiteralPath $EncyclopediaSource `
+    -Destination $DocsDestination -Recurse -Force
+$PackagedEncyclopediaIndex = Join-Path $DocsDestination (
+    $EncyclopediaFolder + "\index.html"
+)
+if (-not (Test-Path -LiteralPath $PackagedEncyclopediaIndex -PathType Leaf)) {
+    throw "Packaged encyclopedia page is missing: $PackagedEncyclopediaIndex"
+}
 
 Get-Item -LiteralPath $Exe, $WorkerExe |
     Select-Object FullName, Length, LastWriteTime

@@ -335,6 +335,22 @@ class ObjectCopyLayoutTests(unittest.TestCase):
                 item_synthesis=True,
             )
         }
+        lua_abilities = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_entries(
+                artifact_contract=True,
+                item_synthesis=True,
+                native_frost_nova=True,
+            )
+        }
+        lua_items = {
+            str(entry["new"]): entry_fields(entry)
+            for entry in TALENT.build_item_entries(
+                artifact_contract=True,
+                item_synthesis=True,
+                native_frost_nova=True,
+            )
+        }
 
         for ident in TALENT.SEALED_ARTIFACT_IDS:
             self.assertEqual(items[ident]["utub"], items[ident]["ides"])
@@ -346,24 +362,39 @@ class ObjectCopyLayoutTests(unittest.TestCase):
             self.assertNotIn("，|n", text)
             self.assertNotIn("；|n", text)
 
-        self.assertIn(
-            "死亡之指：对英雄造成智力×5伤害；"
-            "对非英雄造成智力×10伤害。",
-            items["I107"]["utub"],
-        )
+        self.assertNotIn("死亡之指：", items["I107"]["utub"])
         self.assertIn(
             "裂波：普通攻击有15%概率触发，攻击英雄时为30%，"
             "暴击时为30%；对路径上的敌人造成50点基础伤害，"
             "并额外造成敏捷×50%的伤害。",
             items["I108"]["utub"],
         )
+        self.assertNotIn("雷霆冲锋：", items["I108"]["utub"])
+        self.assertNotIn("不会触发命中叠层", items["I108"]["utub"])
+        self.assertNotIn("霜冻新星：向敌方单位", items["I109"]["utub"])
         self.assertIn(
-            "霜冻新星：普通攻击有15%概率触发，"
+            "霜寒余波：普通攻击有15%概率触发，"
+            "攻击英雄时为30%，暴击时为30%；"
             "对250范围内敌人造成50+力量×2伤害，并减速4秒。",
             items["I109"]["utub"],
         )
+        self.assertEqual(
+            lua_items["I109"]["utub"],
+            lua_items["I109"]["ides"],
+        )
+        self.assertIn(
+            "对250范围内敌人造成50点伤害并减速4秒。",
+            lua_items["I109"]["utub"],
+        )
+        self.assertNotIn("力量×2", lua_items["I109"]["utub"])
+        self.assertEqual(
+            entry_fields(lua_abilities["A18A"])["aub1"],
+            "普通攻击有15%概率触发，攻击英雄时为30%，暴击时为30%；"
+            "对250范围内敌人造成50点伤害并减速4秒。",
+        )
         for ident in (
             "A18C", "A180", "A18A", "A185",
+            "A190", "A191", "A194",
             TALENT.CONTRACT_SEALED_LIFE_ID,
             TALENT.CONTRACT_SEALED_MANA_ID,
             TALENT.CONTRACT_SEALED_ALL_STATS_ID,
@@ -506,6 +537,16 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         self.assertNotIn("|n", WGL.JUDGMENT_DESCRIPTION)
         self.assertNotIn("|n", WGL.CHARGE_DESCRIPTION)
         self.assertNotIn("|n", ITEM.WARGLAIVE_CHARGE_DESCRIPTION)
+        expected_charge = (
+            "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。"
+            "冲锋距离为200+敏捷×10，最低600，最高1200。"
+            "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
+        )
+        self.assertEqual(WGL.CHARGE_DESCRIPTION, expected_charge)
+        self.assertEqual(
+            ITEM.WARGLAIVE_CHARGE_DESCRIPTION,
+            expected_charge,
+        )
 
         self.assertEqual(
             ITEM.FROSTMOURNE_ITEM_TOOLTIP,
@@ -513,9 +554,15 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         )
         self.assertIn(
             "霜冻新星：普通攻击有30%概率触发，"
-            "对250范围内敌人造成100点伤害，"
-            "主目标额外受到50点伤害并减速4秒。",
+            "攻击英雄时为45%，暴击时为45%；"
+            "对主目标造成150点伤害，"
+            "对250范围内其他敌人造成100点伤害，并减速4秒。",
             ITEM.FROSTMOURNE_ITEM_TOOLTIP,
+        )
+        self.assertNotIn("力量×2", ITEM.FROSTMOURNE_ITEM_TOOLTIP)
+        self.assertNotIn("装备后获得技能", ITEM.FROSTMOURNE_ITEM_TOOLTIP)
+        self.assertNotIn(
+            "装备后获得技能", ITEM.WARGLAIVE_ITEM_TOOLTIP
         )
         self.assertNotIn("|n", ITEM.FROSTMOURNE_ACTIVE_TOOLTIP)
         for token in ("冷却", "耗魔", "魔法消耗"):

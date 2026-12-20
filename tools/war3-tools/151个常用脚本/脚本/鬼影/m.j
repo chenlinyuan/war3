@@ -1,1 +1,0 @@
-call SYR_GY()

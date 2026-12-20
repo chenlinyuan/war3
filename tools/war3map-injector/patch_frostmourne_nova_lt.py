@@ -65,8 +65,8 @@ def nova_mods():
         ["acdn", 2, 1, 0, 0.0],
         ["amcs", 0, 1, 0, 0],
         ["aare", 2, 1, 0, 250.0],
-        ["Ufn1", 2, 1, 1, 50.0],
-        ["Ufn2", 2, 1, 2, 100.0],
+        ["Ufn1", 2, 1, 1, 100.0],
+        ["Ufn2", 2, 1, 2, 150.0],
         ["atar", 3, 1, 0, "ground,air,organic,enemy,neutral"],
         ["adur", 2, 1, 0, 4.0],
         ["ahdu", 2, 1, 0, 4.0],
@@ -111,8 +111,8 @@ def assert_ability(data):
         "amcs": 0,
         "acdn": 0.0,
         "aare": 250.0,
-        "Ufn1": 50.0,
-        "Ufn2": 100.0,
+        "Ufn1": 100.0,
+        "Ufn2": 150.0,
     }
     for field_id, value in expected.items():
         if abs(float(mods[field_id]) - float(value)) > 0.0001:

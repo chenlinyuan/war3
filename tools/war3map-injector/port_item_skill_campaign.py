@@ -1547,8 +1547,8 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
             )
     if charge[1] != "ANcl":
         raise SystemExit("A113 base must be ANcl, got %r" % charge[1])
-    if decode_value(charge_fields.get("aord", b"")) != "channel":
-        raise SystemExit("A113 must use the channel order")
+    if decode_value(charge_fields.get("aord", b"")) != "wglcharge":
+        raise SystemExit("A113 must use the wglcharge order")
     if decode_value(charge_fields.get("abuf", b"")) != "":
         raise SystemExit("A113 must not reference native charge buffs")
     for ident in ("A110", "A111", "A112", "A114", "A116"):
@@ -2480,7 +2480,7 @@ def validate_managed_chapter_objects(
                 % (ident, fields.get("aite"), expected_aite)
             )
     charge_order = field_values(abilities["A113"][1], "aord")[-1]
-    expected_charge_order = "channel"
+    expected_charge_order = "wglcharge"
     if charge_order != expected_charge_order:
         raise SystemExit(
             "A113.aord=%r, expected %s"
@@ -2494,15 +2494,15 @@ def validate_managed_chapter_objects(
         "Ncl2": 2,
         "Ncl3": 1,
         "Ncl4": 1.16,
-        "Ncl5": 1,
+        "Ncl5": 0,
     }.items():
         if abs(float(charge_fields.get(field_id, -1)) - expected) > 0.0001:
             raise SystemExit(
                 "A113.%s=%r, expected %r"
                 % (field_id, charge_fields.get(field_id), expected)
             )
-    if field_values(abilities["A113"][1], "Ncl6")[-1] != "channel":
-        raise SystemExit("A113.Ncl6 must use channel")
+    if field_values(abilities["A113"][1], "Ncl6")[-1] != "wglcharge":
+        raise SystemExit("A113.Ncl6 must use wglcharge")
     validate_charge_cast_range(charge_fields)
     if "A190" in abilities:
         sealed_charge = abilities["A190"]
@@ -2535,7 +2535,7 @@ def validate_managed_chapter_objects(
             "Ncl2": 2,
             "Ncl3": 1,
             "Ncl4": 1.16,
-            "Ncl5": 1,
+            "Ncl5": 0,
         }.items():
             actual = sealed_charge_fields.get(field_id)
             if actual is None or abs(float(actual) - expected) > 0.0001:

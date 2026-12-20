@@ -2512,7 +2512,7 @@ class OfflineBuilder:
                             charge_order = charge_order.decode(
                                 "utf-8", "replace"
                             )
-                        expected_charge_order = "channel"
+                        expected_charge_order = "wglcharge"
                         if charge_order != expected_charge_order:
                             raise OfflineToolError(
                                 "%s: A113.aord=%r, expected %s"
@@ -2527,7 +2527,7 @@ class OfflineBuilder:
                             "Ncl2": 2,
                             "Ncl3": 1,
                             "Ncl4": 1.16,
-                            "Ncl5": 1,
+                            "Ncl5": 0,
                         }.items():
                             actual = float(
                                 charge_fields.get(field_id, -1)
@@ -2547,9 +2547,9 @@ class OfflineBuilder:
                             channel_order = channel_order.decode(
                                 "utf-8", "replace"
                             )
-                        if channel_order != "channel":
+                        if channel_order != "wglcharge":
                             raise OfflineToolError(
-                                "%s: A113.Ncl6 must use channel" % name
+                                "%s: A113.Ncl6 must use wglcharge" % name
                             )
                         if abs(
                             float(charge_fields.get("aran", -1))

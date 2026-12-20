@@ -594,6 +594,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         sealed_charge = fields(self.contract_entries["A190"])
         self.assertEqual(sealed_charge["aord"], "wglsealedcharge")
+        self.assertEqual(sealed_charge["Ncl5"], 0)
         self.assertEqual(sealed_charge["Ncl6"], "wglsealedcharge")
         self.assertEqual(sealed_charge["aran"], 800.0)
         self.assertEqual(sealed_charge["aare"], 150.0)
@@ -969,15 +970,23 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         self.assertNotIn("BlzAdjustUnitAbilityCooldownRemaining", warglaive)
         self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", warglaive)
-        self.assertNotIn(
+        order_handler = warglaive[
+            warglaive.index("function WGL_OnChargeOrder takes"):
+            warglaive.index("function WGL_OnCharge takes")
+        ]
+        self.assertIn(
             'IssueImmediateOrder(caster, "stop")',
-            warglaive,
+            order_handler,
         )
         self.assertIn(
             "if WGL_IsRouteMode(terrainMode) then",
             warglaive,
         )
-        self.assertIn("elseif traveled >= chargeDistance then", warglaive)
+        self.assertIn(
+            "elseif traveled >= chargeDistance or "
+            "blockedByStructure or blockedByTree then",
+            warglaive,
+        )
         warglaive_globals = (
             ROOT / "scripts" / "warglaive" / "g.j"
         ).read_text(encoding="utf-8")

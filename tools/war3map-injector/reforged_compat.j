@@ -234,6 +234,9 @@ endfunction
 function BlzSetUnitAttackCooldown takes unit whichUnit, real cooldown, integer weaponIndex returns nothing
 endfunction
 
+function BlzSetUnitFacingEx takes unit whichUnit, real facingAngle returns nothing
+endfunction
+
 function BlzIsUnitInvulnerable takes unit whichUnit returns boolean
     return false
 endfunction
@@ -245,6 +248,9 @@ function BlzUnitDisableAbility takes unit whichUnit, integer abilId, boolean fla
 endfunction
 
 function BlzStartUnitAbilityCooldown takes unit whichUnit, integer abilCode, real cooldown returns nothing
+endfunction
+
+function BlzEndUnitAbilityCooldown takes unit whichUnit, integer abilCode returns nothing
 endfunction
 
 function BlzGetAbilityCooldown takes integer abilId, integer level returns real

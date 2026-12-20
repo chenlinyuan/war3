@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -220,6 +221,55 @@ def real_mod(field: str, value: float):
     return (field, 1, 0, 0, value, b"\0\0\0\0")
 
 
+def _model_charge_animation(model: str, game: object) -> str:
+    try:
+        data = game.casc.read_wc3(model)
+    except Exception:
+        return "spell"
+    if not data or data[:4] != b"MDLX":
+        return "spell"
+    names = set()
+    pos = 4
+    while pos + 8 <= len(data):
+        tag = data[pos:pos + 4]
+        size = struct.unpack_from("<I", data, pos + 4)[0]
+        if pos + 8 + size > len(data):
+            break
+        body = data[pos + 8:pos + 8 + size]
+        pos += 8 + size
+        if tag != b"SEQS":
+            continue
+        for offset in range(0, len(body) - 131, 132):
+            name = (
+                body[offset:offset + 80]
+                .split(b"\0", 1)[0]
+                .decode("latin1", "replace")
+                .strip()
+                .lower()
+            )
+            if name:
+                names.add(name)
+        break
+
+    def has(prefix: str) -> bool:
+        return any(
+            name == prefix
+            or name.startswith(prefix + " ")
+            or name.startswith(prefix + " -")
+            for name in names
+        )
+
+    if has("spell"):
+        return "spell"
+    if has("attack slam"):
+        return "attack slam"
+    if has("attack"):
+        return "attack"
+    if has("stand ready"):
+        return "stand ready"
+    return "stand"
+
+
 def prepare_trail_dummies(
     work: Path,
     object_source: Path,
@@ -260,6 +310,8 @@ def prepare_trail_dummies(
 
     mapping = {}
     alternate_animations = {}
+    charge_animations = {}
+    animation_cache = {}
     entries = []
     for hero_id, dummy_id in zip(sorted(hero_models), allocated):
         model, scale, visual_fields = hero_models[hero_id]
@@ -270,14 +322,18 @@ def prepare_trail_dummies(
         ]
         for field, value in visual_fields:
             mods.append(text_mod(field, value))
+        # Hero models carry FPT footprint events that walk animations trigger.
+        # Keep trail dummies hovering in a stand pose without any ground splat
+        # or unit shadow so afterimages cannot leave extra footprints.
         mods.extend([
-            text_mod("umvt", "foot"),
+            text_mod("umvt", "hover"),
             int_mod("umvs", 0),
             real_mod("umvh", 0.0),
             int_mod("ufoo", 0),
             text_mod("utyp", ""),
             text_mod("uabi", "Aloc,Avul"),
             real_mod("ucol", 0.0),
+            text_mod("uubs", ""),
             text_mod("ushu", ""),
             real_mod("ushw", 0.0),
             real_mod("ushh", 0.0),
@@ -288,6 +344,12 @@ def prepare_trail_dummies(
         alternate_animations[hero_id] = (
             1 if _uses_alternate_animation(visual_fields) else 0
         )
+        model_key = model.casefold()
+        if model_key not in animation_cache:
+            animation_cache[model_key] = _model_charge_animation(
+                model, game
+            )
+        charge_animations[hero_id] = animation_cache[model_key]
     w3u_path = out_dir / "trail_dummy_units.w3u"
     w3u_path.write_bytes(DOBJ.write_objects_bytes(2, entries, False))
     table_path = out_dir / "warglaive_dummy_table.j"
@@ -299,6 +361,13 @@ def prepare_trail_dummies(
         lines.append(
             f"    call SaveInteger(WGL_DUMMY_HT, '{hero_id}', 1, "
             f"{alternate_animations[hero_id]})"
+        )
+        animation = charge_animations[hero_id].replace("\\", "\\\\").replace(
+            '"', '\\"'
+        )
+        lines.append(
+            f"    call SaveStr(WGL_DUMMY_HT, '{hero_id}', 2, "
+            f'"{animation}")'
         )
     lines.append("endfunction")
     table_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

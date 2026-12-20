@@ -115,7 +115,7 @@ class EquipmentModeDefaultTests(unittest.TestCase):
                 str(path),
             )
             self.assertIn(
-                'expected_charge_order = "channel"',
+                'expected_charge_order = "wglcharge"',
                 source,
                 str(path),
             )
@@ -137,7 +137,7 @@ class EquipmentModeDefaultTests(unittest.TestCase):
             audit_source,
         )
         self.assertIn(
-            '"aord": "channel"',
+            '"aord": "wglcharge"',
             audit_source,
         )
         self.assertTrue(

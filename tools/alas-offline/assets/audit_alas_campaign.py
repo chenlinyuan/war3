@@ -795,7 +795,7 @@ def audit(
                         "alev": "1",
                         "aite": "1" if item_active else "0",
                         "ahky": "C",
-                        "aord": "channel",
+                        "aord": "wglcharge",
                         "abuf": "",
                         "amcs": "70",
                     }
@@ -828,8 +828,8 @@ def audit(
                         "Ncl2": "2",
                         "Ncl3": "1",
                         "Ncl4": "1.16",
-                        "Ncl5": "1",
-                        "Ncl6": "channel",
+                        "Ncl5": "0",
+                        "Ncl6": "wglcharge",
                     }.items():
                         if ability_fields.get(field) != expected:
                             failures.append(

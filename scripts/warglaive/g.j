@@ -9,10 +9,15 @@
     integer WGL_ROUTE_LOG_SEQ = 0
     string array WGL_ROUTE_LOG_LINES
     trigger WGL_CAST_TRIGGER = null
+    trigger WGL_ORDER_TRIGGER = null
     trigger WGL_GROWTH_TRIGGER = null
     trigger WGL_LEVEL_TRIGGER = null
     trigger WGL_JUDGMENT_TRIGGER = null
     trigger WGL_COMMAND_TRIGGER = null
+    trigger WGL_TREE_COMMAND_TRIGGER = null
+    trigger WGL_PHANTOM_COMMAND_TRIGGER = null
+    trigger WGL_CONFIG_COMMAND_TRIGGER = null
+    trigger WGL_CONFIG_TRIGGER = null
     hashtable WGL_FX_HT = null
     hashtable WGL_CHARGE_HT = null
     hashtable WGL_CASTER_HT = null
@@ -31,28 +36,60 @@
     real WGL_CHARGE_BASE_DISTANCE = 200.0
     real WGL_CHARGE_AGI_MULT = 10.0
     real WGL_CHARGE_MAX_DISTANCE = 1200.0
+    real WGL_CHARGE_PLANNING_DISTANCE = 1200.0
     real WGL_CHARGE_MIN_DISTANCE = 600.0
     real WGL_CHARGE_CAST_WINDOW = 1.17
+    real WGL_CHARGE_MIN_CAST_TIME = 0.30
     real WGL_CHARGE_STEP = 50.0
     real WGL_CHARGE_INTERVAL = 0.05
     real WGL_CHARGE_RADIUS = 150.0
+    integer WGL_CHARGE_MANA_COST = 70
+    integer WGL_SEALED_CHARGE_MANA_COST = 60
+    real WGL_STRUCTURE_SCAN_RADIUS = 256.0
+    integer WGL_STRUCTURE_MAX_COUNT = 256
+    integer WGL_STRUCTURE_COUNT = 0
+    real array WGL_STRUCTURE_X
+    real array WGL_STRUCTURE_Y
+    real array WGL_STRUCTURE_RADIUS
     real WGL_CHARGE_COOLDOWN = 16.0
     integer WGL_TERRAIN_MODE_STOP = 0
-    integer WGL_TERRAIN_MODE_ROUTE1 = 1
-    integer WGL_TERRAIN_MODE_THROUGH = 2
-    integer WGL_TERRAIN_MODE_ROUTE2 = 3
+    integer WGL_TERRAIN_MODE_THROUGH = 1
+    integer WGL_TERRAIN_MODE_ROUTE = 2
     integer WGL_MAX_PLAYERS = 24
     integer array WGL_TERRAIN_MODES
+    boolean array WGL_TREE_BREAKING
+    boolean array WGL_PHANTOM_ENABLED
+    dialog array WGL_CONFIG_DIALOG
+    button array WGL_CONFIG_BTN_MODE
+    button array WGL_CONFIG_BTN_TREE
+    button array WGL_CONFIG_BTN_PHANTOM
+    button array WGL_CONFIG_BTN_CONFIRM
+    integer array WGL_CONFIG_MODE_TEMP
+    boolean array WGL_CONFIG_TREE_TEMP
+    boolean array WGL_CONFIG_PHANTOM_TEMP
+    boolean WGL_TREE_BLOCK_ACTIVE = false
+    real WGL_TREE_PATH_RADIUS = 64.0
+    real WGL_TREE_SCAN_TILE = 1024.0
+    integer WGL_TREE_GRID_MAX_CELLS = 8000
+    integer WGL_TREE_GRID_STAMP = 0
+    integer WGL_TREE_GRID_MIN_X = 0
+    integer WGL_TREE_GRID_MIN_Y = 0
+    integer WGL_TREE_GRID_WIDTH = 0
+    integer WGL_TREE_GRID_HEIGHT = 0
+    integer array WGL_TREE_BLOCK_GRID
+    integer WGL_TREE_BLOCK_CELLS = 0
+    real WGL_TREE_LOAD_CLEARANCE = 0.0
     real WGL_ROUTE_TANGENT_LOOKBACK = 96.0
     integer WGL_PATH_CELL_SIZE = 32
     integer WGL_PATH_BOUND_MARGIN = 8
     integer WGL_PATH_RETRY_BOUND_MARGIN = 16
     integer WGL_PATH_MAX_NODES = 512
-    integer WGL_PATH_RETRY_MAX_NODES = 512
+    integer WGL_PATH_RETRY_MAX_NODES = 256
     integer WGL_LOCAL_DIRECTION_COUNT = 11
     integer WGL_LOCAL_MAX_LEGS = 3
     real WGL_LOCAL_STEP = 16.0
     integer WGL_B2_MAX_RINGS = 4
+    integer WGL_B2_HARD_MAX_RINGS = 16
     integer WGL_B2_MAX_ATTEMPTS = 2
     real WGL_B2_X = 0.0
     real WGL_B2_Y = 0.0
@@ -112,7 +149,7 @@
     real WGL_SEALED_CHARGE_COOLDOWN = 20.0
     integer WGL_STUN_DUMMY_TYPE = 'n100'
     integer WGL_CHARGE_STUN_ABILITY = 'A11A'
-    real WGL_TREE_CLEAR_RADIUS = 90.0
+    real WGL_TREE_CLEAR_RADIUS = 128.0
     real WGL_TRAIL_BACK_DISTANCE = 55.0
     real WGL_STACK_DURATION = 7.0
     integer WGL_STACK_MAX = 20

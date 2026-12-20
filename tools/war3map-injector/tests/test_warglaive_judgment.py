@@ -365,10 +365,10 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(charge_fields["aite"], "1")
         self.assertEqual(charge_fields["aher"], "0")
         self.assertEqual(abilities["A113"][1], "ANcl")
-        self.assertEqual(charge_fields["aord"], "channel")
+        self.assertEqual(charge_fields["aord"], "wglcharge")
         self.assertEqual(charge_fields["Ncl2"], "2")
-        self.assertEqual(charge_fields["Ncl5"], "1")
-        self.assertEqual(charge_fields["Ncl6"], "channel")
+        self.assertEqual(charge_fields["Ncl5"], "0")
+        self.assertEqual(charge_fields["Ncl6"], "wglcharge")
         self.assertEqual(charge_fields["aran"], "1200.0")
 
     def test_command_mode_keeps_active_on_hero_ability(self) -> None:
@@ -417,10 +417,10 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(item_fields["iusa"], "0")
         self.assertEqual(charge_fields["aite"], "0")
         self.assertEqual(abilities["A113"][1], "ANcl")
-        self.assertEqual(charge_fields["aord"], "channel")
+        self.assertEqual(charge_fields["aord"], "wglcharge")
         self.assertEqual(charge_fields["Ncl2"], "2")
-        self.assertEqual(charge_fields["Ncl5"], "1")
-        self.assertEqual(charge_fields["Ncl6"], "channel")
+        self.assertEqual(charge_fields["Ncl5"], "0")
+        self.assertEqual(charge_fields["Ncl6"], "wglcharge")
         self.assertEqual(charge_fields["aran"], "1200.0")
 
 

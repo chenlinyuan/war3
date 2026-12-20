@@ -88,7 +88,8 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             ).decode("utf-8", "replace")
 
         self.assertIn("function WGL_CreateAfterimage", module)
-        self.assertIn("MirrorImage.ogg", module)
+        self.assertNotIn("MirrorImage.ogg", module)
+        self.assertNotIn("local sound rushSound", module)
         self.assertIn("ValiantCharge.mdl", module)
         self.assertIn("SaveInteger(WGL_DUMMY_HT", module)
         self.assertIn("WGL_ITEM_ACTIVE = true", module)
@@ -132,11 +133,15 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
         ]
         helper = script[
             script.index("function WGL_UsesAlternateAnimations takes"):
+            script.index("function WGL_ChargeAnimationName takes")
+        ]
+        animation = script[
+            script.index("function WGL_ChargeAnimationName takes"):
             script.index("function WGL_EnumFilter takes")
         ]
         on_charge = script[
             script.index("function WGL_OnChargePoint takes"):
-            script.index("function WGL_OnCharge takes")
+            script.index("function WGL_CanBeginCharge takes")
         ]
 
         self.assertIn(
@@ -144,13 +149,14 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             afterimage,
         )
         self.assertIn(
-            'call SetUnitAnimation(trailUnit, "walk alternate")',
+            'call SetUnitAnimation(trailUnit, "stand alternate")',
             afterimage,
         )
         self.assertIn(
-            'call SetUnitAnimation(trailUnit, "walk")',
+            'call SetUnitAnimation(trailUnit, "stand")',
             afterimage,
         )
+        self.assertNotIn('SetUnitAnimation(trailUnit, "walk', afterimage)
         self.assertIn(
             "HaveSavedInteger(WGL_DUMMY_HT, skinType, 1)",
             helper,
@@ -160,11 +166,21 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             helper,
         )
         self.assertIn(
-            "if WGL_UsesAlternateAnimations(caster) then",
+            "if skinType != 0 and HaveSavedString("
+            "WGL_DUMMY_HT, skinType, 2) then",
+            animation,
+        )
+        self.assertIn(
+            "elseif HaveSavedString(WGL_DUMMY_HT, unitType, 2) then",
+            animation,
+        )
+        self.assertIn('return animation + " alternate"', animation)
+        self.assertIn(
+            "if WGL_ITEM_ACTIVE then",
             on_charge,
         )
         self.assertIn(
-            'call SetUnitAnimation(caster, "spell alternate")',
+            "call SetUnitAnimation(caster, chargeAnimation)",
             on_charge,
         )
         self.assertIn(
@@ -344,7 +360,15 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "if WGL_ITEM_ACTIVE then",
             runtime,
         )
-        self.assertIn('call SetUnitAnimation(caster, "spell")', runtime)
+        self.assertIn(
+            "call SetUnitAnimation(caster, chargeAnimation)",
+            runtime,
+        )
+        self.assertIn(
+            "set chargeAnimation = WGL_ChargeAnimationName(caster)",
+            runtime,
+        )
+        self.assertIn(" anim=", runtime)
         self.assertIn('call QueueUnitAnimation(caster, "stand")', runtime)
         self.assertIn(
             "function WGL_BeginChargeTick takes nothing returns nothing",
@@ -380,6 +404,145 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             path_check,
         )
 
+    def test_charge_restores_structure_collision_only(self) -> None:
+        script = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+        charge_tick = script[
+            script.index("function WGL_ChargeTick takes"):
+            script.index("function WGL_BeginChargeMove takes")
+        ]
+
+        self.assertIn(
+            "real WGL_STRUCTURE_SCAN_RADIUS = 256.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "function WGL_IsBlockingStructure takes unit structure "
+            "returns boolean",
+            script,
+        )
+        self.assertIn(
+            "not IsUnitType(structure, UNIT_TYPE_STRUCTURE)",
+            script,
+        )
+        self.assertIn(
+            "GetWidgetLife(structure) <= 0.405 "
+            "or IsUnitHidden(structure)",
+            script,
+        )
+        self.assertIn("BlzGetUnitCollisionSize(caster)", script)
+        self.assertIn(
+            "BlzGetUnitCollisionSize(structure)",
+            script,
+        )
+        self.assertIn(
+            "function WGL_StructureMoveRatio takes unit caster, "
+            "real x1, real y1, real x2, real y2 returns real",
+            script,
+        )
+        self.assertIn(
+            "GroupEnumUnitsInRange(structures, x2, y2, "
+            "WGL_STRUCTURE_SCAN_RADIUS, null)",
+            script,
+        )
+        self.assertIn(
+            "set structureRatio = WGL_StructureMoveRatio("
+            "caster, previousX, previousY, x, y)",
+            charge_tick,
+        )
+        structure_check = charge_tick.index(
+            "set structureRatio = WGL_StructureMoveRatio("
+            "caster, previousX, previousY, x, y)"
+        )
+        structure_set_x = charge_tick.index(
+            "set x = previousX + (x - previousX) * structureRatio",
+            structure_check,
+        )
+        set_x = charge_tick.index("call SetUnitX(caster, x)", structure_check)
+        self.assertLess(structure_set_x, set_x)
+        self.assertIn(
+            'call WGL_LogRouteStop(t, "STRUCTURE_BLOCKED", x, y)',
+            charge_tick,
+        )
+        self.assertIn(
+            "elseif traveled >= chargeDistance or "
+            "blockedByStructure or blockedByTree then",
+            charge_tick,
+        )
+
+    def test_route_planner_treats_structures_as_obstacles(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "integer WGL_STRUCTURE_MAX_COUNT = 256",
+            runtime_globals,
+        )
+        self.assertIn("real array WGL_STRUCTURE_X", runtime_globals)
+        self.assertIn("real array WGL_STRUCTURE_Y", runtime_globals)
+        self.assertIn("real array WGL_STRUCTURE_RADIUS", runtime_globals)
+        self.assertIn(
+            "function WGL_LoadStructures takes unit caster, "
+            "real startX, real startY, real searchRadius "
+            "returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "set structureRadius = BlzGetUnitCollisionSize("
+            "structure) + casterRadius",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_StructureBlocksPoint takes real x, "
+            "real y returns boolean",
+            runtime,
+        )
+        self.assertIn(
+            "return not WGL_StructureBlocksPoint(x, y)",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_PathMarkStructures takes nothing "
+            "returns nothing",
+            runtime,
+        )
+        self.assertEqual(
+            runtime.count("call WGL_PathMarkStructures()"),
+            2,
+        )
+        passable = runtime[
+            runtime.index("function WGL_PathCellPassable takes"):
+            runtime.index("function WGL_PathHeuristic takes")
+        ]
+        self.assertIn("WGL_TerrainPointClear(worldX, worldY)", passable)
+        self.assertNotIn("WGL_RoutePointClear(worldX, worldY)", passable)
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        self.assertIn(
+            "call WGL_LoadStructures(caster, startX, startY, "
+            "planningDistance + WGL_STRUCTURE_SCAN_RADIUS)",
+            on_charge,
+        )
+        can_begin = runtime[
+            runtime.index("function WGL_CanBeginCharge takes"):
+            runtime.index("function WGL_OnChargeOrder takes")
+        ]
+        self.assertIn(
+            "call WGL_LoadStructures(caster, startX, startY, "
+            "WGL_CHARGE_STEP + WGL_STRUCTURE_SCAN_RADIUS)",
+            can_begin,
+        )
+
     def test_warglaive_runtime_has_one_canonical_source(self) -> None:
         runtime_globals, runtime_functions = WGL.load_warglaive_runtime()
         self.assertEqual(
@@ -400,7 +563,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             (ROOT / "scripts" / "warglaive" / "_combined.j").exists()
         )
 
-    def test_terrain_mode_command_defaults_to_route2(self) -> None:
+    def test_terrain_mode_command_defaults_to_route(self) -> None:
         runtime = (
             ROOT / "scripts" / "warglaive" / "f.j"
         ).read_text(encoding="utf-8")
@@ -409,12 +572,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         ).read_text(encoding="utf-8")
 
         self.assertIn("integer WGL_TERRAIN_MODE_STOP = 0", runtime_globals)
-        self.assertIn("integer WGL_TERRAIN_MODE_ROUTE1 = 1", runtime_globals)
-        self.assertIn("integer WGL_TERRAIN_MODE_THROUGH = 2", runtime_globals)
-        self.assertIn("integer WGL_TERRAIN_MODE_ROUTE2 = 3", runtime_globals)
+        self.assertIn("integer WGL_TERRAIN_MODE_THROUGH = 1", runtime_globals)
+        self.assertIn("integer WGL_TERRAIN_MODE_ROUTE = 2", runtime_globals)
+        self.assertNotIn("WGL_TERRAIN_MODE_ROUTE1", runtime_globals)
+        self.assertNotIn("WGL_TERRAIN_MODE_ROUTE2", runtime_globals)
         self.assertIn("integer array WGL_TERRAIN_MODES", runtime_globals)
         self.assertIn(
-            "set WGL_TERRAIN_MODES[i] = WGL_TERRAIN_MODE_ROUTE2",
+            "set WGL_TERRAIN_MODES[i] = WGL_TERRAIN_MODE_ROUTE",
             runtime,
         )
         self.assertIn(
@@ -423,11 +587,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime,
         )
         self.assertIn('if arg == "stop" then', runtime)
-        self.assertIn('elseif arg == "route1" then', runtime)
-        self.assertIn("elseif arg == \"route2\" or arg == \"route\" then", runtime)
+        self.assertIn('elseif arg == "route" then', runtime)
         self.assertIn('elseif arg == "through" then', runtime)
+        self.assertNotIn('arg == "route1"', runtime)
+        self.assertNotIn('arg == "route2"', runtime)
         self.assertIn(
-            "用法：wgl terrain [stop|route1|route2|through]",
+            "用法：wgl terrain [stop|route|through]",
             runtime,
         )
         self.assertIn("function WGL_IsRouteMode takes integer mode returns boolean", runtime)
@@ -443,6 +608,469 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "terrainMode != WGL_TERRAIN_MODE_THROUGH "
             "and IsTerrainPathable",
             runtime,
+        )
+
+    def test_tree_breaking_command_controls_tree_obstacles(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("boolean array WGL_TREE_BREAKING", runtime_globals)
+        self.assertIn("integer array WGL_TREE_BLOCK_GRID", runtime_globals)
+        self.assertIn("integer WGL_TREE_GRID_MAX_CELLS = 8000", runtime_globals)
+        self.assertIn("real WGL_TREE_PATH_RADIUS = 64.0", runtime_globals)
+        self.assertIn("set WGL_TREE_BREAKING[i] = true", runtime)
+        self.assertIn(
+            "function WGL_OnTreeCommand takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn('if arg != "on" and arg != "off" then', runtime)
+        self.assertIn("用法：wgl trees [on|off]", runtime)
+        self.assertIn(
+            'TriggerRegisterPlayerChatEvent(t, Player(i), '
+            '"wgl trees", false)',
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerAddAction(t, function WGL_OnTreeCommand)",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_UsesTreeBreaking takes unit u "
+            "returns boolean",
+            runtime,
+        )
+        self.assertIn(
+            "return WGL_TREE_BREAKING[playerId]",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_LoadTreeBlocks takes unit caster, "
+            "real startX, real startY, real travelRadius "
+            "returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "set WGL_TREE_BLOCK_GRID[idx] = WGL_TREE_GRID_STAMP",
+            runtime,
+        )
+        self.assertIn(
+            "return WGL_TREE_BLOCK_GRID[idx] == WGL_TREE_GRID_STAMP",
+            runtime,
+        )
+        tree_segment = runtime[
+            runtime.index("function WGL_TreeSegmentClear takes"):
+            runtime.index("function WGL_TreeMoveRatio takes")
+        ]
+        self.assertIn("set tMaxX = (I2R((gridX + 1) * WGL_PATH_CELL_SIZE) - x1) / dx", tree_segment)
+        self.assertIn("set tDeltaY = -cellSize / dy", tree_segment)
+        self.assertIn(
+            "if stepX != 0 and WGL_TreeCellBlocked("
+            "gridX + stepX, gridY) then",
+            tree_segment,
+        )
+        self.assertIn(
+            "if WGL_TreeCellBlocked(gridX, gridY) then",
+            tree_segment,
+        )
+        route_segment = runtime[
+            runtime.index("function WGL_RouteSegmentClear takes"):
+            runtime.index("function WGL_LocalAngleOffset takes")
+        ]
+        self.assertIn(
+            "if not WGL_TreeSegmentClear(x1, y1, x2, y2) then",
+            route_segment,
+        )
+        local_plan = runtime[
+            runtime.index("function WGL_PathLocalPlan takes"):
+            runtime.index("function WGL_PathSimplifyWaypoints takes")
+        ]
+        self.assertIn(
+            "if WGL_TreeSegmentClear(lastSampleX, lastSampleY, "
+            "sampleX, sampleY) and WGL_RoutePointClear("
+            "sampleX, sampleY) then",
+            local_plan,
+        )
+        tree_callback = runtime[
+            runtime.index("function WGL_TreeBlockCallback takes"):
+            runtime.index("function WGL_LoadTreeBlocks takes")
+        ]
+        self.assertIn(
+            "set cellX = I2R(gridX * WGL_PATH_CELL_SIZE) + "
+            "I2R(WGL_PATH_CELL_SIZE) * 0.5",
+            tree_callback,
+        )
+        self.assertIn("set dx = cellX - x", tree_callback)
+        self.assertLess(
+            tree_callback.index(
+                "if dx * dx + dy * dy <= clearanceSquared then"
+            ),
+            tree_callback.index(
+                "if WGL_TREE_BLOCK_GRID[idx] != "
+                "WGL_TREE_GRID_STAMP then"
+            ),
+        )
+        tree_load = runtime[
+            runtime.index("function WGL_LoadTreeBlocks takes"):
+            runtime.index("function WGL_TreeBlocksPoint takes")
+        ]
+        self.assertIn(
+            "local real clearance = WGL_TREE_PATH_RADIUS",
+            tree_load,
+        )
+        self.assertIn(
+            "set clearance = clearance + "
+            "BlzGetUnitCollisionSize(caster)",
+            tree_load,
+        )
+        self.assertIn("real WGL_TREE_SCAN_TILE = 1024.0", runtime_globals)
+        self.assertIn("integer WGL_TREE_GRID_STAMP = 0", runtime_globals)
+        self.assertIn(
+            "set cellCount = WGL_TREE_GRID_WIDTH * "
+            "WGL_TREE_GRID_HEIGHT",
+            runtime,
+        )
+        self.assertNotIn("WGL_TREE_BLOCK_HT", runtime)
+        self.assertIn(
+            "function WGL_TreeBlocksPoint takes real x, "
+            "real y returns boolean",
+            runtime,
+        )
+        route_clear = runtime[
+            runtime.index("function WGL_RoutePointClear takes"):
+            runtime.index("function WGL_RouteSegmentClear takes")
+        ]
+        self.assertIn("if WGL_TreeBlocksPoint(x, y) then", route_clear)
+        passable = runtime[
+            runtime.index("function WGL_PathCellPassable takes"):
+            runtime.index("function WGL_PathHeuristic takes")
+        ]
+        self.assertIn("WGL_TreeBlocksPoint(worldX, worldY)", passable)
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        self.assertIn(
+            "set treeBreaking = WGL_UsesTreeBreaking(caster)",
+            on_charge,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 14, 0)",
+            on_charge,
+        )
+        self.assertIn(
+            "call WGL_LoadTreeBlocks(caster, startX, startY, "
+            "planningDistance)",
+            on_charge,
+        )
+        charge_tick = runtime[
+            runtime.index("function WGL_ChargeTick takes"):
+            runtime.index("function WGL_BeginChargeMove takes")
+        ]
+        self.assertIn(
+            "local boolean treeBreaking = LoadInteger("
+            "WGL_CHARGE_HT, timerId, 14) != 0",
+            charge_tick,
+        )
+        self.assertIn(
+            "if treeBreaking then\n"
+            "            call WGL_BreakTreesOnPath("
+            "previousX, previousY, x, y)\n"
+            "        endif",
+            charge_tick,
+        )
+        self.assertIn(
+            "set treeRatio = WGL_TreeMoveRatio("
+            "caster, previousX, previousY, x, y)",
+            charge_tick,
+        )
+        self.assertIn(
+            'call WGL_LogRouteStop(t, "TREE_BLOCKED", x, y)',
+            charge_tick,
+        )
+        self.assertIn(
+            "call WGL_RegisterTreeCommands()",
+            runtime,
+        )
+
+    def test_no_path_refunds_mana_and_clears_cooldown(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("integer WGL_CHARGE_MANA_COST = 70", runtime_globals)
+        self.assertIn(
+            "integer WGL_SEALED_CHARGE_MANA_COST = 60",
+            runtime_globals,
+        )
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        no_path = on_charge.index(
+            "if WGL_IsRouteMode(terrainMode) and "
+            "WGL_ROUTE_PATH_COUNT <= 0 then"
+        )
+        pathing = on_charge.index(
+            "call SetUnitPathing(caster, false)",
+            no_path,
+        )
+        self.assertLess(no_path, pathing)
+        branch = on_charge[no_path:pathing]
+        self.assertIn(
+            'call WGL_LogRouteStop(t, "NO_PATH", startX, startY)',
+            branch,
+        )
+        self.assertIn("附近没有可冲锋路径", branch)
+        self.assertIn(
+            "set manaCost = WGL_SEALED_CHARGE_MANA_COST",
+            branch,
+        )
+        self.assertIn(
+            "set manaCost = WGL_CHARGE_MANA_COST",
+            branch,
+        )
+        self.assertIn(
+            "call SetUnitState(caster, UNIT_STATE_MANA, restoredMana)",
+            branch,
+        )
+        self.assertIn(
+            'call IssueImmediateOrder(caster, "stop")',
+            branch,
+        )
+        self.assertNotIn(
+            "call BlzStartUnitAbilityCooldown(caster, abilityId, 0.0)",
+            branch,
+        )
+        self.assertNotIn(
+            "call PauseUnit(caster, false)",
+            branch,
+        )
+        self.assertNotIn(
+            "call SetUnitPathing(caster, true)",
+            branch,
+        )
+        self.assertIn(
+            "call FlushChildHashtable(WGL_CHARGE_HT, timerId)",
+            branch,
+        )
+        self.assertIn("call DestroyTimer(t)", branch)
+        self.assertIn(
+            "call TimerStart(t, 0.02, false, "
+            "function WGL_EndFailedChargeCooldown)",
+            branch,
+        )
+        self.assertIn("return", branch)
+        callback = runtime[
+            runtime.index("function WGL_EndFailedChargeCooldown takes"):
+            runtime.index("function WGL_ScheduleSync takes")
+        ]
+        self.assertIn(
+            "call BlzEndUnitAbilityCooldown(caster, abilityId)",
+            callback,
+        )
+
+    def test_tree_tick_collision_uses_cached_bitmap(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        tree_move = runtime[
+            runtime.index("function WGL_TreeMoveRatio takes"):
+            runtime.index("function WGL_BreakTreeCallback takes")
+        ]
+        self.assertIn("if not WGL_TREE_BLOCK_ACTIVE then", tree_move)
+        self.assertIn(
+            "if WGL_TreeBlocksPoint(x1 + dx * ratio, "
+            "y1 + dy * ratio) then",
+            tree_move,
+        )
+        self.assertIn(
+            "return I2R(index - 1) / I2R(steps)",
+            tree_move,
+        )
+        self.assertNotIn("EnumDestructablesInRect", tree_move)
+        self.assertNotIn("CreateRect", tree_move)
+        self.assertNotIn("WGL_TreeMoveCallback", runtime)
+
+    def test_tree_charge_escapes_blocked_start_cell(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        load = on_charge.index(
+            "call WGL_LoadTreeBlocks(caster, startX, startY, "
+            "planningDistance)"
+        )
+        save_escape = on_charge.index(
+            "if WGL_TREE_BLOCK_ACTIVE and "
+            "WGL_TreeBlocksPoint(startX, startY) then"
+        )
+        route_start = on_charge.index("if WGL_IsRouteMode(terrainMode) then")
+        self.assertLess(load, route_start)
+        self.assertLess(load, save_escape)
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 16, 1)",
+            on_charge[save_escape:route_start],
+        )
+        charge_tick = runtime[
+            runtime.index("function WGL_ChargeTick takes"):
+            runtime.index("function WGL_BeginChargeMove takes")
+        ]
+        self.assertIn(
+            "local boolean treeEscape = LoadInteger("
+            "WGL_CHARGE_HT, timerId, 16) != 0",
+            charge_tick,
+        )
+        self.assertIn(
+            "if treeEscape and not WGL_TreeBlocksPoint("
+            "previousX, previousY) then",
+            charge_tick,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 16, 0)",
+            charge_tick,
+        )
+        self.assertIn("if not treeEscape then", charge_tick)
+
+    def test_phantom_command_defaults_on_and_gates_afterimages(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("boolean array WGL_PHANTOM_ENABLED", runtime_globals)
+        self.assertIn("set WGL_PHANTOM_ENABLED[i] = true", runtime)
+        self.assertIn(
+            "function WGL_UsesPhantom takes unit u returns boolean",
+            runtime,
+        )
+        self.assertIn(
+            "return WGL_PHANTOM_ENABLED[playerId]",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_OnPhantomCommand takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn('if arg != "on" and arg != "off" then', runtime)
+        self.assertIn("用法：wgl phantom [on|off]", runtime)
+        self.assertIn(
+            'TriggerRegisterPlayerChatEvent(t, Player(i), '
+            '"wgl phantom", false)',
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerAddAction(t, function WGL_OnPhantomCommand)",
+            runtime,
+        )
+        self.assertIn("call WGL_RegisterPhantomCommands()", runtime)
+        afterimage = runtime[
+            runtime.index("function WGL_CreateAfterimage takes"):
+            runtime.index("function WGL_UsesAlternateAnimations takes")
+        ]
+        self.assertIn(
+            "if not WGL_UsesPhantom(u) then\n"
+            "        return\n"
+            "    endif",
+            afterimage,
+        )
+
+    def test_config_dialog_edits_draft_and_confirms(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("dialog array WGL_CONFIG_DIALOG", runtime_globals)
+        self.assertIn("button array WGL_CONFIG_BTN_MODE", runtime_globals)
+        self.assertIn("button array WGL_CONFIG_BTN_CONFIRM", runtime_globals)
+        self.assertIn("integer array WGL_CONFIG_MODE_TEMP", runtime_globals)
+        self.assertIn(
+            'TriggerRegisterPlayerChatEvent(t, Player(i), '
+            '"wgl config", false)',
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerAddAction(t, function WGL_OnConfigCommand)",
+            runtime,
+        )
+        self.assertIn("call WGL_RegisterConfigCommand()", runtime)
+        self.assertIn("DialogCreate()", runtime)
+        self.assertIn("call DialogClear(dlg)", runtime)
+        self.assertIn('DialogAddButton(dlg, "地形模式："', runtime)
+        self.assertIn('DialogAddButton(dlg, "撞断树木："', runtime)
+        self.assertIn('DialogAddButton(dlg, "冲锋幻影："', runtime)
+        self.assertIn('DialogAddButton(dlg, "确认并关闭", 0)', runtime)
+        self.assertIn(
+            "call TriggerRegisterDialogEvent(WGL_CONFIG_TRIGGER, dlg)",
+            runtime,
+        )
+        dialog = runtime[
+            runtime.index("function WGL_OnConfigDialog takes"):
+            runtime.index("function WGL_ShowConfigDialog takes")
+        ]
+        self.assertIn(
+            "set WGL_CONFIG_MODE_TEMP[playerId] = "
+            "WGL_ConfigNextMode(WGL_CONFIG_MODE_TEMP[playerId])",
+            dialog,
+        )
+        self.assertIn(
+            "set WGL_CONFIG_TREE_TEMP[playerId] = "
+            "not WGL_CONFIG_TREE_TEMP[playerId]",
+            dialog,
+        )
+        self.assertIn(
+            "set WGL_CONFIG_PHANTOM_TEMP[playerId] = "
+            "not WGL_CONFIG_PHANTOM_TEMP[playerId]",
+            dialog,
+        )
+        self.assertIn(
+            "set WGL_TERRAIN_MODES[playerId] = "
+            "WGL_CONFIG_MODE_TEMP[playerId]",
+            dialog,
+        )
+        self.assertIn(
+            "set WGL_TREE_BREAKING[playerId] = "
+            "WGL_CONFIG_TREE_TEMP[playerId]",
+            dialog,
+        )
+        self.assertIn(
+            "set WGL_PHANTOM_ENABLED[playerId] = "
+            "WGL_CONFIG_PHANTOM_TEMP[playerId]",
+            dialog,
+        )
+        self.assertIn("call DialogDisplay(p, dlg, false)", dialog)
+        show = runtime[
+            runtime.index("function WGL_ShowConfigDialog takes"):
+            runtime.index("function WGL_OnConfigCommand takes")
+        ]
+        self.assertIn(
+            "set WGL_CONFIG_MODE_TEMP[playerId] = "
+            "WGL_TERRAIN_MODES[playerId]",
+            show,
+        )
+        self.assertIn(
+            "set WGL_CONFIG_TREE_TEMP[playerId] = "
+            "WGL_TREE_BREAKING[playerId]",
+            show,
+        )
+        self.assertIn(
+            "set WGL_CONFIG_PHANTOM_TEMP[playerId] = "
+            "WGL_PHANTOM_ENABLED[playerId]",
+            show,
         )
 
     def test_route_mode_uses_bounded_grid_astar(self) -> None:
@@ -472,12 +1100,16 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("WGL_PATH_BOUND_MARGIN = 8", runtime_globals)
         self.assertIn("WGL_PATH_RETRY_BOUND_MARGIN = 16", runtime_globals)
         self.assertIn("WGL_PATH_MAX_NODES = 512", runtime_globals)
-        self.assertIn("WGL_PATH_RETRY_MAX_NODES = 512", runtime_globals)
+        self.assertIn("WGL_PATH_RETRY_MAX_NODES = 256", runtime_globals)
         self.assertIn("WGL_LOCAL_DIRECTION_COUNT = 11", runtime_globals)
         self.assertIn("WGL_LOCAL_MAX_LEGS = 3", runtime_globals)
         self.assertIn("WGL_LOCAL_STEP = 16.0", runtime_globals)
         self.assertIn("WGL_PATH_HEAP_CAP = 4096", runtime_globals)
         self.assertIn("WGL_PATH_MAX_CELLS = 8000", runtime_globals)
+        self.assertIn(
+            "real WGL_CHARGE_PLANNING_DISTANCE = 1200.0",
+            runtime_globals,
+        )
         self.assertNotIn("WGL_ROUTE_CLEARANCE", runtime_globals)
         self.assertIn(
             "return not IsTerrainPathable(x, y, "
@@ -623,7 +1255,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("set continuationMode = 5", runtime)
         self.assertIn(
             "if clickDistance >= 1.0 and clickDistance <= "
-            "chargeDistance + 0.5 then",
+            "planningDistance + 0.5 then",
             runtime,
         )
         self.assertIn(
@@ -648,12 +1280,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         simplify = runtime[
             runtime.index("function WGL_PathSimplifyWaypoints takes"):
-            runtime.index("function WGL_PathFloor takes")
+            runtime.index("function WGL_PathAbs takes")
         ]
         self.assertIn("set candidate = count", simplify)
         on_charge = runtime[
             runtime.index("function WGL_OnChargePoint takes"):
-            runtime.index("function WGL_OnCharge takes")
+            runtime.index("function WGL_CanBeginCharge takes")
         ]
         self.assertIn(
             "event=CAST_REJECTED reason=ACTIVE_TIMER",
@@ -662,7 +1294,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         plan_log = on_charge.index("event=PLAN sealed=")
         path_plan = on_charge.index(
             "if clickDistance >= 1.0 and clickDistance <= "
-            "chargeDistance + 0.5 then"
+            "planningDistance + 0.5 then"
         )
         save_timer = on_charge.index(
             "call SaveTimerHandle(WGL_CASTER_HT, unitId, 0, t)"
@@ -672,7 +1304,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertLess(path_plan, save_timer)
         self.assertLess(save_timer, timer_start)
 
-    def test_route2_uses_stable_path_lookback_after_target(self) -> None:
+    def test_route_uses_stable_path_lookback_after_target(self) -> None:
         runtime = (
             ROOT / "scripts" / "warglaive" / "f.j"
         ).read_text(encoding="utf-8")
@@ -734,12 +1366,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
 
         on_charge = runtime[
             runtime.index("function WGL_OnChargePoint takes"):
-            runtime.index("function WGL_OnCharge takes")
+            runtime.index("function WGL_CanBeginCharge takes")
         ]
         self.assertIn("set continuationDirX = directionX", on_charge)
         self.assertIn("set continuationDirY = directionY", on_charge)
         self.assertIn(
-            "if terrainMode == WGL_TERRAIN_MODE_ROUTE2 then",
+            "if terrainMode == WGL_TERRAIN_MODE_ROUTE then",
             on_charge,
         )
         self.assertIn(
@@ -806,6 +1438,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("failure=", runtime)
         self.assertIn("planSeconds=", runtime)
         self.assertIn("event=STOP reason=", runtime)
+        self.assertIn("planning=", runtime)
+        self.assertIn("unitFacing=", runtime)
+        self.assertIn("initialFacing=", runtime)
+        self.assertIn("facing=", runtime)
         self.assertIn("margin=", runtime)
         self.assertIn("retry=", runtime)
         self.assertIn("length=", runtime)
@@ -850,7 +1486,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("1.5707963268", local_plan)
         self.assertIn("-1.5707963268", local_plan)
         self.assertIn(
-            "if WGL_RoutePointClear(sampleX, sampleY) then",
+            "if WGL_TreeSegmentClear(lastSampleX, lastSampleY, "
+            "sampleX, sampleY) and WGL_RoutePointClear("
+            "sampleX, sampleY) then",
             local_plan,
         )
         self.assertIn(
@@ -867,7 +1505,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
 
         on_charge = runtime[
             runtime.index("function WGL_OnChargePoint takes"):
-            runtime.index("function WGL_OnCharge takes")
+            runtime.index("function WGL_CanBeginCharge takes")
         ]
         self.assertIn(
             "set frontierCount = WGL_PathLocalPlan(startX, startY, "
@@ -876,9 +1514,116 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn("set continuationMode = 6", on_charge)
         self.assertIn(
-            "set localBudget = RMinBJ(chargeDistance, "
+            "set localBudget = RMinBJ(planningDistance, "
             "clickDistance + 16.0)",
             on_charge,
+        )
+        self.assertIn(
+            "if WGL_IsRouteMode(terrainMode) and clickDistance > "
+            "chargeDistance + 0.5 then",
+            on_charge,
+        )
+        self.assertIn(
+            "set planningDistance = RMaxBJ(chargeDistance, "
+            "WGL_CHARGE_PLANNING_DISTANCE)",
+            on_charge,
+        )
+        self.assertIn(
+            "set stepCount = R2I(chargeDistance / WGL_CHARGE_STEP "
+            "+ 0.999)",
+            on_charge,
+        )
+
+    def test_route_facing_uses_first_segment_and_logs_actual_facing(
+        self,
+    ) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        self.assertIn("set initialFacingAngle = angle", on_charge)
+        self.assertIn(
+            "set firstWaypointX = WGL_ROUTE_PATH_X[1]",
+            on_charge,
+        )
+        self.assertIn(
+            "set initialFacingAngle = Atan2(dy, dx)",
+            on_charge,
+        )
+        self.assertIn(
+            "call PauseUnit(caster, true)\n"
+            "    call BlzSetUnitFacingEx(caster, initialFacingAngle * "
+            "bj_RADTODEG)",
+            on_charge,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 25, "
+            "initialFacingAngle)",
+            on_charge,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 26, "
+            "initialFacingAngle)",
+            on_charge,
+        )
+        charge_tick = runtime[
+            runtime.index("function WGL_ChargeTick takes"):
+            runtime.index("function WGL_BeginChargeMove takes")
+        ]
+        self.assertIn(
+            "call BlzSetUnitFacingEx(caster, movementAngle * "
+            "bj_RADTODEG)",
+            charge_tick,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 25, "
+            "afterFacing)",
+            charge_tick,
+        )
+        self.assertIn(
+            "event=TURN waypoint=",
+            charge_tick,
+        )
+        self.assertIn(
+            '" move=" + R2S(movementAngle)',
+            charge_tick,
+        )
+        self.assertIn(
+            '" before=" + R2S(beforeFacing)',
+            charge_tick,
+        )
+        self.assertIn(
+            '" after=" + R2S(afterFacing)',
+            charge_tick,
+        )
+        self.assertIn(
+            '" turn=" + R2S(turnDelta)',
+            charge_tick,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 26, "
+            "movementAngle)",
+            charge_tick,
+        )
+        afterimage = runtime[
+            runtime.index("function WGL_CreateAfterimage takes"):
+            runtime.index("function WGL_UsesAlternateAnimations takes")
+        ]
+        self.assertIn(
+            "call BlzSetUnitFacingEx(trailUnit, facing * "
+            "bj_RADTODEG)",
+            afterimage,
+        )
+        stop_log = runtime[
+            runtime.index("function WGL_LogRouteStop takes"):
+            runtime.index("function WGL_RouteResetPath takes")
+        ]
+        self.assertIn(
+            '" facing=" + R2S(LoadReal(WGL_CHARGE_HT, timerId, 25))',
+            stop_log,
         )
 
     def test_unreachable_target_uses_nearby_b2(self) -> None:
@@ -889,6 +1634,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             ROOT / "scripts" / "warglaive" / "g.j"
         ).read_text(encoding="utf-8")
         self.assertIn("integer WGL_B2_MAX_RINGS = 4", runtime_globals)
+        self.assertIn(
+            "integer WGL_B2_HARD_MAX_RINGS = 16",
+            runtime_globals,
+        )
         self.assertIn("integer WGL_B2_MAX_ATTEMPTS = 2", runtime_globals)
         self.assertIn(
             "function WGL_PathPlanNearbyTarget takes real startX, "
@@ -911,6 +1660,25 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             b2_plan,
         )
         self.assertIn(
+            "local integer maxRings = WGL_B2_MAX_RINGS",
+            b2_plan,
+        )
+        self.assertIn(
+            "set requiredRadius = WGL_STRUCTURE_RADIUS["
+            "structureIndex] - structureDistance",
+            b2_plan,
+        )
+        self.assertIn(
+            "set requiredRings = R2I(requiredRadius / "
+            "I2R(WGL_PATH_CELL_SIZE)) + 2",
+            b2_plan,
+        )
+        self.assertIn(
+            "exitwhen ringIndex >= maxRings or "
+            "attempts >= WGL_B2_MAX_ATTEMPTS",
+            b2_plan,
+        )
+        self.assertIn(
             "if WGL_RoutePointClear(candidateX, candidateY) then",
             b2_plan,
         )
@@ -923,11 +1691,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("set WGL_B2_X = candidateX", b2_plan)
         on_charge = runtime[
             runtime.index("function WGL_OnChargePoint takes"):
-            runtime.index("function WGL_OnCharge takes")
+            runtime.index("function WGL_CanBeginCharge takes")
         ]
         self.assertIn(
             "if pathWaypointCount <= 0 and (WGL_PATH_FAILURE == 1 "
-            "or WGL_PATH_FAILURE == 5) then",
+            "or WGL_PATH_FAILURE == 3 or "
+            "WGL_PATH_FAILURE == 5 or "
+            "WGL_ROUTE_STAGE1_RETRY != 0) then",
             on_charge,
         )
         self.assertIn(
@@ -938,6 +1708,71 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("set usedB2 = true", on_charge)
         self.assertIn("set targetX = WGL_B2_X", on_charge)
         self.assertIn("b2=", on_charge)
+
+    def test_charge_order_preflights_before_native_cast(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "function WGL_CanBeginCharge takes unit caster, "
+            "real targetX, real targetY returns boolean",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_OnChargeOrder takes nothing returns nothing",
+            runtime,
+        )
+        preflight = runtime[
+            runtime.index("function WGL_CanBeginCharge takes"):
+            runtime.index("function WGL_OnCharge takes")
+        ]
+        self.assertIn(
+            "if terrainMode == WGL_TERRAIN_MODE_THROUGH then",
+            preflight,
+        )
+        self.assertIn(
+            "return WGL_RouteSegmentClear(startX, startY, "
+            "startX + directionX * WGL_CHARGE_STEP, "
+            "startY + directionY * WGL_CHARGE_STEP)",
+            preflight,
+        )
+        self.assertIn(
+            "set localCount = WGL_PathLocalPlan(startX, startY, "
+            "directionX, directionY, 32.0)",
+            preflight,
+        )
+        self.assertIn('OrderId("wglcharge")', preflight)
+        self.assertIn('OrderId("wglsealedcharge")', preflight)
+        self.assertIn("WGL_HasFullWarglaive(caster)", preflight)
+        self.assertIn("WGL_HasSealedWarglaive(caster)", preflight)
+        self.assertIn(
+            "set allowed = WGL_CanBeginCharge(caster, targetX, targetY)",
+            preflight,
+        )
+        self.assertIn("if not allowed then", preflight)
+        self.assertIn(
+            '"附近没有可冲锋路径"',
+            preflight,
+        )
+        self.assertIn(
+            'call IssueImmediateOrder(caster, "stop")',
+            preflight,
+        )
+        self.assertIn(
+            "call TriggerRegisterAnyUnitEventBJ(WGL_ORDER_TRIGGER, "
+            "EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER)",
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerAddAction(WGL_ORDER_TRIGGER, "
+            "function WGL_OnChargeOrder)",
+            runtime,
+        )
+        self.assertIn(
+            "call TriggerRegisterAnyUnitEventBJ(WGL_CAST_TRIGGER, "
+            "EVENT_PLAYER_UNIT_SPELL_EFFECT)",
+            runtime,
+        )
 
     def test_canonical_warglaive_module_uses_accepted_charge(self) -> None:
         module = (
@@ -951,6 +1786,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("WGL_CHARGE_MIN_DISTANCE = 600.0", globals_text)
         self.assertIn("WGL_CHARGE_BASE_DISTANCE = 200.0", globals_text)
         self.assertIn("WGL_CHARGE_CAST_WINDOW = 1.17", globals_text)
+        self.assertIn("WGL_CHARGE_MIN_CAST_TIME = 0.30", globals_text)
+        self.assertIn("WGL_TREE_CLEAR_RADIUS = 128.0", globals_text)
         self.assertIn("WGL_STUN_DUMMY_TYPE = 'n100'", globals_text)
         self.assertIn("WGL_CHARGE_STUN_ABILITY = 'A11A'", globals_text)
         self.assertNotIn("WGL_CHARGE_WINDUP", globals_text)
@@ -981,38 +1818,34 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             module,
         )
         self.assertIn("call DestroyEffect(chargeEffect)", module)
-        self.assertIn(
-            'CreateSound("Abilities\\\\Spells\\\\Orc\\\\MirrorImage\\\\'
-            'MirrorImage.ogg"',
-            module,
-        )
+        self.assertNotIn("CreateSound(", module)
         self.assertIn("WGL_CreateAfterimage", module)
         self.assertNotIn("ImpaleTargetDust.mdl", module)
         self.assertNotIn("WarStompCaster.mdl", module)
         self.assertNotIn("WGL_GetItemOfType", module)
         self.assertNotIn("WGL_TRACE", module)
         self.assertNotIn("WGL_Trace", module)
-        self.assertNotIn("WGL_ORDER_TRIGGER", module)
-        self.assertNotIn("EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER", module)
+        self.assertIn("WGL_ORDER_TRIGGER", module)
+        self.assertIn("EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER", module)
         on_charge = module[
             module.index("function WGL_OnChargePoint takes"):
-            module.index("function WGL_OnCharge takes")
+            module.index("function WGL_CanBeginCharge takes")
         ]
         expected_order = (
             "call SetUnitPathing(caster, false)",
-            "call SetUnitFacingTimed(caster, angle * bj_RADTODEG, 0.0)",
+            "call PauseUnit(caster, true)",
+            "call BlzSetUnitFacingEx(caster, initialFacingAngle * "
+            "bj_RADTODEG)",
+            "call SetUnitAcquireRange(caster, 0.0)",
             "if WGL_ITEM_ACTIVE then",
+            '        call SetUnitAnimation(caster, chargeAnimation)\n'
             '        if WGL_UsesAlternateAnimations(caster) then\n'
-            '            call SetUnitAnimation(caster, "spell alternate")\n'
             '            call QueueUnitAnimation(caster, "stand alternate")\n'
             "        else\n"
-            '            call SetUnitAnimation(caster, "spell")\n'
             '            call QueueUnitAnimation(caster, "stand")\n'
             "        endif",
-            "call PauseUnit(caster, true)",
             "call BlzStartUnitAbilityCooldown("
             "caster, abilityId, cooldownDuration)",
-            "call SetUnitAcquireRange(caster, 0.0)",
             "if leadIn > 0.0 then",
             "call TimerStart(t, leadIn, false, "
             "function WGL_BeginChargeTick)",
@@ -1022,9 +1855,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         positions = [on_charge.index(token) for token in expected_order]
         self.assertEqual(positions, sorted(positions))
+        no_path_start = on_charge.index(
+            "if WGL_IsRouteMode(terrainMode) and "
+            "WGL_ROUTE_PATH_COUNT <= 0 then"
+        )
         self.assertNotIn(
             'call IssueImmediateOrder(caster, "stop")',
-            on_charge,
+            on_charge[:no_path_start],
         )
         begin = module[
             module.index("function WGL_BeginChargeMove takes"):
@@ -1044,11 +1881,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             charge_tick,
         )
         self.assertIn(
-            "call SetUnitFacing(caster, movementAngle * bj_RADTODEG)",
+            "call BlzSetUnitFacingEx(caster, movementAngle * "
+            "bj_RADTODEG)",
             charge_tick,
         )
         self.assertIn(
-            "elseif traveled >= chargeDistance then",
+            "elseif traveled >= chargeDistance or "
+            "blockedByStructure or blockedByTree then",
             charge_tick,
         )
         self.assertIn("call WGL_FinishCharge(t)", charge_tick)
@@ -1091,6 +1930,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             finish,
         )
         self.assertIn(
+            "call PauseUnit(caster, false)\n"
+            "        call SetUnitPathing(caster, true)\n"
+            "        call SetUnitPosition(caster, GetUnitX(caster), "
+            "GetUnitY(caster))",
+            finish,
+        )
+        self.assertIn(
             "call BlzStartUnitAbilityCooldown("
             "caster, abilityId, cooldownDuration)",
             finish,
@@ -1105,9 +1951,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "call SaveInteger(WGL_CHARGE_HT, timerId, 10, unitId)",
             module,
         )
-        self.assertNotIn(
+        order_handler = module[
+            module.index("function WGL_OnChargeOrder takes"):
+            module.index("function WGL_OnCharge takes")
+        ]
+        self.assertIn(
             'IssueImmediateOrder(caster, "stop")',
-            module,
+            order_handler,
         )
         self.assertNotIn("WGL_EnsureChargeCooldown", module)
         self.assertNotIn("WGL_GetChargeCooldown", module)
@@ -1119,8 +1969,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             module,
         )
         self.assertIn(
-            "set leadIn = RMaxBJ(0.0, WGL_CHARGE_CAST_WINDOW - "
-            "movementDuration)",
+            "set leadIn = RMaxBJ(WGL_CHARGE_MIN_CAST_TIME, "
+            "WGL_CHARGE_CAST_WINDOW - movementDuration)",
             module,
         )
         self.assertNotIn("ResetUnitAnimation(caster)", module)
@@ -1134,10 +1984,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertNotIn("consumeMana", module)
         self.assertNotIn("BlzSetAbilityRealLevelField", module)
-        self.assertNotIn("WGL_OnChargeOrder", module)
         self.assertNotIn("ThunderClapCaster.wav", module)
         self.assertIn(
-            "call SetUnitFacingTimed(caster, angle * bj_RADTODEG, 0.0)",
+            "call BlzSetUnitFacingEx(caster, initialFacingAngle * "
+            "bj_RADTODEG)",
             module,
         )
 
@@ -1240,7 +2090,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             )
             self.assertEqual(a113[1], "ANcl")
             fields = _mods(a113)
-            self.assertEqual(fields["aord"], "channel")
+            self.assertEqual(fields["aord"], "wglcharge")
             self.assertEqual(fields[("Ncl2", 1, 2)], 2)
             self.assertEqual(fields[("aran", 1, 0)], 1200.0)
             field_types = _mod_types(a113)
@@ -1308,6 +2158,21 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
                 "call SaveInteger(WGL_DUMMY_HT, 'Hpal', 1, 0)",
                 module,
             )
+            self.assertIn(
+                'call SaveStr(WGL_DUMMY_HT, \'Obla\', 2, '
+                '"attack slam")',
+                module,
+            )
+            self.assertIn(
+                'call SaveStr(WGL_DUMMY_HT, \'Hpal\', 2, '
+                '"spell")',
+                module,
+            )
+            self.assertIn(
+                'call SaveStr(WGL_DUMMY_HT, \'H999\', 2, '
+                '"spell")',
+                module,
+            )
             custom_map_line = next(
                 line
                 for line in module.splitlines()
@@ -1340,7 +2205,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             for entry in trail_units:
                 fields = _mods(entry)
                 self.assertEqual(fields.get("ufoo"), 0)
+                self.assertEqual(fields.get("umvt"), "hover")
                 self.assertEqual(fields.get("utyp"), "")
+                self.assertEqual(fields.get("uubs"), "")
                 self.assertEqual(fields.get("ushu"), "")
                 self.assertEqual(fields.get("ushw"), 0.0)
                 self.assertEqual(fields.get("ushh"), 0.0)

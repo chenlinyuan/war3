@@ -1401,7 +1401,7 @@ def sealed_artifact_ability_entries(
                     level=1,
                     column=4,
                 ),
-                mod("Ncl5", 1, level=1, column=5),
+                mod("Ncl5", 0, level=1, column=5),
                 mod(
                     "Ncl6",
                     "wglsealedcharge",

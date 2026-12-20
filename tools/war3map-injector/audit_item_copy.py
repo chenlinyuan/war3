@@ -283,8 +283,8 @@ def audit_archive(
         == expected_charge_base,
         "A113 base does not match its ownership mode",
     )
-    require(charge_fields.get("aord") == ["channel"],
-            "A113 must use the channel cast order")
+    require(charge_fields.get("aord") == ["wglcharge"],
+            "A113 must use the wglcharge cast order")
     expected_charge_aite = "1" if warglaive_item_active else "0"
     require(charge_fields.get("aite") == [expected_charge_aite],
             "A113 item ownership flag does not match I106")
@@ -313,8 +313,8 @@ def audit_archive(
     for field_id, expected in {
         "Ncl2": ["2"],
         "Ncl3": ["1"],
-        "Ncl5": ["1"],
-        "Ncl6": ["channel"],
+        "Ncl5": ["0"],
+        "Ncl6": ["wglcharge"],
     }.items():
         require(
             charge_fields.get(field_id) == expected,

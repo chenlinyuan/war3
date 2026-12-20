@@ -470,9 +470,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn("WGL_PATH_CELL_SIZE = 32", runtime_globals)
         self.assertIn("WGL_PATH_BOUND_MARGIN = 8", runtime_globals)
+        self.assertIn("WGL_PATH_RETRY_BOUND_MARGIN = 16", runtime_globals)
         self.assertIn("WGL_PATH_MAX_NODES = 512", runtime_globals)
-        self.assertNotIn("WGL_PATH_RETRY_BOUND_MARGIN", runtime_globals)
-        self.assertNotIn("WGL_PATH_RETRY_MAX_NODES", runtime_globals)
+        self.assertIn("WGL_PATH_RETRY_MAX_NODES = 512", runtime_globals)
         self.assertIn("WGL_LOCAL_DIRECTION_COUNT = 11", runtime_globals)
         self.assertIn("WGL_LOCAL_MAX_LEGS = 3", runtime_globals)
         self.assertIn("WGL_LOCAL_STEP = 16.0", runtime_globals)
@@ -510,6 +510,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("return 2", path_plan_core)
         self.assertIn("explored >= maxNodes", path_plan_core)
         self.assertIn("count >= maxNodes", path_plan_core)
+        self.assertIn("set WGL_PATH_FAILURE = 9", path_plan_core)
         self.assertIn(
             "set passEast = WGL_PathCellPassable(currentX + 1, "
             "currentY)",
@@ -542,12 +543,17 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "targetY, WGL_PATH_BOUND_MARGIN, WGL_PATH_MAX_NODES)",
             path_plan,
         )
-        self.assertNotIn(
+        self.assertIn(
             "if result <= 0 and WGL_PATH_FAILURE == 5 then",
             path_plan,
         )
-        self.assertNotIn("event=STAGE1_RETRY", path_plan)
-        self.assertNotIn("WGL_PATH_RETRY", path_plan)
+        self.assertIn("event=STAGE1_RETRY margin=", path_plan)
+        self.assertIn(
+            "set result = WGL_PathPlanCore(startX, startY, targetX, "
+            "targetY, WGL_PATH_RETRY_BOUND_MARGIN, "
+            "WGL_PATH_RETRY_MAX_NODES)",
+            path_plan,
+        )
         frontier_plan = runtime[
             runtime.index("function WGL_PathFrontierPlan takes"):
             runtime.index("function WGL_GetTerrainMode takes")
@@ -595,7 +601,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(
             "set frontierCount = WGL_PathLocalPlan(startX, startY, "
-            "directionX, directionY, chargeDistance)",
+            "directionX, directionY, localBudget)",
             runtime,
         )
         self.assertNotIn(
@@ -788,7 +794,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("call PreloadGenEnd(WGL_ROUTE_LOG_FILE)", runtime)
         self.assertIn("event=PLAN sealed=", runtime)
         self.assertIn("event=STAGE1 sealed=", runtime)
-        self.assertNotIn("event=STAGE1_RETRY margin=", runtime)
+        self.assertIn("event=STAGE1_RETRY margin=", runtime)
         self.assertIn("event=STAGE2 sealed=", runtime)
         self.assertIn("event=ROUTE sealed=", runtime)
         self.assertIn("clickBlocked=", runtime)
@@ -811,6 +817,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
                 f"set WGL_PATH_FAILURE = {failure_code}",
                 runtime,
             )
+        self.assertIn("set WGL_PATH_FAILURE = 9", runtime)
         self.assertIn("set WGL_ROUTE_STAGE1_FAILURE = 8", runtime)
 
         with tempfile.TemporaryDirectory() as temp_name:
@@ -864,10 +871,73 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         ]
         self.assertIn(
             "set frontierCount = WGL_PathLocalPlan(startX, startY, "
-            "directionX, directionY, chargeDistance)",
+            "directionX, directionY, localBudget)",
             on_charge,
         )
         self.assertIn("set continuationMode = 6", on_charge)
+        self.assertIn(
+            "set localBudget = RMinBJ(chargeDistance, "
+            "clickDistance + 16.0)",
+            on_charge,
+        )
+
+    def test_unreachable_target_uses_nearby_b2(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn("integer WGL_B2_MAX_RINGS = 4", runtime_globals)
+        self.assertIn("integer WGL_B2_MAX_ATTEMPTS = 2", runtime_globals)
+        self.assertIn(
+            "function WGL_PathPlanNearbyTarget takes real startX, "
+            "real startY, real targetX, real targetY, real dirX, "
+            "real dirY returns integer",
+            runtime,
+        )
+        b2_plan = runtime[
+            runtime.index("function WGL_PathPlanNearbyTarget takes"):
+            runtime.index("function WGL_PathFrontierPlan takes")
+        ]
+        self.assertIn(
+            "set radius = I2R(WGL_PATH_CELL_SIZE * "
+            "(ringIndex + 1))",
+            b2_plan,
+        )
+        self.assertIn(
+            "set candidateAngle = baseAngle + "
+            "WGL_LocalAngleOffset(angleIndex)",
+            b2_plan,
+        )
+        self.assertIn(
+            "if WGL_RoutePointClear(candidateX, candidateY) then",
+            b2_plan,
+        )
+        self.assertIn(
+            "set result = WGL_PathPlanCore(startX, startY, "
+            "candidateX, candidateY, WGL_PATH_BOUND_MARGIN, "
+            "WGL_PATH_MAX_NODES)",
+            b2_plan,
+        )
+        self.assertIn("set WGL_B2_X = candidateX", b2_plan)
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_OnCharge takes")
+        ]
+        self.assertIn(
+            "if pathWaypointCount <= 0 and (WGL_PATH_FAILURE == 1 "
+            "or WGL_PATH_FAILURE == 5) then",
+            on_charge,
+        )
+        self.assertIn(
+            "set pathWaypointCount = WGL_PathPlanNearbyTarget("
+            "startX, startY, targetX, targetY, directionX, directionY)",
+            on_charge,
+        )
+        self.assertIn("set usedB2 = true", on_charge)
+        self.assertIn("set targetX = WGL_B2_X", on_charge)
+        self.assertIn("b2=", on_charge)
 
     def test_canonical_warglaive_module_uses_accepted_charge(self) -> None:
         module = (

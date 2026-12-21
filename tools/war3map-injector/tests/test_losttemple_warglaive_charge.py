@@ -444,11 +444,27 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "real x1, real y1, real x2, real y2 returns real",
             script,
         )
+        self.assertIn("unit array WGL_STRUCTURE_UNITS", runtime_globals)
         self.assertIn(
-            "GroupEnumUnitsInRange(structures, x2, y2, "
-            "WGL_STRUCTURE_SCAN_RADIUS, null)",
+            "set WGL_STRUCTURE_UNITS[WGL_STRUCTURE_COUNT] = structure",
             script,
         )
+        self.assertIn(
+            "set structure = WGL_STRUCTURE_UNITS[index]",
+            script,
+        )
+        self.assertIn(
+            "set candidateRatio = WGL_StructureHitRatio("
+            "index, x1, y1, x2, y2)",
+            script,
+        )
+        structure_move = script[
+            script.index("function WGL_StructureMoveRatio takes"):
+            script.index("function WGL_StructureFilter takes")
+        ]
+        self.assertNotIn("CreateGroup()", structure_move)
+        self.assertNotIn("GroupEnumUnitsInRange", structure_move)
+        self.assertNotIn("DestroyGroup", structure_move)
         self.assertIn(
             "set structureRatio = WGL_StructureMoveRatio("
             "caster, previousX, previousY, x, y)",
@@ -473,6 +489,71 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "blockedByStructure or blockedByTree then",
             charge_tick,
         )
+
+    def test_structure_overlap_allows_outward_escape_step(self) -> None:
+        script = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        hit_ratio = script[
+            script.index("function WGL_StructureHitRatio takes"):
+            script.index("function WGL_StructureMoveRatio takes")
+        ]
+        self.assertIn(
+            "if c <= 0.0 then\n"
+            "        if offsetX * dx + offsetY * dy > 0.0 then\n"
+            "            return 1.0\n"
+            "        endif\n"
+            "        return 0.0\n"
+            "    endif",
+            hit_ratio,
+        )
+        self.assertIn(
+            "set discriminant = b * b - "
+            "4.0 * lengthSquared * c",
+            hit_ratio,
+        )
+
+        fallback = script[
+            script.index("function WGL_PathFallbackStartNode takes"):
+            script.index("function WGL_PathPlanCore takes")
+        ]
+        self.assertIn(
+            "set nextDistanceSq = (nextCenterX - startX) * "
+            "(nextCenterX - startX) + (nextCenterY - startY) * "
+            "(nextCenterY - startY)",
+            fallback,
+        )
+        self.assertIn(
+            "if nextDistanceSq < fallbackDistanceSq then",
+            fallback,
+        )
+        self.assertIn(
+            "if WGL_StructureMoveRatio(null, startX, startY, "
+            "nextCenterX, nextCenterY) >= 1.0 and "
+            "nextDistanceSq < preferredDistanceSq then",
+            fallback,
+        )
+        self.assertIn("return preferredNode", fallback)
+        self.assertIn("return fallbackNode", fallback)
+
+        plan_core = script[
+            script.index("function WGL_PathPlanCore takes"):
+            script.index("function WGL_PathPlan takes")
+        ]
+        frontier = script[
+            script.index("function WGL_PathFrontierPlan takes"):
+            script.index("function WGL_RouteContinueFrontier takes")
+        ]
+        for planner in (plan_core, frontier):
+            self.assertIn(
+                "set startNode = WGL_PathFallbackStartNode("
+                "startGridX, startGridY, startX, startY)",
+                planner,
+            )
+            self.assertNotIn(
+                "set bestHeuristic = 999999",
+                planner,
+            )
 
     def test_route_planner_treats_structures_as_obstacles(self) -> None:
         runtime = (
@@ -1087,8 +1168,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(
             "function WGL_PathFrontierPlan takes real startX, "
-            "real startY, real dirX, real dirY, real budget "
-            "returns integer",
+            "real startY, real dirX, real dirY, real budget, "
+            "integer maxNodes returns integer",
             runtime,
         )
         self.assertIn(
@@ -1100,7 +1181,24 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("WGL_PATH_BOUND_MARGIN = 8", runtime_globals)
         self.assertIn("WGL_PATH_RETRY_BOUND_MARGIN = 16", runtime_globals)
         self.assertIn("WGL_PATH_MAX_NODES = 512", runtime_globals)
-        self.assertIn("WGL_PATH_RETRY_MAX_NODES = 256", runtime_globals)
+        self.assertIn("WGL_PATH_RETRY_MAX_NODES = 768", runtime_globals)
+        self.assertIn(
+            "WGL_PATH_FRONTIER_MAX_NODES = 256",
+            runtime_globals,
+        )
+        self.assertIn(
+            "WGL_ROUTE_PLAN_NODE_BUDGET = 896",
+            runtime_globals,
+        )
+        self.assertIn(
+            "WGL_ROUTE_FRONTIER_MAX_PASSES = 4",
+            runtime_globals,
+        )
+        self.assertIn(
+            "WGL_ROUTE_DIRECTION_LATERAL_RATIO = 2.0",
+            runtime_globals,
+        )
+        self.assertIn("WGL_ROUTE_LOG_SIZE = 256", runtime_globals)
         self.assertIn("WGL_LOCAL_DIRECTION_COUNT = 11", runtime_globals)
         self.assertIn("WGL_LOCAL_MAX_LEGS = 3", runtime_globals)
         self.assertIn("WGL_LOCAL_STEP = 16.0", runtime_globals)
@@ -1160,9 +1258,19 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "waypointCount)",
             path_plan_core,
         )
+        self.assertIn(
+            "function WGL_PathBudgetedLimit takes integer requested "
+            "returns integer",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_PathConsumeNodes takes integer explored "
+            "returns nothing",
+            runtime,
+        )
         path_plan = runtime[
             runtime.index("function WGL_PathPlan takes"):
-            runtime.index("function WGL_PathFrontierPlan takes")
+            runtime.index("function WGL_B2AngleOffset takes")
         ]
         self.assertIn(
             "function WGL_PathPlanCore takes real startX, real startY, "
@@ -1172,20 +1280,23 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(
             "set result = WGL_PathPlanCore(startX, startY, targetX, "
-            "targetY, WGL_PATH_BOUND_MARGIN, WGL_PATH_MAX_NODES)",
+            "targetY, WGL_PATH_BOUND_MARGIN, nodeLimit)",
             path_plan,
         )
         self.assertIn(
-            "if result <= 0 and WGL_PATH_FAILURE == 5 then",
+            "if result <= 0 and (WGL_PATH_FAILURE == 5 or "
+            "WGL_PATH_FAILURE == 9) and "
+            "WGL_ROUTE_PLAN_NODES_LEFT >= 64 then",
             path_plan,
         )
-        self.assertIn("event=STAGE1_RETRY margin=", path_plan)
+        self.assertIn("event=STAGE1_RETRY tier=1 margin=", path_plan)
         self.assertIn(
             "set result = WGL_PathPlanCore(startX, startY, targetX, "
-            "targetY, WGL_PATH_RETRY_BOUND_MARGIN, "
-            "WGL_PATH_RETRY_MAX_NODES)",
+            "targetY, WGL_PATH_RETRY_BOUND_MARGIN, nodeLimit)",
             path_plan,
         )
+        self.assertIn("call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)", path_plan)
+        self.assertNotIn("STAGE1_RETRY tier=2", path_plan)
         frontier_plan = runtime[
             runtime.index("function WGL_PathFrontierPlan takes"):
             runtime.index("function WGL_GetTerrainMode takes")
@@ -1223,7 +1334,13 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "set frontierCount = WGL_PathFrontierPlan("
             "continuationX, continuationY, continuationDirX, "
             "continuationDirY, "
-            "remainingRouteDistance)",
+            "remainingRouteDistance, nodeLimit)",
+            runtime,
+        )
+        self.assertIn(
+            "if forward > 0.0 and lateral <= forward * "
+            "WGL_ROUTE_DIRECTION_LATERAL_RATIO and lateral <= "
+            "budget * 0.85 then",
             runtime,
         )
         self.assertIn(
@@ -1232,19 +1349,97 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime,
         )
         self.assertIn(
-            "set frontierCount = WGL_PathLocalPlan(startX, startY, "
-            "directionX, directionY, localBudget)",
+            "set straightEndX = startX + directionX * chargeDistance",
             runtime,
         )
-        self.assertNotIn(
+        self.assertIn(
             "set frontierCount = WGL_PathFrontierPlan(startX, startY, "
-            "directionX, directionY, chargeDistance)",
+            "directionX, directionY, chargeDistance, nodeLimit)",
             runtime,
         )
+        self.assertIn(
+            "set nodeLimit = WGL_PathBudgetedLimit("
+            "WGL_PATH_FRONTIER_MAX_NODES)",
+            runtime,
+        )
+        self.assertIn(
+            "call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)",
+            runtime,
+        )
+        self.assertNotIn("localBudget", runtime)
         self.assertIn("set continuationMode = 6", runtime)
         self.assertIn(
             "set continuationMode = 2",
             runtime,
+        )
+        self.assertIn(
+            "set remainingFrontierDistance = remainingRouteDistance - "
+            "WGL_PATH_LENGTH",
+            runtime,
+        )
+        self.assertIn(
+            "if remainingFrontierDistance > 1.0 then",
+            runtime,
+        )
+        self.assertNotIn(
+            "WGL_PATH_EXPLORED >= WGL_PATH_MAX_NODES",
+            runtime,
+        )
+        self.assertIn(
+            "call WGL_RouteContinueFrontier("
+            "WGL_ROUTE_PATH_X[WGL_ROUTE_PATH_COUNT - 1], "
+            "WGL_ROUTE_PATH_Y[WGL_ROUTE_PATH_COUNT - 1], "
+            "continuationDirX, continuationDirY, "
+            "remainingFrontierDistance)",
+            runtime,
+        )
+        frontier_continue = runtime[
+            runtime.index("function WGL_RouteContinueFrontier takes"):
+            runtime.index("function WGL_GetTerrainMode takes")
+        ]
+        self.assertIn("local integer passes = 1", frontier_continue)
+        self.assertIn(
+            "exitwhen passes >= WGL_ROUTE_FRONTIER_MAX_PASSES "
+            "or remaining <= 1.0 or WGL_ROUTE_PLAN_NODES_LEFT < 64",
+            frontier_continue,
+        )
+        self.assertIn(
+            "if WGL_RouteSegmentClear(currentX, currentY, "
+            "straightX, straightY) then",
+            frontier_continue,
+        )
+        self.assertIn(
+            "call WGL_RouteAppendPoint(straightX, straightY)",
+            frontier_continue,
+        )
+        self.assertIn(
+            "set frontierCount = WGL_PathFrontierPlan(currentX, "
+            "currentY, dirX, dirY, remaining, nodeLimit)",
+            frontier_continue,
+        )
+        self.assertIn(
+            "set segmentLength = WGL_PATH_LENGTH",
+            frontier_continue,
+        )
+        self.assertIn(
+            "if segmentLength <= 1.0 then",
+            frontier_continue,
+        )
+        self.assertIn(
+            "set previousCount = WGL_ROUTE_PATH_COUNT",
+            frontier_continue,
+        )
+        self.assertIn(
+            "if WGL_ROUTE_PATH_COUNT <= previousCount then",
+            frontier_continue,
+        )
+        self.assertIn(
+            "set remaining = RMaxBJ(0.0, remaining - segmentLength)",
+            frontier_continue,
+        )
+        self.assertNotIn(
+            "WGL_PATH_EXPLORED < WGL_PATH_MAX_NODES",
+            frontier_continue,
         )
         self.assertIn(
             "if pathWaypointCount > 0 then",
@@ -1417,6 +1612,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             '"ALAS-WarglaiveRouteLog.txt"',
             runtime_globals,
         )
+        self.assertIn("WGL_ROUTE_LOG_SIZE = 256", runtime_globals)
+        self.assertIn("timer WGL_ROUTE_LOG_TIMER = null", runtime_globals)
+        self.assertIn("WGL_ROUTE_LOG_FLUSH_DELAY = 0.75", runtime_globals)
         self.assertIn(
             "if not WGL_ROUTE_DEBUG then",
             runtime,
@@ -1425,8 +1623,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("call Preload(WGL_ROUTE_LOG_LINES[index])", runtime)
         self.assertIn("call PreloadGenEnd(WGL_ROUTE_LOG_FILE)", runtime)
         self.assertIn("event=PLAN sealed=", runtime)
+        self.assertIn("event=STAGE1_BASE result=", runtime)
         self.assertIn("event=STAGE1 sealed=", runtime)
-        self.assertIn("event=STAGE1_RETRY margin=", runtime)
+        self.assertIn("event=STAGE1_RETRY tier=1 margin=", runtime)
+        self.assertNotIn("event=STAGE1_RETRY tier=2 margin=", runtime)
         self.assertIn("event=STAGE2 sealed=", runtime)
         self.assertIn("event=ROUTE sealed=", runtime)
         self.assertIn("clickBlocked=", runtime)
@@ -1448,6 +1648,34 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("BEFORE_MOVE_STUNNED", runtime)
         self.assertIn("INTERRUPTED_BEFORE_MOVE", runtime)
         self.assertIn("ITEM_LOST_BEFORE_MOVE", runtime)
+        log_route = runtime[
+            runtime.index("function WGL_LogRoute takes"):
+            runtime.index("function WGL_LogRouteStop takes")
+        ]
+        self.assertIn(
+            "set WGL_ROUTE_LOG_TIMER = CreateTimer()",
+            log_route,
+        )
+        self.assertIn(
+            "TimerStart(WGL_ROUTE_LOG_TIMER, "
+            "WGL_ROUTE_LOG_FLUSH_DELAY, false, "
+            "function WGL_FlushRouteLogTick)",
+            log_route,
+        )
+        self.assertNotIn("call PreloadGenStart()", log_route)
+        self.assertIn(
+            "function WGL_WriteRouteLog takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_FlushRouteLogTick takes nothing returns nothing",
+            runtime,
+        )
+        stop_log = runtime[
+            runtime.index("function WGL_LogRouteStop takes"):
+            runtime.index("function WGL_RouteResetPath takes")
+        ]
+        self.assertIn("call WGL_FlushRouteLog()", stop_log)
         for failure_code in range(1, 8):
             self.assertIn(
                 f"set WGL_PATH_FAILURE = {failure_code}",
@@ -1473,7 +1701,173 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
                 (debug / "g.j").read_text(encoding="utf-8"),
             )
 
-    def test_stage1_failure_uses_local_fan_plan(self) -> None:
+    def test_charge_plan_watchdog_prompts_and_refunds(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn("hashtable WGL_PLAN_HT = null", runtime_globals)
+        self.assertIn(
+            "WGL_CHARGE_PLAN_WATCHDOG_DELAY = 0.50",
+            runtime_globals,
+        )
+        self.assertIn(
+            "WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN = 1.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "function WGL_ChargePlanWatchdog takes nothing "
+            "returns nothing",
+            runtime,
+        )
+        watchdog = runtime[
+            runtime.index("function WGL_ChargePlanWatchdog takes"):
+            runtime.index("function WGL_CancelChargePlanWatchdog takes")
+        ]
+        self.assertIn('"PLAN_TIMEOUT"', watchdog)
+        self.assertIn("call IssueImmediateOrder(caster, \"stop\")", watchdog)
+        self.assertIn(
+            "call SetUnitState(caster, UNIT_STATE_MANA, "
+            "restoredMana)",
+            watchdog,
+        )
+        self.assertIn(
+            "TimerStart(cleanupTimer, 0.02, false, "
+            "function WGL_EndFailedChargeCooldown)",
+            watchdog,
+        )
+        self.assertIn(
+            '"附近没有可冲锋路径"',
+            watchdog,
+        )
+        self.assertNotIn("路径规划超时", runtime)
+        self.assertIn("call DestroyTimer(chargeTimer)", watchdog)
+        self.assertIn(
+            "function WGL_CancelChargePlanWatchdog takes "
+            "integer timerId returns nothing",
+            runtime,
+        )
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        create_watchdog = on_charge.index(
+            "set planWatchdog = CreateTimer()"
+        )
+        self.assertNotIn("正在计算冲锋路径", runtime)
+        self.assertLess(
+            create_watchdog,
+            on_charge.index("call WGL_LoadTreeBlocks("),
+        )
+        no_path = on_charge.index(
+            'call WGL_LogRouteStop(t, "NO_PATH", startX, startY)'
+        )
+        self.assertLess(
+            on_charge.index(
+                "call WGL_CancelChargePlanWatchdog(timerId)"
+            ),
+            no_path,
+        )
+        success_cancel = on_charge.index(
+            "call WGL_CancelChargePlanWatchdog(timerId)",
+            no_path,
+        )
+        charge_started = on_charge.index(
+            "call TimerStart(t, leadIn, false, "
+            "function WGL_BeginChargeTick)",
+            no_path,
+        )
+        self.assertLess(
+            on_charge.index("set planWatchdog = CreateTimer()"),
+            no_path,
+        )
+        self.assertLess(
+            on_charge.index(
+                "call TimerStart(runtimeWatchdog, leadIn + "
+                "movementDuration + "
+                "WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, "
+                "function WGL_ChargeRuntimeWatchdog)",
+                no_path,
+            ),
+            success_cancel,
+        )
+        self.assertLess(success_cancel, charge_started)
+
+    def test_charge_runtime_watchdog_uses_unified_finish_cleanup(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "function WGL_CancelChargeRuntimeWatchdog takes "
+            "integer timerId returns nothing",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_ChargeRuntimeWatchdog takes nothing "
+            "returns nothing",
+            runtime,
+        )
+        watchdog = runtime[
+            runtime.index("function WGL_ChargeRuntimeWatchdog takes"):
+            runtime.index("function WGL_RouteResetPath takes")
+        ]
+        self.assertIn('"RUNTIME_TIMEOUT"', watchdog)
+        self.assertIn(
+            "call RemoveSavedHandle(WGL_CHARGE_HT, timerId, 29)",
+            watchdog,
+        )
+        self.assertIn(
+            "call FlushChildHashtable(WGL_PLAN_HT, watchdogId)",
+            watchdog,
+        )
+        self.assertIn("call WGL_FinishCharge(chargeTimer)", watchdog)
+        self.assertIn("call DestroyTimer(watchdog)", watchdog)
+        finish = runtime[
+            runtime.index("function WGL_FinishCharge takes"):
+            runtime.index("function WGL_CancelChargeForUnit takes")
+        ]
+        cancel_watchdog = finish.index(
+            "call WGL_CancelChargeRuntimeWatchdog(timerId)"
+        )
+        flush_charge = finish.index(
+            "call FlushChildHashtable(WGL_CHARGE_HT, timerId)"
+        )
+        self.assertLess(cancel_watchdog, flush_charge)
+        on_charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_CanBeginCharge takes")
+        ]
+        no_path = on_charge.index(
+            'call WGL_LogRouteStop(t, "NO_PATH", startX, startY)'
+        )
+        runtime_create = on_charge.index(
+            "set runtimeWatchdog = CreateTimer()",
+            no_path,
+        )
+        self.assertIn(
+            "call SaveTimerHandle(WGL_CHARGE_HT, timerId, 29, "
+            "runtimeWatchdog)",
+            on_charge,
+        )
+        self.assertIn(
+            "call TimerStart(runtimeWatchdog, leadIn + "
+            "movementDuration + "
+            "WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, "
+            "function WGL_ChargeRuntimeWatchdog)",
+            on_charge,
+        )
+        charge_started = on_charge.index(
+            "call TimerStart(t, leadIn, false, "
+            "function WGL_BeginChargeTick)",
+            runtime_create,
+        )
+        self.assertLess(runtime_create, charge_started)
+
+    def test_stage1_failure_uses_direction_constrained_frontier_plan(
+        self,
+    ) -> None:
         runtime = (
             ROOT / "scripts" / "warglaive" / "f.j"
         ).read_text(encoding="utf-8")
@@ -1491,9 +1885,18 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "sampleX, sampleY) then",
             local_plan,
         )
+        self.assertIn("if leg == 0 or legDot >= 0.0 then", local_plan)
         self.assertIn(
-            "set score = forward * 4.0 + (usedDistance + traveled) * "
-            "6.0 - lateral * 2.0",
+            "if forward > 0.0 and lateral <= forward * "
+            "WGL_ROUTE_DIRECTION_LATERAL_RATIO then",
+            local_plan,
+        )
+        self.assertIn(
+            "set score = forward * 12.0 - lateral * 3.0",
+            local_plan,
+        )
+        self.assertNotIn(
+            "(usedDistance + traveled) * 6.0",
             local_plan,
         )
         self.assertIn(
@@ -1508,16 +1911,29 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime.index("function WGL_CanBeginCharge takes")
         ]
         self.assertIn(
-            "set frontierCount = WGL_PathLocalPlan(startX, startY, "
-            "directionX, directionY, localBudget)",
+            "set straightEndX = startX + directionX * chargeDistance",
+            on_charge,
+        )
+        self.assertIn(
+            "set frontierCount = WGL_PathFrontierPlan(startX, startY, "
+            "directionX, directionY, chargeDistance, nodeLimit)",
+            on_charge,
+        )
+        self.assertIn(
+            "set WGL_ROUTE_PLAN_NODES_LEFT = "
+            "WGL_ROUTE_PLAN_NODE_BUDGET",
+            on_charge,
+        )
+        self.assertIn(
+            "call WGL_RouteContinueFrontier("
+            "WGL_ROUTE_PATH_X[WGL_ROUTE_PATH_COUNT - 1], "
+            "WGL_ROUTE_PATH_Y[WGL_ROUTE_PATH_COUNT - 1], "
+            "directionX, directionY, remainingFrontierDistance)",
             on_charge,
         )
         self.assertIn("set continuationMode = 6", on_charge)
-        self.assertIn(
-            "set localBudget = RMinBJ(planningDistance, "
-            "clickDistance + 16.0)",
-            on_charge,
-        )
+        self.assertNotIn("WGL_PathLocalPlan", on_charge)
+        self.assertNotIn("localBudget", on_charge)
         self.assertIn(
             "if WGL_IsRouteMode(terrainMode) and clickDistance > "
             "chargeDistance + 0.5 then",
@@ -1588,6 +2004,20 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             charge_tick,
         )
         self.assertIn(
+            "if WGL_ROUTE_DEBUG then\n"
+            "            if RAbsBJ(turnDelta) > 0.2617993878 then",
+            charge_tick,
+        )
+        self.assertIn(
+            "waypointIndex != LoadInteger(WGL_CHARGE_HT, "
+            "timerId, 27)",
+            charge_tick,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 27, -1)",
+            on_charge,
+        )
+        self.assertIn(
             '" move=" + R2S(movementAngle)',
             charge_tick,
         )
@@ -1639,12 +2069,26 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime_globals,
         )
         self.assertIn("integer WGL_B2_MAX_ATTEMPTS = 2", runtime_globals)
+        self.assertIn("integer WGL_B2_BEST_COUNT = 0", runtime_globals)
+        self.assertIn("real array WGL_B2_PATH_X", runtime_globals)
+        self.assertIn("real array WGL_B2_PATH_Y", runtime_globals)
         self.assertIn(
             "function WGL_PathPlanNearbyTarget takes real startX, "
             "real startY, real targetX, real targetY, real dirX, "
-            "real dirY returns integer",
+            "real dirY, real maxDistance returns integer",
             runtime,
         )
+        self.assertIn(
+            "function WGL_B2AngleOffset takes integer index "
+            "returns real",
+            runtime,
+        )
+        b2_angles = runtime[
+            runtime.index("function WGL_B2AngleOffset takes"):
+            runtime.index("function WGL_PathPlanNearbyTarget takes")
+        ]
+        self.assertIn("return -1.5707963268", b2_angles)
+        self.assertIn("return 1.5707963268", b2_angles)
         b2_plan = runtime[
             runtime.index("function WGL_PathPlanNearbyTarget takes"):
             runtime.index("function WGL_PathFrontierPlan takes")
@@ -1656,7 +2100,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(
             "set candidateAngle = baseAngle + "
-            "WGL_LocalAngleOffset(angleIndex)",
+            "WGL_B2AngleOffset(angleIndex)",
             b2_plan,
         )
         self.assertIn(
@@ -1675,7 +2119,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(
             "exitwhen ringIndex >= maxRings or "
-            "attempts >= WGL_B2_MAX_ATTEMPTS",
+            "attempts >= WGL_B2_MAX_ATTEMPTS or "
+            "WGL_ROUTE_PLAN_NODES_LEFT < 64",
             b2_plan,
         )
         self.assertIn(
@@ -1685,10 +2130,42 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn(
             "set result = WGL_PathPlanCore(startX, startY, "
             "candidateX, candidateY, WGL_PATH_BOUND_MARGIN, "
+            "nodeLimit)",
+            b2_plan,
+        )
+        self.assertIn(
+            "set nodeLimit = WGL_PathBudgetedLimit("
             "WGL_PATH_MAX_NODES)",
             b2_plan,
         )
+        self.assertIn(
+            "call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)",
+            b2_plan,
+        )
+        self.assertIn(
+            "set candidateFits = WGL_PATH_LENGTH <= maxDistance + 0.5",
+            b2_plan,
+        )
+        self.assertIn(
+            "elseif candidateFits and not bestFits then",
+            b2_plan,
+        )
+        self.assertIn(
+            "set WGL_B2_BEST_COUNT = result",
+            b2_plan,
+        )
+        self.assertIn(
+            "set WGL_B2_PATH_X[index] = WGL_PATH_WAYPOINT_X[index]",
+            b2_plan,
+        )
+        self.assertIn(
+            "set WGL_PATH_WAYPOINT_X[index] = WGL_B2_PATH_X[index]",
+            b2_plan,
+        )
         self.assertIn("set WGL_B2_X = candidateX", b2_plan)
+        self.assertNotIn("WGL_ROUTE_STAGE1_RETRY", b2_plan)
+        self.assertNotIn("WGL_ROUTE_STAGE1_FAILURE", b2_plan)
+        self.assertNotIn("WGL_ROUTE_STAGE1_MARGIN", b2_plan)
         on_charge = runtime[
             runtime.index("function WGL_OnChargePoint takes"):
             runtime.index("function WGL_CanBeginCharge takes")
@@ -1696,13 +2173,19 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn(
             "if pathWaypointCount <= 0 and (WGL_PATH_FAILURE == 1 "
             "or WGL_PATH_FAILURE == 3 or "
-            "WGL_PATH_FAILURE == 5 or "
+            "WGL_PATH_FAILURE == 5 or WGL_PATH_FAILURE == 9 or "
             "WGL_ROUTE_STAGE1_RETRY != 0) then",
             on_charge,
         )
+        base_log = on_charge.index("event=STAGE1_BASE result=")
+        b2_fallback = on_charge.index(
+            "if pathWaypointCount <= 0 and (WGL_PATH_FAILURE == 1 "
+        )
+        self.assertLess(base_log, b2_fallback)
         self.assertIn(
             "set pathWaypointCount = WGL_PathPlanNearbyTarget("
-            "startX, startY, targetX, targetY, directionX, directionY)",
+            "startX, startY, targetX, targetY, directionX, directionY, "
+            "chargeDistance)",
             on_charge,
         )
         self.assertIn("set usedB2 = true", on_charge)
@@ -1919,7 +2402,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         finish = module[
             module.index("function WGL_FinishCharge takes"):
-            module.index("function WGL_ChargeTick takes")
+            module.index("function WGL_CancelChargeForUnit takes")
         ]
         self.assertNotIn(
             'call IssueImmediateOrder(caster, "stop")',

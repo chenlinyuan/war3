@@ -508,12 +508,12 @@ function WGL_IsBlockingStructure takes unit structure returns boolean
     return true
 endfunction
 
-function WGL_StructureHitRatio takes unit caster, unit structure, real x1, real y1, real x2, real y2 returns real
+function WGL_StructureHitRatio takes integer structureIndex, real x1, real y1, real x2, real y2 returns real
     local real dx = x2 - x1
     local real dy = y2 - y1
-    local real offsetX = x1 - GetUnitX(structure)
-    local real offsetY = y1 - GetUnitY(structure)
-    local real radius = BlzGetUnitCollisionSize(caster) + BlzGetUnitCollisionSize(structure)
+    local real offsetX = x1 - WGL_STRUCTURE_X[structureIndex]
+    local real offsetY = y1 - WGL_STRUCTURE_Y[structureIndex]
+    local real radius = WGL_STRUCTURE_RADIUS[structureIndex]
     local real lengthSquared = dx * dx + dy * dy
     local real b = 2.0 * (offsetX * dx + offsetY * dy)
     local real c = offsetX * offsetX + offsetY * offsetY - radius * radius
@@ -523,6 +523,9 @@ function WGL_StructureHitRatio takes unit caster, unit structure, real x1, real 
         return 1.0
     endif
     if c <= 0.0 then
+        if offsetX * dx + offsetY * dy > 0.0 then
+            return 1.0
+        endif
         return 0.0
     endif
     if lengthSquared <= 0.0001 then
@@ -540,25 +543,22 @@ function WGL_StructureHitRatio takes unit caster, unit structure, real x1, real 
 endfunction
 
 function WGL_StructureMoveRatio takes unit caster, real x1, real y1, real x2, real y2 returns real
-    local group structures = CreateGroup()
+    local integer index = 0
     local unit structure
     local real bestRatio = 1.0
     local real candidateRatio
-    call GroupEnumUnitsInRange(structures, x2, y2, WGL_STRUCTURE_SCAN_RADIUS, null)
     loop
-        set structure = FirstOfGroup(structures)
-        exitwhen structure == null
-        call GroupRemoveUnit(structures, structure)
+        exitwhen index >= WGL_STRUCTURE_COUNT
+        set structure = WGL_STRUCTURE_UNITS[index]
         if WGL_IsBlockingStructure(structure) then
-            set candidateRatio = WGL_StructureHitRatio(caster, structure, x1, y1, x2, y2)
+            set candidateRatio = WGL_StructureHitRatio(index, x1, y1, x2, y2)
             if candidateRatio < bestRatio then
                 set bestRatio = candidateRatio
             endif
         endif
+        set index = index + 1
     endloop
-    call DestroyGroup(structures)
     set structure = null
-    set structures = null
     return bestRatio
 endfunction
 
@@ -590,6 +590,7 @@ function WGL_LoadStructures takes unit caster, real startX, real startY, real se
         call GroupRemoveUnit(structures, structure)
         set structureRadius = BlzGetUnitCollisionSize(structure) + casterRadius
         if structureRadius > 0.0 then
+            set WGL_STRUCTURE_UNITS[WGL_STRUCTURE_COUNT] = structure
             set WGL_STRUCTURE_X[WGL_STRUCTURE_COUNT] = GetUnitX(structure)
             set WGL_STRUCTURE_Y[WGL_STRUCTURE_COUNT] = GetUnitY(structure)
             set WGL_STRUCTURE_RADIUS[WGL_STRUCTURE_COUNT] = structureRadius
@@ -1227,6 +1228,17 @@ function WGL_BreakTreesOnPath takes real x1, real y1, real x2, real y2 returns n
     set area = null
 endfunction
 
+function WGL_CancelChargeRuntimeWatchdog takes integer timerId returns nothing
+    local timer watchdog = LoadTimerHandle(WGL_CHARGE_HT, timerId, 29)
+    if watchdog != null then
+        call RemoveSavedHandle(WGL_CHARGE_HT, timerId, 29)
+        call PauseTimer(watchdog)
+        call DestroyTimer(watchdog)
+        call FlushChildHashtable(WGL_PLAN_HT, GetHandleId(watchdog))
+    endif
+    set watchdog = null
+endfunction
+
 function WGL_FinishCharge takes timer t returns nothing
     local integer timerId = GetHandleId(t)
     local integer unitId = LoadInteger(WGL_CHARGE_HT, timerId, 10)
@@ -1272,6 +1284,7 @@ function WGL_FinishCharge takes timer t returns nothing
     if chargeEffect != null then
         call DestroyEffect(chargeEffect)
     endif
+    call WGL_CancelChargeRuntimeWatchdog(timerId)
     call FlushChildHashtable(WGL_CHARGE_HT, timerId)
     call DestroyTimer(t)
     set caster = null
@@ -1312,6 +1325,40 @@ function WGL_DebugBool takes boolean value returns string
     return "0"
 endfunction
 
+function WGL_WriteRouteLog takes nothing returns nothing
+    local integer index
+    if not WGL_ROUTE_DEBUG or WGL_ROUTE_LOG_COUNT <= 0 then
+        return
+    endif
+    call PreloadGenStart()
+    set index = 0
+    loop
+        exitwhen index >= WGL_ROUTE_LOG_COUNT
+        call Preload(WGL_ROUTE_LOG_LINES[index])
+        set index = index + 1
+    endloop
+    call PreloadGenEnd(WGL_ROUTE_LOG_FILE)
+endfunction
+
+function WGL_FlushRouteLogTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    call WGL_WriteRouteLog()
+    if WGL_ROUTE_LOG_TIMER == t then
+        set WGL_ROUTE_LOG_TIMER = null
+    endif
+    call DestroyTimer(t)
+    set t = null
+endfunction
+
+function WGL_FlushRouteLog takes nothing returns nothing
+    if WGL_ROUTE_LOG_TIMER != null then
+        call PauseTimer(WGL_ROUTE_LOG_TIMER)
+        call DestroyTimer(WGL_ROUTE_LOG_TIMER)
+        set WGL_ROUTE_LOG_TIMER = null
+    endif
+    call WGL_WriteRouteLog()
+endfunction
+
 function WGL_LogRoute takes string line returns nothing
     local integer index
     local real elapsed = 0.0
@@ -1336,14 +1383,10 @@ function WGL_LogRoute takes string line returns nothing
         endloop
         set WGL_ROUTE_LOG_LINES[WGL_ROUTE_LOG_SIZE - 1] = stamped
     endif
-    call PreloadGenStart()
-    set index = 0
-    loop
-        exitwhen index >= WGL_ROUTE_LOG_COUNT
-        call Preload(WGL_ROUTE_LOG_LINES[index])
-        set index = index + 1
-    endloop
-    call PreloadGenEnd(WGL_ROUTE_LOG_FILE)
+    if WGL_ROUTE_LOG_TIMER == null then
+        set WGL_ROUTE_LOG_TIMER = CreateTimer()
+        call TimerStart(WGL_ROUTE_LOG_TIMER, WGL_ROUTE_LOG_FLUSH_DELAY, false, function WGL_FlushRouteLogTick)
+    endif
 endfunction
 
 function WGL_LogRouteStop takes timer t, string reason, real x, real y returns nothing
@@ -1353,6 +1396,99 @@ function WGL_LogRouteStop takes timer t, string reason, real x, real y returns n
     endif
     set timerId = GetHandleId(t)
     call WGL_LogRoute("event=STOP reason=" + reason + " sealed=" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 11)) + " passedB=" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 22)) + " continuation=" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 23)) + " failure=" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 20)) + " explored=" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 21)) + " waypoint=" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 17)) + "/" + I2S(LoadInteger(WGL_CHARGE_HT, timerId, 18)) + " moved=" + R2S(LoadReal(WGL_CHARGE_HT, timerId, 19)) + " remainingAfterB=" + R2S(LoadReal(WGL_CHARGE_HT, timerId, 24)) + " facing=" + R2S(LoadReal(WGL_CHARGE_HT, timerId, 25)) + " pos=" + R2S(x) + "," + R2S(y))
+    call WGL_FlushRouteLog()
+endfunction
+
+function WGL_ChargePlanWatchdog takes nothing returns nothing
+    local timer watchdog = GetExpiredTimer()
+    local integer watchdogId = GetHandleId(watchdog)
+    local unit caster = LoadUnitHandle(WGL_PLAN_HT, watchdogId, 0)
+    local timer chargeTimer = LoadTimerHandle(WGL_PLAN_HT, watchdogId, 1)
+    local group hitGroup = LoadGroupHandle(WGL_PLAN_HT, watchdogId, 2)
+    local integer abilityId = LoadInteger(WGL_PLAN_HT, watchdogId, 3)
+    local integer manaCost = LoadInteger(WGL_PLAN_HT, watchdogId, 4)
+    local integer unitId = LoadInteger(WGL_PLAN_HT, watchdogId, 5)
+    local integer timerId = 0
+    local timer cleanupTimer
+    local real restoredMana
+    if chargeTimer != null then
+        set timerId = GetHandleId(chargeTimer)
+        if caster != null and GetUnitTypeId(caster) != 0 then
+            call WGL_LogRouteStop(chargeTimer, "PLAN_TIMEOUT", GetUnitX(caster), GetUnitY(caster))
+        else
+            call WGL_LogRouteStop(chargeTimer, "PLAN_TIMEOUT", 0.0, 0.0)
+        endif
+    endif
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        call IssueImmediateOrder(caster, "stop")
+        set restoredMana = RMinBJ(GetUnitState(caster, UNIT_STATE_MAX_MANA), GetUnitState(caster, UNIT_STATE_MANA) + I2R(manaCost))
+        call SetUnitState(caster, UNIT_STATE_MANA, restoredMana)
+        if abilityId != 0 then
+            set cleanupTimer = CreateTimer()
+            call SaveUnitHandle(WGL_DEFERRED_HT, GetHandleId(cleanupTimer), 0, caster)
+            call SaveInteger(WGL_DEFERRED_HT, GetHandleId(cleanupTimer), 1, abilityId)
+            call TimerStart(cleanupTimer, 0.02, false, function WGL_EndFailedChargeCooldown)
+            set cleanupTimer = null
+        endif
+        call DisplayTextToPlayer(GetOwningPlayer(caster), 0, 0, "附近没有可冲锋路径")
+        if unitId != 0 and chargeTimer != null and LoadTimerHandle(WGL_CASTER_HT, unitId, 0) == chargeTimer then
+            call FlushChildHashtable(WGL_CASTER_HT, unitId)
+        endif
+    endif
+    if hitGroup != null then
+        call DestroyGroup(hitGroup)
+    endif
+    if chargeTimer != null then
+        call FlushChildHashtable(WGL_CHARGE_HT, timerId)
+        call DestroyTimer(chargeTimer)
+    endif
+    set WGL_ROUTE_PLAN_NODES_LEFT = 0
+    set WGL_PATH_WAYPOINT_COUNT = 0
+    set WGL_PATH_LENGTH = 0.0
+    set WGL_ROUTE_PATH_COUNT = 0
+    set WGL_ROUTE_PATH_LENGTH = 0.0
+    call FlushChildHashtable(WGL_PLAN_HT, watchdogId)
+    call DestroyTimer(watchdog)
+    set caster = null
+    set chargeTimer = null
+    set hitGroup = null
+    set watchdog = null
+endfunction
+
+function WGL_CancelChargePlanWatchdog takes integer timerId returns nothing
+    local timer watchdog = LoadTimerHandle(WGL_CHARGE_HT, timerId, 28)
+    if watchdog != null then
+        call PauseTimer(watchdog)
+        call DestroyTimer(watchdog)
+        call FlushChildHashtable(WGL_PLAN_HT, GetHandleId(watchdog))
+        call RemoveSavedHandle(WGL_CHARGE_HT, timerId, 28)
+    endif
+    set watchdog = null
+endfunction
+
+function WGL_ChargeRuntimeWatchdog takes nothing returns nothing
+    local timer watchdog = GetExpiredTimer()
+    local integer watchdogId = GetHandleId(watchdog)
+    local unit caster = LoadUnitHandle(WGL_PLAN_HT, watchdogId, 0)
+    local timer chargeTimer = LoadTimerHandle(WGL_PLAN_HT, watchdogId, 1)
+    local integer timerId
+    if chargeTimer != null then
+        set timerId = GetHandleId(chargeTimer)
+        if caster != null and GetUnitTypeId(caster) != 0 then
+            call WGL_LogRouteStop(chargeTimer, "RUNTIME_TIMEOUT", GetUnitX(caster), GetUnitY(caster))
+        else
+            call WGL_LogRouteStop(chargeTimer, "RUNTIME_TIMEOUT", 0.0, 0.0)
+        endif
+        call RemoveSavedHandle(WGL_CHARGE_HT, timerId, 29)
+        call FlushChildHashtable(WGL_PLAN_HT, watchdogId)
+        call WGL_FinishCharge(chargeTimer)
+    else
+        call FlushChildHashtable(WGL_PLAN_HT, watchdogId)
+    endif
+    call DestroyTimer(watchdog)
+    set caster = null
+    set chargeTimer = null
+    set watchdog = null
 endfunction
 
 function WGL_RouteResetPath takes nothing returns nothing
@@ -1597,17 +1733,19 @@ function WGL_PathLocalPlan takes real startX, real startY, real dirX, real dirY,
                 set legDirX = (endpointX - segmentOriginX) / traveled
                 set legDirY = (endpointY - segmentOriginY) / traveled
                 set legDot = legDirX * lastDirX + legDirY * lastDirY
-                if leg == 0 or legDot >= -0.25 then
+                if leg == 0 or legDot >= 0.0 then
                     set totalDx = endpointX - startX
                     set totalDy = endpointY - startY
                     set forward = totalDx * dirX + totalDy * dirY
                     set lateral = RAbsBJ(totalDx * dirY - totalDy * dirX)
-                    set score = forward * 4.0 + (usedDistance + traveled) * 6.0 - lateral * 2.0
-                    if score > bestScore then
-                        set bestScore = score
-                        set bestLength = traveled
-                        set bestX = endpointX
-                        set bestY = endpointY
+                    if forward > 0.0 and lateral <= forward * WGL_ROUTE_DIRECTION_LATERAL_RATIO then
+                        set score = forward * 12.0 - lateral * 3.0
+                        if score > bestScore then
+                            set bestScore = score
+                            set bestLength = traveled
+                            set bestX = endpointX
+                            set bestY = endpointY
+                        endif
                     endif
                 endif
             endif
@@ -1844,6 +1982,56 @@ function WGL_PathHeapPop takes nothing returns integer
     return result
 endfunction
 
+function WGL_PathBudgetedLimit takes integer requested returns integer
+    if requested > WGL_ROUTE_PLAN_NODES_LEFT then
+        return WGL_ROUTE_PLAN_NODES_LEFT
+    endif
+    return requested
+endfunction
+
+function WGL_PathConsumeNodes takes integer explored returns nothing
+    set WGL_ROUTE_PLAN_NODES_LEFT = WGL_ROUTE_PLAN_NODES_LEFT - explored
+    if WGL_ROUTE_PLAN_NODES_LEFT < 0 then
+        set WGL_ROUTE_PLAN_NODES_LEFT = 0
+    endif
+endfunction
+
+function WGL_PathFallbackStartNode takes integer startGridX, integer startGridY, real startX, real startY returns integer
+    local integer direction = 0
+    local integer nextX
+    local integer nextY
+    local integer preferredNode = -1
+    local integer fallbackNode = -1
+    local real nextCenterX
+    local real nextCenterY
+    local real nextDistanceSq
+    local real preferredDistanceSq = 999999999.0
+    local real fallbackDistanceSq = 999999999.0
+    loop
+        exitwhen direction >= 8
+        set nextX = startGridX + WGL_PATH_DIR_X[direction]
+        set nextY = startGridY + WGL_PATH_DIR_Y[direction]
+        if WGL_PathCellPassable(nextX, nextY) then
+            set nextCenterX = I2R(nextX * WGL_PATH_CELL_SIZE) + I2R(WGL_PATH_CELL_SIZE) * 0.5
+            set nextCenterY = I2R(nextY * WGL_PATH_CELL_SIZE) + I2R(WGL_PATH_CELL_SIZE) * 0.5
+            set nextDistanceSq = (nextCenterX - startX) * (nextCenterX - startX) + (nextCenterY - startY) * (nextCenterY - startY)
+            if nextDistanceSq < fallbackDistanceSq then
+                set fallbackDistanceSq = nextDistanceSq
+                set fallbackNode = WGL_PathIndex(nextX, nextY)
+            endif
+            if WGL_StructureMoveRatio(null, startX, startY, nextCenterX, nextCenterY) >= 1.0 and nextDistanceSq < preferredDistanceSq then
+                set preferredDistanceSq = nextDistanceSq
+                set preferredNode = WGL_PathIndex(nextX, nextY)
+            endif
+        endif
+        set direction = direction + 1
+    endloop
+    if preferredNode >= 0 then
+        return preferredNode
+    endif
+    return fallbackNode
+endfunction
+
 function WGL_PathPlanCore takes real startX, real startY, real targetX, real targetY, integer boundMargin, integer maxNodes returns integer
     local integer startGridX = WGL_PathFloor(startX / I2R(WGL_PATH_CELL_SIZE))
     local integer startGridY = WGL_PathFloor(startY / I2R(WGL_PATH_CELL_SIZE))
@@ -1877,8 +2065,6 @@ function WGL_PathPlanCore takes real startX, real startY, real targetX, real tar
     local integer nextDx
     local integer nextDy
     local integer waypointCount = 0
-    local integer bestHeuristic
-    local integer heuristic
     local real lastWaypointX
     local real lastWaypointY
     local real candidateWaypointX
@@ -1982,21 +2168,7 @@ function WGL_PathPlanCore takes real startX, real startY, real targetX, real tar
     if WGL_PathCellPassable(startGridX, startGridY) then
         set startNode = WGL_PathIndex(startGridX, startGridY)
     else
-        set bestHeuristic = 999999
-        set direction = 0
-        loop
-            exitwhen direction >= 8
-            set nextX = startGridX + WGL_PATH_DIR_X[direction]
-            set nextY = startGridY + WGL_PATH_DIR_Y[direction]
-            if WGL_PathCellPassable(nextX, nextY) then
-                set heuristic = WGL_PathHeuristic(nextX, nextY)
-                if heuristic < bestHeuristic then
-                    set bestHeuristic = heuristic
-                    set startNode = WGL_PathIndex(nextX, nextY)
-                endif
-            endif
-            set direction = direction + 1
-        endloop
+        set startNode = WGL_PathFallbackStartNode(startGridX, startGridY, startX, startY)
     endif
     if startNode < 0 then
         set WGL_PATH_FAILURE = 4
@@ -2167,16 +2339,26 @@ endfunction
 
 function WGL_PathPlan takes real startX, real startY, real targetX, real targetY returns integer
     local integer result
+    local integer nodeLimit
     set WGL_ROUTE_STAGE1_RETRY = 0
     set WGL_ROUTE_STAGE1_MARGIN = WGL_PATH_BOUND_MARGIN
-    set WGL_ROUTE_STAGE1_MAX_NODES = WGL_PATH_MAX_NODES
-    set result = WGL_PathPlanCore(startX, startY, targetX, targetY, WGL_PATH_BOUND_MARGIN, WGL_PATH_MAX_NODES)
-    if result <= 0 and WGL_PATH_FAILURE == 5 then
+    set nodeLimit = WGL_PathBudgetedLimit(WGL_PATH_MAX_NODES)
+    set WGL_ROUTE_STAGE1_MAX_NODES = nodeLimit
+    if nodeLimit < 64 then
+        set WGL_PATH_FAILURE = 9
+        set WGL_PATH_EXPLORED = 0
+        return 0
+    endif
+    set result = WGL_PathPlanCore(startX, startY, targetX, targetY, WGL_PATH_BOUND_MARGIN, nodeLimit)
+    call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)
+    if result <= 0 and (WGL_PATH_FAILURE == 5 or WGL_PATH_FAILURE == 9) and WGL_ROUTE_PLAN_NODES_LEFT >= 64 then
+        set nodeLimit = WGL_PathBudgetedLimit(WGL_PATH_RETRY_MAX_NODES)
         set WGL_ROUTE_STAGE1_RETRY = 1
         set WGL_ROUTE_STAGE1_MARGIN = WGL_PATH_RETRY_BOUND_MARGIN
-        set WGL_ROUTE_STAGE1_MAX_NODES = WGL_PATH_RETRY_MAX_NODES
-        call WGL_LogRoute("event=STAGE1_RETRY margin=" + I2S(WGL_PATH_RETRY_BOUND_MARGIN) + " maxNodes=" + I2S(WGL_PATH_RETRY_MAX_NODES))
-        set result = WGL_PathPlanCore(startX, startY, targetX, targetY, WGL_PATH_RETRY_BOUND_MARGIN, WGL_PATH_RETRY_MAX_NODES)
+        set WGL_ROUTE_STAGE1_MAX_NODES = nodeLimit
+        call WGL_LogRoute("event=STAGE1_RETRY tier=1 margin=" + I2S(WGL_PATH_RETRY_BOUND_MARGIN) + " maxNodes=" + I2S(nodeLimit))
+        set result = WGL_PathPlanCore(startX, startY, targetX, targetY, WGL_PATH_RETRY_BOUND_MARGIN, nodeLimit)
+        call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)
     endif
     set WGL_ROUTE_STAGE1_FAILURE = WGL_PATH_FAILURE
     set WGL_ROUTE_STAGE1_EXPLORED = WGL_PATH_EXPLORED
@@ -2187,11 +2369,47 @@ function WGL_PathPlan takes real startX, real startY, real targetX, real targetY
     return result
 endfunction
 
-function WGL_PathPlanNearbyTarget takes real startX, real startY, real targetX, real targetY, real dirX, real dirY returns integer
+function WGL_B2AngleOffset takes integer index returns real
+    if index == 0 then
+        return -1.5707963268
+    endif
+    if index == 1 then
+        return 1.5707963268
+    endif
+    if index == 2 then
+        return -1.0471975512
+    endif
+    if index == 3 then
+        return 1.0471975512
+    endif
+    if index == 4 then
+        return -0.7853981634
+    endif
+    if index == 5 then
+        return 0.7853981634
+    endif
+    if index == 6 then
+        return -0.5235987756
+    endif
+    if index == 7 then
+        return 0.5235987756
+    endif
+    if index == 8 then
+        return -0.2617993878
+    endif
+    if index == 9 then
+        return 0.2617993878
+    endif
+    return 0.0
+endfunction
+
+function WGL_PathPlanNearbyTarget takes real startX, real startY, real targetX, real targetY, real dirX, real dirY, real maxDistance returns integer
     local integer ringIndex = 0
     local integer angleIndex
     local integer attempts = 0
     local integer result
+    local integer index
+    local integer nodeLimit
     local integer structureIndex = 0
     local integer maxRings = WGL_B2_MAX_RINGS
     local integer requiredRings
@@ -2204,10 +2422,20 @@ function WGL_PathPlanNearbyTarget takes real startX, real startY, real targetX, 
     local real structureDy
     local real structureDistance
     local real requiredRadius
+    local boolean bestFits = false
+    local boolean candidateFits
+    local boolean replaceBest
     set WGL_B2_X = 0.0
     set WGL_B2_Y = 0.0
     set WGL_B2_SHIFT = 0.0
     set WGL_B2_RING = 0
+    set WGL_B2_BEST_COUNT = 0
+    set WGL_B2_BEST_LENGTH = 0.0
+    set WGL_B2_BEST_MIN_X = 0
+    set WGL_B2_BEST_MIN_Y = 0
+    set WGL_B2_BEST_WIDTH = 0
+    set WGL_B2_BEST_HEIGHT = 0
+    set WGL_B2_BEST_EXPLORED = 0
     loop
         exitwhen structureIndex >= WGL_STRUCTURE_COUNT
         set structureDx = targetX - WGL_STRUCTURE_X[structureIndex]
@@ -2226,42 +2454,82 @@ function WGL_PathPlanNearbyTarget takes real startX, real startY, real targetX, 
         set structureIndex = structureIndex + 1
     endloop
     loop
-        exitwhen ringIndex >= maxRings or attempts >= WGL_B2_MAX_ATTEMPTS
+        exitwhen ringIndex >= maxRings or attempts >= WGL_B2_MAX_ATTEMPTS or WGL_ROUTE_PLAN_NODES_LEFT < 64
         set radius = I2R(WGL_PATH_CELL_SIZE * (ringIndex + 1))
         set angleIndex = 0
         loop
-            exitwhen angleIndex >= WGL_LOCAL_DIRECTION_COUNT or attempts >= WGL_B2_MAX_ATTEMPTS
-            set candidateAngle = baseAngle + WGL_LocalAngleOffset(angleIndex)
+            exitwhen angleIndex >= WGL_LOCAL_DIRECTION_COUNT or attempts >= WGL_B2_MAX_ATTEMPTS or WGL_ROUTE_PLAN_NODES_LEFT < 64
+            set candidateAngle = baseAngle + WGL_B2AngleOffset(angleIndex)
             set candidateX = targetX + Cos(candidateAngle) * radius
             set candidateY = targetY + Sin(candidateAngle) * radius
             if WGL_RoutePointClear(candidateX, candidateY) then
                 set attempts = attempts + 1
-                set result = WGL_PathPlanCore(startX, startY, candidateX, candidateY, WGL_PATH_BOUND_MARGIN, WGL_PATH_MAX_NODES)
-                set WGL_ROUTE_STAGE1_RETRY = 0
-                set WGL_ROUTE_STAGE1_MARGIN = WGL_PATH_BOUND_MARGIN
-                set WGL_ROUTE_STAGE1_MAX_NODES = WGL_PATH_MAX_NODES
-                set WGL_ROUTE_STAGE1_FAILURE = WGL_PATH_FAILURE
-                set WGL_ROUTE_STAGE1_EXPLORED = WGL_PATH_EXPLORED
-                set WGL_ROUTE_STAGE1_MIN_X = WGL_PATH_MIN_X
-                set WGL_ROUTE_STAGE1_MIN_Y = WGL_PATH_MIN_Y
-                set WGL_ROUTE_STAGE1_WIDTH = WGL_PATH_WIDTH
-                set WGL_ROUTE_STAGE1_HEIGHT = WGL_PATH_HEIGHT
+                set nodeLimit = WGL_PathBudgetedLimit(WGL_PATH_MAX_NODES)
+                set result = WGL_PathPlanCore(startX, startY, candidateX, candidateY, WGL_PATH_BOUND_MARGIN, nodeLimit)
+                call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)
                 if result > 0 then
-                    set WGL_B2_X = candidateX
-                    set WGL_B2_Y = candidateY
-                    set WGL_B2_SHIFT = radius
-                    set WGL_B2_RING = R2I(radius)
-                    return result
+                    set candidateFits = WGL_PATH_LENGTH <= maxDistance + 0.5
+                    set replaceBest = false
+                    if WGL_B2_BEST_COUNT <= 0 then
+                        set replaceBest = true
+                    elseif candidateFits and not bestFits then
+                        set replaceBest = true
+                    elseif candidateFits == bestFits then
+                        if WGL_PATH_LENGTH < WGL_B2_BEST_LENGTH - 0.001 then
+                            set replaceBest = true
+                        elseif RAbsBJ(WGL_PATH_LENGTH - WGL_B2_BEST_LENGTH) <= 0.001 and radius < WGL_B2_SHIFT then
+                            set replaceBest = true
+                        endif
+                    endif
+                    if replaceBest then
+                        set index = 0
+                        loop
+                            exitwhen index >= result
+                            set WGL_B2_PATH_X[index] = WGL_PATH_WAYPOINT_X[index]
+                            set WGL_B2_PATH_Y[index] = WGL_PATH_WAYPOINT_Y[index]
+                            set index = index + 1
+                        endloop
+                        set WGL_B2_BEST_COUNT = result
+                        set WGL_B2_BEST_LENGTH = WGL_PATH_LENGTH
+                        set WGL_B2_BEST_MIN_X = WGL_PATH_MIN_X
+                        set WGL_B2_BEST_MIN_Y = WGL_PATH_MIN_Y
+                        set WGL_B2_BEST_WIDTH = WGL_PATH_WIDTH
+                        set WGL_B2_BEST_HEIGHT = WGL_PATH_HEIGHT
+                        set WGL_B2_BEST_EXPLORED = WGL_PATH_EXPLORED
+                        set WGL_B2_X = candidateX
+                        set WGL_B2_Y = candidateY
+                        set WGL_B2_SHIFT = radius
+                        set WGL_B2_RING = R2I(radius)
+                        set bestFits = candidateFits
+                    endif
                 endif
             endif
             set angleIndex = angleIndex + 1
         endloop
         set ringIndex = ringIndex + 1
     endloop
-    return 0
+    if WGL_B2_BEST_COUNT <= 0 then
+        return 0
+    endif
+    set index = 0
+    loop
+        exitwhen index >= WGL_B2_BEST_COUNT
+        set WGL_PATH_WAYPOINT_X[index] = WGL_B2_PATH_X[index]
+        set WGL_PATH_WAYPOINT_Y[index] = WGL_B2_PATH_Y[index]
+        set index = index + 1
+    endloop
+    set WGL_PATH_WAYPOINT_COUNT = WGL_B2_BEST_COUNT
+    set WGL_PATH_LENGTH = WGL_B2_BEST_LENGTH
+    set WGL_PATH_MIN_X = WGL_B2_BEST_MIN_X
+    set WGL_PATH_MIN_Y = WGL_B2_BEST_MIN_Y
+    set WGL_PATH_WIDTH = WGL_B2_BEST_WIDTH
+    set WGL_PATH_HEIGHT = WGL_B2_BEST_HEIGHT
+    set WGL_PATH_EXPLORED = WGL_B2_BEST_EXPLORED
+    set WGL_PATH_FAILURE = 0
+    return WGL_B2_BEST_COUNT
 endfunction
 
-function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real dirY, real budget returns integer
+function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real dirY, real budget, integer maxNodes returns integer
     local integer startGridX = WGL_PathFloor(startX / I2R(WGL_PATH_CELL_SIZE))
     local integer startGridY = WGL_PathFloor(startY / I2R(WGL_PATH_CELL_SIZE))
     local integer straightGridX = WGL_PathFloor((startX + dirX * budget) / I2R(WGL_PATH_CELL_SIZE))
@@ -2297,8 +2565,6 @@ function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real di
     local integer nextDx
     local integer nextDy
     local integer waypointCount = 0
-    local integer bestHeuristic
-    local integer heuristic
     local real worldX
     local real worldY
     local real forward
@@ -2378,21 +2644,7 @@ function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real di
     if WGL_PathCellPassable(startGridX, startGridY) then
         set startNode = WGL_PathIndex(startGridX, startGridY)
     else
-        set bestHeuristic = 999999
-        set direction = 0
-        loop
-            exitwhen direction >= 8
-            set nextX = startGridX + WGL_PATH_DIR_X[direction]
-            set nextY = startGridY + WGL_PATH_DIR_Y[direction]
-            if WGL_PathCellPassable(nextX, nextY) then
-                set heuristic = WGL_PathHeuristic(nextX, nextY)
-                if heuristic < bestHeuristic then
-                    set bestHeuristic = heuristic
-                    set startNode = WGL_PathIndex(nextX, nextY)
-                endif
-            endif
-            set direction = direction + 1
-        endloop
+        set startNode = WGL_PathFallbackStartNode(startGridX, startGridY, startX, startY)
     endif
     if startNode < 0 then
         set WGL_PATH_FAILURE = 4
@@ -2405,7 +2657,7 @@ function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real di
     set WGL_PATH_STATE[startNode] = 1
     call WGL_PathHeapPush(startNode, 0)
     loop
-        exitwhen WGL_PATH_HEAP_SIZE <= 0 or explored >= WGL_PATH_MAX_NODES
+        exitwhen WGL_PATH_HEAP_SIZE <= 0 or explored >= maxNodes
         set current = WGL_PathHeapPop()
         if WGL_PATH_STATE[current] != 2 then
             if WGL_PATH_G[current] <= maxCost then
@@ -2417,7 +2669,7 @@ function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real di
                 set worldY = I2R(currentY * WGL_PATH_CELL_SIZE) + I2R(WGL_PATH_CELL_SIZE) * 0.5
                 set forward = (worldX - startX) * dirX + (worldY - startY) * dirY
                 set lateral = RAbsBJ((worldX - startX) * dirY - (worldY - startY) * dirX)
-                if forward > 0.0 and lateral <= budget * 0.85 then
+                if forward > 0.0 and lateral <= forward * WGL_ROUTE_DIRECTION_LATERAL_RATIO and lateral <= budget * 0.85 then
                     set score = R2I(forward * 10.0 - lateral * 3.0) - WGL_PATH_G[current] * 2
                     if score > bestScore then
                         set bestScore = score
@@ -2465,7 +2717,7 @@ function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real di
     set count = 0
     set current = bestNode
     loop
-        exitwhen current < 0 or count >= WGL_PATH_MAX_NODES
+        exitwhen current < 0 or count >= maxNodes
         set WGL_PATH_RESULT_X[count] = ModuloInteger(current, WGL_PATH_WIDTH) + WGL_PATH_MIN_X
         set WGL_PATH_RESULT_Y[count] = current / WGL_PATH_WIDTH + WGL_PATH_MIN_Y
         set current = WGL_PATH_PARENT[current]
@@ -2536,6 +2788,50 @@ function WGL_PathFrontierPlan takes real startX, real startY, real dirX, real di
     set WGL_PATH_FAILURE = 0
     set waypointCount = WGL_PathSimplifyWaypoints(waypointCount)
     return waypointCount
+endfunction
+
+function WGL_RouteContinueFrontier takes real startX, real startY, real dirX, real dirY, real budget returns nothing
+    local integer passes = 1
+    local integer frontierCount
+    local integer previousCount
+    local integer nodeLimit
+    local real currentX = startX
+    local real currentY = startY
+    local real remaining = budget
+    local real straightX
+    local real straightY
+    local real segmentLength
+    loop
+        exitwhen passes >= WGL_ROUTE_FRONTIER_MAX_PASSES or remaining <= 1.0 or WGL_ROUTE_PLAN_NODES_LEFT < 64
+        set straightX = currentX + dirX * remaining
+        set straightY = currentY + dirY * remaining
+        if WGL_RouteSegmentClear(currentX, currentY, straightX, straightY) then
+            call WGL_RouteAppendPoint(straightX, straightY)
+            return
+        endif
+        set nodeLimit = WGL_PathBudgetedLimit(WGL_PATH_FRONTIER_MAX_NODES)
+        if nodeLimit < 64 then
+            return
+        endif
+        set frontierCount = WGL_PathFrontierPlan(currentX, currentY, dirX, dirY, remaining, nodeLimit)
+        call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)
+        if frontierCount <= 1 then
+            return
+        endif
+        set segmentLength = WGL_PATH_LENGTH
+        if segmentLength <= 1.0 then
+            return
+        endif
+        set previousCount = WGL_ROUTE_PATH_COUNT
+        call WGL_RouteAppendPlan()
+        if WGL_ROUTE_PATH_COUNT <= previousCount then
+            return
+        endif
+        set currentX = WGL_ROUTE_PATH_X[WGL_ROUTE_PATH_COUNT - 1]
+        set currentY = WGL_ROUTE_PATH_Y[WGL_ROUTE_PATH_COUNT - 1]
+        set remaining = RMaxBJ(0.0, remaining - segmentLength)
+        set passes = passes + 1
+    endloop
 endfunction
 
 function WGL_GetTerrainMode takes unit u returns integer
@@ -3008,8 +3304,13 @@ function WGL_ChargeTick takes nothing returns nothing
         call SaveReal(WGL_CHARGE_HT, timerId, 25, afterFacing)
         set previousMovementAngle = LoadReal(WGL_CHARGE_HT, timerId, 26)
         set turnDelta = Atan2(Sin(movementAngle - previousMovementAngle), Cos(movementAngle - previousMovementAngle))
-        if WGL_ROUTE_DEBUG and (turnDelta > 0.2617993878 or turnDelta < -0.2617993878) then
-            call WGL_LogRoute("event=TURN waypoint=" + I2S(waypointIndex) + " move=" + R2S(movementAngle) + " before=" + R2S(beforeFacing) + " after=" + R2S(afterFacing) + " turn=" + R2S(turnDelta))
+        if WGL_ROUTE_DEBUG then
+            if RAbsBJ(turnDelta) > 0.2617993878 then
+                if waypointIndex != LoadInteger(WGL_CHARGE_HT, timerId, 27) then
+                    call WGL_LogRoute("event=TURN waypoint=" + I2S(waypointIndex) + " move=" + R2S(movementAngle) + " before=" + R2S(beforeFacing) + " after=" + R2S(afterFacing) + " turn=" + R2S(turnDelta))
+                    call SaveInteger(WGL_CHARGE_HT, timerId, 27, waypointIndex)
+                endif
+            endif
         endif
         call SaveReal(WGL_CHARGE_HT, timerId, 26, movementAngle)
         set actualStep = SquareRoot((x - previousX) * (x - previousX) + (y - previousY) * (y - previousY))
@@ -3160,6 +3461,8 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     local integer waypointIndex
     local timer previous
     local timer t
+    local timer planWatchdog
+    local timer runtimeWatchdog
     local group hitGroup
     local real startX
     local real startY
@@ -3179,7 +3482,6 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     local real directionY
     local real routeUsedDistance
     local real remainingRouteDistance
-    local real localBudget = 0.0
     local real continuationX
     local real continuationY
     local real continuationAngle = 0.0
@@ -3194,9 +3496,11 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     local real lastWaypointX = 0.0
     local real lastWaypointY = 0.0
     local real effectiveDistance = 0.0
+    local real remainingFrontierDistance = 0.0
     local real b2Shift = 0.0
     local string chargeAnimation = ""
     local integer frontierCount = 0
+    local integer nodeLimit = 0
     local integer continuationMode = 0
     local boolean passedTarget = false
     local boolean pathToTarget = false
@@ -3232,11 +3536,13 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     set initialFacingAngle = angle
     if sealedCharge then
         set abilityId = WGL_SEALED_CHARGE_ABILITY
+        set manaCost = WGL_SEALED_CHARGE_MANA_COST
         set chargeDamage = I2R(GetHeroAgi(caster, true)) * WGL_SEALED_CHARGE_DAMAGE_MULT
         set chargeDistance = RMinBJ(WGL_SEALED_CHARGE_MAX_DISTANCE, WGL_SEALED_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_SEALED_CHARGE_AGI_MULT)
         set cooldownDuration = WGL_SEALED_CHARGE_COOLDOWN
     else
         set abilityId = 'A113'
+        set manaCost = WGL_CHARGE_MANA_COST
         set chargeDamage = I2R(GetHeroAgi(caster, true)) * 3.0
         set chargeDistance = RMinBJ(WGL_CHARGE_MAX_DISTANCE, RMaxBJ(WGL_CHARGE_MIN_DISTANCE, WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * WGL_CHARGE_AGI_MULT))
         set cooldownDuration = WGL_CHARGE_COOLDOWN
@@ -3275,6 +3581,16 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     else
         call SaveInteger(WGL_CHARGE_HT, timerId, 14, 0)
     endif
+    set planWatchdog = CreateTimer()
+    call SaveUnitHandle(WGL_PLAN_HT, GetHandleId(planWatchdog), 0, caster)
+    call SaveTimerHandle(WGL_PLAN_HT, GetHandleId(planWatchdog), 1, t)
+    call SaveGroupHandle(WGL_PLAN_HT, GetHandleId(planWatchdog), 2, hitGroup)
+    call SaveInteger(WGL_PLAN_HT, GetHandleId(planWatchdog), 3, abilityId)
+    call SaveInteger(WGL_PLAN_HT, GetHandleId(planWatchdog), 4, manaCost)
+    call SaveInteger(WGL_PLAN_HT, GetHandleId(planWatchdog), 5, unitId)
+    call SaveTimerHandle(WGL_CHARGE_HT, timerId, 28, planWatchdog)
+    call TimerStart(planWatchdog, WGL_CHARGE_PLAN_WATCHDOG_DELAY, false, function WGL_ChargePlanWatchdog)
+    set planWatchdog = null
     set WGL_TREE_BLOCK_ACTIVE = false
     set WGL_TREE_BLOCK_CELLS = 0
     if not treeBreaking and terrainMode != WGL_TERRAIN_MODE_THROUGH then
@@ -3289,6 +3605,7 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     call SaveInteger(WGL_CHARGE_HT, timerId, 18, 0)
     call SaveReal(WGL_CHARGE_HT, timerId, 19, 0.0)
     if WGL_IsRouteMode(terrainMode) then
+        set WGL_ROUTE_PLAN_NODES_LEFT = WGL_ROUTE_PLAN_NODE_BUDGET
         call WGL_LoadStructures(caster, startX, startY, planningDistance + WGL_STRUCTURE_SCAN_RADIUS)
         call WGL_RouteResetPath()
         if clickDistance < 1.0 then
@@ -3298,11 +3615,6 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
         else
             set directionX = dx / clickDistance
             set directionY = dy / clickDistance
-        endif
-        if clickDistance >= 1.0 then
-            set localBudget = RMinBJ(planningDistance, clickDistance + 16.0)
-        else
-            set localBudget = planningDistance
         endif
         set continuationAngle = angle
         set continuationDirX = directionX
@@ -3331,8 +3643,11 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
         if clickDistance >= 1.0 and clickDistance <= planningDistance + 0.5 then
             set pathWaypointCount = WGL_PathPlan(startX, startY, targetX, targetY)
             set WGL_ROUTE_STAGE1_FAILURE = WGL_PATH_FAILURE
-            if pathWaypointCount <= 0 and (WGL_PATH_FAILURE == 1 or WGL_PATH_FAILURE == 3 or WGL_PATH_FAILURE == 5 or WGL_ROUTE_STAGE1_RETRY != 0) then
-                set pathWaypointCount = WGL_PathPlanNearbyTarget(startX, startY, targetX, targetY, directionX, directionY)
+            if WGL_ROUTE_DEBUG then
+                call WGL_LogRoute("event=STAGE1_BASE result=" + I2S(pathWaypointCount) + " failure=" + I2S(WGL_PATH_FAILURE) + " explored=" + I2S(WGL_PATH_EXPLORED) + " retry=" + I2S(WGL_ROUTE_STAGE1_RETRY) + " nodesLeft=" + I2S(WGL_ROUTE_PLAN_NODES_LEFT) + " length=" + R2S(WGL_PATH_LENGTH))
+            endif
+            if pathWaypointCount <= 0 and (WGL_PATH_FAILURE == 1 or WGL_PATH_FAILURE == 3 or WGL_PATH_FAILURE == 5 or WGL_PATH_FAILURE == 9 or WGL_ROUTE_STAGE1_RETRY != 0) then
+                set pathWaypointCount = WGL_PathPlanNearbyTarget(startX, startY, targetX, targetY, directionX, directionY, chargeDistance)
                 if pathWaypointCount > 0 then
                     set usedB2 = true
                     set b2Shift = WGL_B2_SHIFT
@@ -3350,9 +3665,6 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
                         set continuationDirY = directionY
                         set initialFacingAngle = angle
                     endif
-                    set WGL_ROUTE_STAGE1_FAILURE = 0
-                else
-                    set WGL_ROUTE_STAGE1_FAILURE = WGL_PATH_FAILURE
                 endif
             endif
             if pathWaypointCount > 0 then
@@ -3387,10 +3699,21 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
                     call WGL_RouteAppendPoint(straightEndX, straightEndY)
                     set continuationMode = 1
                 else
-                    set frontierCount = WGL_PathFrontierPlan(continuationX, continuationY, continuationDirX, continuationDirY, remainingRouteDistance)
+                    set nodeLimit = WGL_PathBudgetedLimit(WGL_PATH_FRONTIER_MAX_NODES)
+                    if nodeLimit >= 64 then
+                        set frontierCount = WGL_PathFrontierPlan(continuationX, continuationY, continuationDirX, continuationDirY, remainingRouteDistance, nodeLimit)
+                        call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)
+                    else
+                        set frontierCount = 0
+                    endif
                     if frontierCount > 1 then
                         call WGL_RouteAppendPlan()
                         set continuationMode = 2
+                        set remainingFrontierDistance = remainingRouteDistance - WGL_PATH_LENGTH
+                        if remainingFrontierDistance > 1.0 then
+                            call WGL_RouteContinueFrontier(WGL_ROUTE_PATH_X[WGL_ROUTE_PATH_COUNT - 1], WGL_ROUTE_PATH_Y[WGL_ROUTE_PATH_COUNT - 1], continuationDirX, continuationDirY, remainingFrontierDistance)
+                            set WGL_PATH_FAILURE = 0
+                        endif
                     else
                         set continuationMode = 3
                     endif
@@ -3403,10 +3726,34 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
             set remainingRouteDistance = 0.0
             set continuationMode = 5
         else
-            set frontierCount = WGL_PathLocalPlan(startX, startY, directionX, directionY, localBudget)
-            if frontierCount > 1 then
-                call WGL_RouteAppendPlan()
+            set straightEndX = startX + directionX * chargeDistance
+            set straightEndY = startY + directionY * chargeDistance
+            if WGL_RouteSegmentClear(startX, startY, straightEndX, straightEndY) then
+                call WGL_RouteAppendPoint(straightEndX, straightEndY)
                 set continuationMode = 6
+                set WGL_PATH_MIN_X = 0
+                set WGL_PATH_MIN_Y = 0
+                set WGL_PATH_WIDTH = 1
+                set WGL_PATH_HEIGHT = 1
+                set WGL_PATH_EXPLORED = 0
+                set WGL_PATH_FAILURE = 0
+            else
+                set nodeLimit = WGL_PathBudgetedLimit(WGL_PATH_FRONTIER_MAX_NODES)
+                if nodeLimit >= 64 then
+                    set frontierCount = WGL_PathFrontierPlan(startX, startY, directionX, directionY, chargeDistance, nodeLimit)
+                    call WGL_PathConsumeNodes(WGL_PATH_EXPLORED)
+                else
+                    set frontierCount = 0
+                endif
+                if frontierCount > 1 then
+                    call WGL_RouteAppendPlan()
+                    set continuationMode = 6
+                    set remainingFrontierDistance = chargeDistance - WGL_PATH_LENGTH
+                    if remainingFrontierDistance > 1.0 then
+                        call WGL_RouteContinueFrontier(WGL_ROUTE_PATH_X[WGL_ROUTE_PATH_COUNT - 1], WGL_ROUTE_PATH_Y[WGL_ROUTE_PATH_COUNT - 1], directionX, directionY, remainingFrontierDistance)
+                    endif
+                    set WGL_PATH_FAILURE = 0
+                endif
             endif
         endif
         if WGL_ROUTE_DEBUG and WGL_COOLDOWN_CLOCK != null then
@@ -3448,6 +3795,7 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
         endif
         call SaveReal(WGL_CHARGE_HT, timerId, 25, initialFacingAngle)
         call SaveReal(WGL_CHARGE_HT, timerId, 26, initialFacingAngle)
+        call SaveInteger(WGL_CHARGE_HT, timerId, 27, -1)
         set waypointIndex = 0
         loop
             exitwhen waypointIndex >= pathWaypointCount
@@ -3457,6 +3805,7 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
         endloop
     endif
     if WGL_IsRouteMode(terrainMode) and WGL_ROUTE_PATH_COUNT <= 0 then
+        call WGL_CancelChargePlanWatchdog(timerId)
         call WGL_LogRouteStop(t, "NO_PATH", startX, startY)
         call DisplayTextToPlayer(GetOwningPlayer(caster), 0, 0, "附近没有可冲锋路径")
         call IssueImmediateOrder(caster, "stop")
@@ -3496,6 +3845,13 @@ function WGL_OnChargePoint takes unit caster, real targetX, real targetY, boolea
     endif
     call BlzStartUnitAbilityCooldown(caster, abilityId, cooldownDuration)
     call SaveTimerHandle(WGL_CASTER_HT, unitId, 0, t)
+    set runtimeWatchdog = CreateTimer()
+    call SaveUnitHandle(WGL_PLAN_HT, GetHandleId(runtimeWatchdog), 0, caster)
+    call SaveTimerHandle(WGL_PLAN_HT, GetHandleId(runtimeWatchdog), 1, t)
+    call SaveTimerHandle(WGL_CHARGE_HT, timerId, 29, runtimeWatchdog)
+    call TimerStart(runtimeWatchdog, leadIn + movementDuration + WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, function WGL_ChargeRuntimeWatchdog)
+    set runtimeWatchdog = null
+    call WGL_CancelChargePlanWatchdog(timerId)
     if leadIn > 0.0 then
         call TimerStart(t, leadIn, false, function WGL_BeginChargeTick)
     else
@@ -3730,6 +4086,7 @@ function WGL_Init takes nothing returns nothing
     set WGL_COOLDOWN_HT = InitHashtable()
     set WGL_GROWTH_HT = InitHashtable()
     set WGL_DEFERRED_HT = InitHashtable()
+    set WGL_PLAN_HT = InitHashtable()
     set WGL_JUDGMENT_HT = InitHashtable()
     set WGL_JUDGMENT_CAST_HT = InitHashtable()
     set WGL_CAST_REGISTER_HT = InitHashtable()

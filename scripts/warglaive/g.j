@@ -4,10 +4,12 @@
     boolean WGL_APPLYING_JUDGMENT_DAMAGE = false
     boolean WGL_ROUTE_DEBUG = false
     string WGL_ROUTE_LOG_FILE = "ALAS-WarglaiveRouteLog.txt"
-    integer WGL_ROUTE_LOG_SIZE = 96
+    integer WGL_ROUTE_LOG_SIZE = 256
     integer WGL_ROUTE_LOG_COUNT = 0
     integer WGL_ROUTE_LOG_SEQ = 0
     string array WGL_ROUTE_LOG_LINES
+    timer WGL_ROUTE_LOG_TIMER = null
+    real WGL_ROUTE_LOG_FLUSH_DELAY = 0.75
     trigger WGL_CAST_TRIGGER = null
     trigger WGL_ORDER_TRIGGER = null
     trigger WGL_GROWTH_TRIGGER = null
@@ -27,6 +29,7 @@
     hashtable WGL_COOLDOWN_HT = null
     hashtable WGL_GROWTH_HT = null
     hashtable WGL_DEFERRED_HT = null
+    hashtable WGL_PLAN_HT = null
     hashtable WGL_JUDGMENT_HT = null
     hashtable WGL_JUDGMENT_CAST_HT = null
     hashtable WGL_CAST_REGISTER_HT = null
@@ -48,10 +51,13 @@
     real WGL_STRUCTURE_SCAN_RADIUS = 256.0
     integer WGL_STRUCTURE_MAX_COUNT = 256
     integer WGL_STRUCTURE_COUNT = 0
+    unit array WGL_STRUCTURE_UNITS
     real array WGL_STRUCTURE_X
     real array WGL_STRUCTURE_Y
     real array WGL_STRUCTURE_RADIUS
     real WGL_CHARGE_COOLDOWN = 16.0
+    real WGL_CHARGE_PLAN_WATCHDOG_DELAY = 0.50
+    real WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN = 1.0
     integer WGL_TERRAIN_MODE_STOP = 0
     integer WGL_TERRAIN_MODE_THROUGH = 1
     integer WGL_TERRAIN_MODE_ROUTE = 2
@@ -84,7 +90,12 @@
     integer WGL_PATH_BOUND_MARGIN = 8
     integer WGL_PATH_RETRY_BOUND_MARGIN = 16
     integer WGL_PATH_MAX_NODES = 512
-    integer WGL_PATH_RETRY_MAX_NODES = 256
+    integer WGL_PATH_RETRY_MAX_NODES = 768
+    integer WGL_PATH_FRONTIER_MAX_NODES = 256
+    integer WGL_ROUTE_PLAN_NODE_BUDGET = 896
+    integer WGL_ROUTE_PLAN_NODES_LEFT = 0
+    integer WGL_ROUTE_FRONTIER_MAX_PASSES = 4
+    real WGL_ROUTE_DIRECTION_LATERAL_RATIO = 2.0
     integer WGL_LOCAL_DIRECTION_COUNT = 11
     integer WGL_LOCAL_MAX_LEGS = 3
     real WGL_LOCAL_STEP = 16.0
@@ -95,6 +106,15 @@
     real WGL_B2_Y = 0.0
     real WGL_B2_SHIFT = 0.0
     integer WGL_B2_RING = 0
+    integer WGL_B2_BEST_COUNT = 0
+    real WGL_B2_BEST_LENGTH = 0.0
+    integer WGL_B2_BEST_MIN_X = 0
+    integer WGL_B2_BEST_MIN_Y = 0
+    integer WGL_B2_BEST_WIDTH = 0
+    integer WGL_B2_BEST_HEIGHT = 0
+    integer WGL_B2_BEST_EXPLORED = 0
+    real array WGL_B2_PATH_X
+    real array WGL_B2_PATH_Y
     integer WGL_PATH_MAX_CELLS = 8000
     integer WGL_PATH_HEAP_CAP = 4096
     integer WGL_PATH_MIN_X = 0

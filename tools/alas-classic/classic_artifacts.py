@@ -46,7 +46,6 @@ EXCELLENT_TERMINAL_ITEM = "I10D"
 
 FROST_ABILITIES = (
     "A105",
-    "A106",
     "A108",
     "A109",
     "A170",
@@ -60,7 +59,7 @@ TERMINAL_ABILITIES = (
 TALENT_TERMINAL_ABILITIES = ("A1B0", "A1B9", "A1BA")
 TERMINAL_BUFFS = ("B64E", "B650")
 
-FROST_ITEM_ABILITIES = "A105,A106,A108,A109"
+FROST_ITEM_ABILITIES = "A105,A108,A109"
 HAND_ITEM_ABILITIES = "A100,A101,A102,W091"
 WARGLAIVE_ITEM_ABILITIES = "A113,A110,A111"
 WARGLAIVE_ICON = (
@@ -339,7 +338,6 @@ def _build_frostmourne(work: Path) -> tuple[Path, Path]:
                 "utub",
                 "|cffff8c00神器|r|n|n"
                 "攻击力 +30|n"
-                "攻击速度 +50%|n"
                 "魔法回复 +100%|n"
                 "|cff5ddf26霜冻新星：普通攻击 15% 概率触发。|r|n"
                 "|cff5ddf26噬魂：普通击杀 5%、英雄击杀 50% 概率永久 "
@@ -349,7 +347,7 @@ def _build_frostmourne(work: Path) -> tuple[Path, Path]:
             ),
             _string(
                 "ides",
-                "霜之哀伤：+30 攻击、+50% 攻速、+100% 魔法回复。"
+                "霜之哀伤：+30 攻击、+100% 魔法回复。"
                 "攻击有霜冻新星，击杀可增长力量。",
             ),
             _string("iico", FROST_ICON),
@@ -394,18 +392,6 @@ def _build_frostmourne(work: Path) -> tuple[Path, Path]:
                 _real("acdn", 10.0, level=1),
                 _integer("amcs", 100, level=1),
                 _string("acat", ""),
-            ),
-        ),
-        (
-            1,
-            "AIsx",
-            "A106",
-            (
-                _string("anam", "霜之哀伤·攻击速度"),
-                _integer("alev", 1),
-                _integer("aite", 1),
-                _integer("aher", 0),
-                _real("Isx1", 0.50, level=1, column=1),
             ),
         ),
         (

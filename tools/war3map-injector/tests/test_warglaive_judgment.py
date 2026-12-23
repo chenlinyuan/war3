@@ -26,6 +26,52 @@ def _objects_by_id(entries: list[tuple]) -> dict[str, tuple]:
 
 
 class WarglaiveJudgmentTests(unittest.TestCase):
+    def test_frostmourne_descriptions_match_jass_and_lua_damage_modes(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            ITEM.patch_frostmourne_source(sources)
+            _version, item_entries = ITEM.read_objects_from_path(
+                sources["w3t"], "w3t"
+            )
+            _version, ability_entries = ITEM.read_objects_from_path(
+                sources["w3a"], "w3a"
+            )
+            jass_item = _objects_by_id(item_entries)["I105"]
+            jass_fields = {
+                mod[0]: ITEM.decode_value(mod[4])
+                for mod in jass_item[3]
+            }
+
+            ITEM.patch_frostmourne_source(
+                sources,
+                strength_nova=False,
+            )
+            _version, item_entries = ITEM.read_objects_from_path(
+                sources["w3t"], "w3t"
+            )
+            lua_item = _objects_by_id(item_entries)["I105"]
+            lua_fields = {
+                mod[0]: ITEM.decode_value(mod[4])
+                for mod in lua_item[3]
+            }
+
+        abilities = _objects_by_id(ability_entries)
+        self.assertNotIn("A106", abilities)
+        self.assertEqual(jass_fields["utub"], ITEM.FROSTMOURNE_ITEM_TOOLTIP)
+        self.assertEqual(jass_fields["ides"], jass_fields["utub"])
+        self.assertIn("150+力量×4", jass_fields["utub"])
+        self.assertIn("100+力量×4", jass_fields["utub"])
+        self.assertNotIn("攻击速度", jass_fields["utub"])
+        self.assertEqual(
+            lua_fields["utub"],
+            ITEM.FROSTMOURNE_NATIVE_ITEM_TOOLTIP,
+        )
+        self.assertEqual(lua_fields["ides"], lua_fields["utub"])
+        self.assertNotIn("力量×4", lua_fields["utub"])
+
     def test_judgment_uses_exact_ahts_clone_for_the_native_wave(
         self,
     ) -> None:
@@ -193,7 +239,7 @@ class WarglaiveJudgmentTests(unittest.TestCase):
             legacy,
         )
         self.assertIn(
-            "if WGL_ITEM_ACTIVE then\n"
+            "if WGL_ITEM_ACTIVE and WGL_USE_EQUIPMENT_SLOTS then\n"
             "        return",
             legacy,
         )

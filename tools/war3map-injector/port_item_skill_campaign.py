@@ -31,6 +31,7 @@ sys.path.insert(0, str(RECOVER))
 
 import add_warglaive_lt30 as WGL  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
+import artifact_hotkeys as ARTIFACT_HOTKEYS  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import merge_w3obj as M  # noqa: E402
 import mpq_listfile as LISTFILE  # noqa: E402
@@ -75,7 +76,7 @@ WING_CONFIG = "wings_config_forsaken_301"
 WEAPON_ITEM_IDS = {"I105", "I106"}
 WARGLAIVE_ITEM_ABILITIES = "A110,A111,A112"
 SOURCE_WEAPON_ABILITY_IDS = {
-    "A105", "A106", "A107", "A108", "A109",
+    "A105", "A107", "A108", "A109",
     "A110", "A111", "A113", "A116", "A170",
 }
 WEAPON_ABILITY_IDS = SOURCE_WEAPON_ABILITY_IDS | {
@@ -143,7 +144,21 @@ FROSTMOURNE_SLOW_ABILITY = "A171"
 FROSTMOURNE_NOVA_TRIGGER_ID = "A193"
 FROSTMOURNE_ITEM_TOOLTIP = (
     "|cffff8c00神器|r|n|n"
-    "攻击力+30，攻击速度+50%，魔法恢复+100%。|n"
+    "攻击力+30，魔法恢复+100%。|n"
+    "|cff5ddf26霜冻新星：普通攻击有30%概率触发，"
+    "攻击英雄时为45%，暴击时为45%；"
+    "对主目标造成150+力量×4点伤害，"
+    "对250范围内其他敌人造成100+力量×4点伤害，并减速4秒。|r|n"
+    "|cff5ddf26噬魂：击杀普通敌人有5%概率永久+1力量；"
+    "击杀英雄时为50%。|r|n"
+    "|n"
+    "|cffffcc00巫妖王的低语凝成寒霜。"
+    "凡被剑锋吞噬的灵魂，都将在永恒的冰狱中继续哀嚎。|r"
+)
+FROSTMOURNE_ITEM_DESCRIPTION = FROSTMOURNE_ITEM_TOOLTIP
+FROSTMOURNE_NATIVE_ITEM_TOOLTIP = (
+    "|cffff8c00神器|r|n|n"
+    "攻击力+30，魔法恢复+100%。|n"
     "|cff5ddf26霜冻新星：普通攻击有30%概率触发，"
     "攻击英雄时为45%，暴击时为45%；"
     "对主目标造成150点伤害，"
@@ -154,7 +169,7 @@ FROSTMOURNE_ITEM_TOOLTIP = (
     "|cffffcc00巫妖王的低语凝成寒霜。"
     "凡被剑锋吞噬的灵魂，都将在永恒的冰狱中继续哀嚎。|r"
 )
-FROSTMOURNE_ITEM_DESCRIPTION = FROSTMOURNE_ITEM_TOOLTIP
+FROSTMOURNE_NATIVE_ITEM_DESCRIPTION = FROSTMOURNE_NATIVE_ITEM_TOOLTIP
 FROSTMOURNE_ACTIVE_TOOLTIP = (
     "消耗当前生命20%（不会致死）。"
     "对750范围内敌人造成100+4×力量的伤害，越靠近中心效果越强。"
@@ -417,6 +432,13 @@ def selected_equipment_mode() -> str:
     return mode
 
 
+def selected_new_backpack() -> bool:
+    value = os.environ.get("ALAS_NEW_BACKPACK")
+    if value is None:
+        return True
+    return value.strip().lower() not in ("", "0", "false", "off", "no")
+
+
 def chapter_uses_item_actives(chapter: Path) -> bool:
     """Return the user-selected artifact skill ownership."""
     return selected_equipment_mode() == "item"
@@ -439,7 +461,7 @@ def configure_equipment_ownership(
     if item_active:
         item_fields = {
             "I103": ("A100,A101,A102,W091", "A100"),
-            "I105": ("A105,A193,A106,A108", "A105"),
+            "I105": ("A105,A193,A108,A109", "A105"),
             "I106": (
                 "A113," + WARGLAIVE_ITEM_ABILITIES,
                 "A113",
@@ -454,7 +476,7 @@ def configure_equipment_ownership(
     else:
         item_fields = {
             "I103": ("A101,A102,W091", ""),
-            "I105": ("A106,A108,A109,A193", ""),
+            "I105": ("A108,A109,A193", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
         if "I107" in existing_items:
@@ -487,6 +509,10 @@ def configure_equipment_ownership(
         entry[2].replace("\0", "")
         for entry in ability_entries
     }
+    ability_mods = {
+        entry[2].replace("\0", ""): entry[3]
+        for entry in ability_entries
+    }
     for ident in (
         "A100", "A105", "A113", "A18C", "A190", "A191",
     ):
@@ -507,9 +533,23 @@ def configure_equipment_ownership(
         set_object_mod_value(
             ability_path, "w3a", ident, "abpy", 0, 0, 1
         )
+    selected_hotkeys = ARTIFACT_HOTKEYS.configured_hotkeys()
+    for ident, hotkey in selected_hotkeys.items():
+        if ident not in existing_abilities:
+            continue
+        set_object_mod_value(
+            ability_path, "w3a", ident, "ahky", 0, 0, hotkey
+        )
+        if ident == "A105" or any(
+            mod[0] == "arhk"
+            for mod in ability_mods.get(ident, ())
+        ):
+            set_object_mod_value(
+                ability_path, "w3a", ident, "arhk", 0, 0, hotkey
+            )
     for ident in (
         "A101", "A102", "W091",
-        "A106", "A108", "A109",
+        "A108", "A109",
         "A110", "A111", "A112",
         "A180", "A182", "A183", "A184", "A185",
         "A187", "A188", "A189",
@@ -576,6 +616,7 @@ def prepare_alas_startup(work: Path) -> Path:
         functions.write_text(text, encoding="utf-8")
     (target / "m.j").write_text(
         "call ALAS_StartupMessage()\n"
+        "call ALAS_InitGuide()\n"
         "call ALAS_InitQtCommand()\n",
         encoding="utf-8",
     )
@@ -709,6 +750,29 @@ def prepare_jass_item_scripts(
             text.replace(
                 old,
                 "boolean %s = true" % flag,
+                1,
+            ),
+            encoding="utf-8",
+        )
+
+    equipment_slot_value = (
+        "true" if selected_new_backpack() else "false"
+    )
+    for path, flag in (
+        (wing_target / "g.j", "WG_USE_EQUIPMENT_SLOTS"),
+        (frost_target / "g.j", "FR_USE_EQUIPMENT_SLOTS"),
+        (warglaive_target / "g.j", "WGL_USE_EQUIPMENT_SLOTS"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        old = "boolean %s = true" % flag
+        if text.count(old) != 1:
+            raise SystemExit(
+                "%s: %s flag is not unique" % (path, flag)
+            )
+        path.write_text(
+            text.replace(
+                old,
+                "boolean %s = %s" % (flag, equipment_slot_value),
                 1,
             ),
             encoding="utf-8",
@@ -911,11 +975,21 @@ def build_tables(
     return len(item_rows), len(skill_rows)
 
 
-def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
+def prepare_browser(
+    work: Path,
+    protect_ids: set[str],
+    hand_id: str = "I103",
+    frostmourne_id: str = "I105",
+    warglaive_id: str = "I106",
+) -> Path:
+    for ident in (hand_id, frostmourne_id, warglaive_id):
+        if len(ident) != 4 or not ident.isascii():
+            raise SystemExit("invalid ALAS equipment ID: %r" % ident)
     out_dir = work / "item-browser"
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(BROWSER_DIR / "g.j", out_dir / "g.j")
     shutil.copy2(BROWSER_DIR / "f.j", out_dir / "f.j")
+    shutil.copy2(BROWSER_DIR / "m.j", out_dir / "m.j")
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["IB_BASE_DIR"] = str(work.resolve())
@@ -961,13 +1035,13 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
     alias = (
         indent + "if name == ib_addName or IB_StrEqCI("
         "IB_IdStr(ib_itemList[ib_addIdx]), ib_addName) "
-        "or (ib_itemList[ib_addIdx] == 'I103' and "
+        "or (ib_itemList[ib_addIdx] == '" + hand_id + "' and "
         "(IB_StrEqCI(ib_addName, \"hand\") or "
         "IB_StrEqCI(ib_addName, \"akhand\"))) "
-        "or (ib_itemList[ib_addIdx] == 'I105' and "
+        "or (ib_itemList[ib_addIdx] == '" + frostmourne_id + "' and "
         "(IB_StrEqCI(ib_addName, \"frost\") or "
         "IB_StrEqCI(ib_addName, \"frostmourne\"))) "
-        "or (ib_itemList[ib_addIdx] == 'I106' and "
+        "or (ib_itemList[ib_addIdx] == '" + warglaive_id + "' and "
         "(IB_StrEqCI(ib_addName, \"warglaive\") or "
         "IB_StrEqCI(ib_addName, \"glaive\") or "
         "IB_StrEqCI(ib_addName, \"eggblade\") or "
@@ -1185,6 +1259,28 @@ def prepare_browser(work: Path, protect_ids: set[str]) -> Path:
     return out_dir
 
 
+def prepare_jass_load_sync(work: Path) -> Path:
+    """Expose browser-triggered equipment sync to one-pass JASS maps."""
+    target = work / "_jass_load_sync"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "g.j").write_text(
+        "// ALAS item-browser grant hooks\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (target / "f.j").write_text(
+        ALAS_LOAD_SYNC,
+        encoding="utf-8",
+        newline="\n",
+    )
+    (target / "m.j").write_text(
+        "call ALAS_InitLoadSync()\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return target
+
+
 def extract_object_sources(work: Path) -> dict[str, Path]:
     selected = {
         "w3t": WEAPON_ITEM_IDS,
@@ -1320,6 +1416,31 @@ def set_object_mod_value(
     if not found:
         raise SystemExit("%s object not found: %s" % (ext, ident))
     path.write_bytes(OBJ.write_objects_bytes(version, output, with_levels))
+
+
+def patch_losttemple_lich_attack_range(object_dir: Path) -> None:
+    """Set the standard LostTemple Lich attack range in the merged unit data."""
+    path = object_dir / "merged.w3u"
+    version, entries = read_objects_from_path(path, "w3u")
+    replacement = ability_mod("ua1r", 0, 1200, 0, 0)
+    output = []
+    patched = False
+    for table, old, new, mods in entries:
+        custom_id = new.replace("\0", "")
+        targets_ulic = (
+            (table == 0 and old == "Ulic" and not custom_id)
+            or (table == 1 and custom_id == "Ulic")
+        )
+        if not targets_ulic:
+            output.append((table, old, new, mods))
+            continue
+        updated = [mod for mod in mods if mod[0] != "ua1r"]
+        updated.append(replacement)
+        output.append((table, old, new, tuple(updated)))
+        patched = True
+    if not patched:
+        output.append((0, "Ulic", "\0\0\0\0", (replacement,)))
+    path.write_bytes(OBJ.write_objects_bytes(version, output, False))
 
 
 def ability_mod(
@@ -1575,7 +1696,21 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
                 )
 
 
-def patch_frostmourne_source(sources: dict[str, Path]) -> None:
+def patch_frostmourne_source(
+    sources: dict[str, Path],
+    *,
+    strength_nova: bool = True,
+) -> None:
+    item_tooltip = (
+        FROSTMOURNE_ITEM_TOOLTIP
+        if strength_nova
+        else FROSTMOURNE_NATIVE_ITEM_TOOLTIP
+    )
+    item_description = (
+        FROSTMOURNE_ITEM_DESCRIPTION
+        if strength_nova
+        else FROSTMOURNE_NATIVE_ITEM_DESCRIPTION
+    )
     replace_string_mods(
         sources["w3t"],
         "w3t",
@@ -1583,13 +1718,13 @@ def patch_frostmourne_source(sources: dict[str, Path]) -> None:
         {
             "unam": "|cffff8c00霜之哀伤|r",
             "utip": "霜之哀伤",
-            "utub": FROSTMOURNE_ITEM_TOOLTIP,
-            "ides": FROSTMOURNE_ITEM_DESCRIPTION,
+            "utub": item_tooltip,
+            "ides": item_description,
         },
     )
     set_object_mod_value(
         sources["w3t"], "w3t", "I105", "iabi",
-        level=0, column=0, value="A106,A108,A109," + FROSTMOURNE_NOVA_TRIGGER_ID,
+        level=0, column=0, value="A108,A109," + FROSTMOURNE_NOVA_TRIGGER_ID,
     )
     set_object_mod_value(
         sources["w3t"], "w3t", "I105", "iusa",
@@ -1992,10 +2127,6 @@ function ALAS_GrantArtifact takes unit u, integer itemId returns nothing
         endif
     elseif itemId == 'I106' then
         if not WGL_ITEM_ACTIVE then
-            if GetUnitAbilityLevel(u, 'A113') == 0 then
-                call UnitAddAbility(u, 'A113')
-                call UnitMakeAbilityPermanent(u, true, 'A113')
-            endif
             call WGL_SyncUnit(u)
         endif
     endif
@@ -2083,9 +2214,21 @@ def build_lua_module(
         "boolean WG_ITEM_ACTIVE = " + ("true" if item_active else "false"),
         1,
     )
+    wing_globals = wing_globals.replace(
+        "boolean WG_USE_EQUIPMENT_SLOTS = true",
+        "boolean WG_USE_EQUIPMENT_SLOTS = "
+        + ("true" if selected_new_backpack() else "false"),
+        1,
+    )
     fr_globals = fr_globals.replace(
         "boolean FR_ITEM_ACTIVE = false",
         "boolean FR_ITEM_ACTIVE = " + ("true" if item_active else "false"),
+        1,
+    )
+    fr_globals = fr_globals.replace(
+        "boolean FR_USE_EQUIPMENT_SLOTS = true",
+        "boolean FR_USE_EQUIPMENT_SLOTS = "
+        + ("true" if selected_new_backpack() else "false"),
         1,
     )
     fr_globals = fr_globals.replace(
@@ -2104,6 +2247,15 @@ def build_lua_module(
         "boolean WGL_ITEM_ACTIVE = " + ("true" if item_active else "false"),
         1,
     )
+    wgl_globals = wgl_globals.replace(
+        "boolean WGL_USE_EQUIPMENT_SLOTS = true",
+        "boolean WGL_USE_EQUIPMENT_SLOTS = "
+        + ("true" if selected_new_backpack() else "false"),
+        1,
+    )
+    startup_functions = (
+        ROOT / "scripts" / "alas-startup" / "f.j"
+    ).read_text(encoding="utf-8")
 
     source = (
         "globals\n"
@@ -2120,6 +2272,7 @@ def build_lua_module(
         + browser_functions + "\n"
         + loot_functions + "\n"
         + extra_functions + "\n"
+        + startup_functions + "\n"
         + ALAS_LOAD_SYNC + "\n"
     )
     lua = LUA_PORT.transpile(source, "forsaken-301-item-skill")
@@ -2162,6 +2315,7 @@ TimerStart(__alasInitTimer, 0.20, false, function()
   __alasRunInit("IB", IB_Init)
   __alasRunInit("FR", FR_Init)
   __alasRunInit("WGL", WGL_Init)
+  __alasRunInit("GUIDE", ALAS_InitGuide)
   __alasRunInit("LOAD", ALAS_InitLoadSync)
   __alasRunInit("TALENT", TT_Init)
   local __alasQtTrigger = CreateTrigger()
@@ -2189,6 +2343,31 @@ end
         and "function TT_Init takes" in extra_functions
     ):
         init_calls += '  __alasRunInit("TALENT", TT_Init)\n'
+    has_terminal_auth = (
+        "function EET_InitTerminalAuthorization takes" in extra_functions
+    )
+    has_standalone_runtime = (
+        "function EET_InitStandaloneRuntime takes" in extra_functions
+    )
+    if "function ACS_Init takes" in extra_functions:
+        init_calls += '  __alasRunInit("SHOPS", ACS_Init)\n'
+    if has_terminal_auth:
+        init_calls += (
+            '  __alasRunInit("TERMINAL_AUTH", '
+            "EET_InitTerminalAuthorization)\n"
+        )
+    elif has_standalone_runtime:
+        init_calls += (
+            '  __alasRunInit("STANDALONE_RUNTIME", '
+            "EET_InitStandaloneRuntime)\n"
+        )
+    else:
+        if "function EEB_RobotInit takes" in extra_functions:
+            init_calls += (
+                '  __alasRunInit("ENGINEERING", EEB_RobotInit)\n'
+            )
+        if "function EET_FireLogInit takes" in extra_functions:
+            init_calls += '  __alasRunInit("FIRE", EET_FireLogInit)\n'
     if "function ALUI_Init takes" in extra_functions:
         init_calls += '  __alasRunInit("UNITINFO", ALUI_Init)\n'
     tail = tail.replace(
@@ -2248,14 +2427,14 @@ def merge_chapter_objects(
     try:
         original = {
             ext: archive.read_file("war3map." + ext)
-            for ext in ("w3a", "w3t", "w3u", "w3h")
+            for ext in ("w3a", "w3t", "w3u", "w3h", "w3q")
         }
         imp = archive.read_file("war3map.imp")
     finally:
         archive.close()
     output = {}
     for ext, source_paths in sources.items():
-        with_levels = ext == "w3a"
+        with_levels = ext in ("w3a", "w3q")
         target = object_dir / ("base." + ext)
         if original.get(ext):
             target.write_bytes(original[ext])
@@ -2318,7 +2497,7 @@ def validate_managed_chapter_objects(
     if item_active:
         expected_items = {
             "I103": ("A100,A101,A102,W091", "A100"),
-            "I105": ("A105,A193,A106,A108", "A105"),
+            "I105": ("A105,A193,A108,A109", "A105"),
             "I106": (
                 "A113," + WARGLAIVE_ITEM_ABILITIES,
                 "A113",
@@ -2333,7 +2512,7 @@ def validate_managed_chapter_objects(
     else:
         expected_items = {
             "I103": ("A101,A102,W091", ""),
-            "I105": ("A106,A108,A109,A193", ""),
+            "I105": ("A108,A109,A193", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
         if "I107" in items:
@@ -2600,7 +2779,7 @@ def validate_managed_chapter_objects(
                 )
     for ident in (
         "A101", "A102", "W091",
-        "A106", "A108", "A109",
+        "A108", "A109",
         "A110",
     ):
         fields = {
@@ -2797,7 +2976,9 @@ def validate_chapter(
                 raise SystemExit("%s: missing war3map.%s" %
                                  (chapter.name, ext))
             _version, entries = read_objects(
-                archive, "war3map." + ext, ext == "w3a"
+                archive,
+                "war3map." + ext,
+                ext in ("w3a", "w3q"),
             )
             ids = {
                 new.replace("\0", "")
@@ -2827,6 +3008,53 @@ def validate_chapter(
         if b'__alasRunInit("WGL", WGL_Init)' not in script:
             raise SystemExit("%s: Warglaive init is not isolated" %
                              chapter.name)
+        guarded_init_calls = [
+            (
+                b"function ACS_Init()",
+                b'__alasRunInit("SHOPS", ACS_Init)',
+            ),
+        ]
+        if b"function EET_InitTerminalAuthorization()" in script:
+            guarded_init_calls.append(
+                (
+                    b"function EET_InitTerminalAuthorization()",
+                    b'__alasRunInit("TERMINAL_AUTH", '
+                    b"EET_InitTerminalAuthorization)",
+                )
+            )
+        elif b"function EET_InitStandaloneRuntime()" in script:
+            guarded_init_calls.append(
+                (
+                    b"function EET_InitStandaloneRuntime()",
+                    b'__alasRunInit("STANDALONE_RUNTIME", '
+                    b"EET_InitStandaloneRuntime)",
+                )
+            )
+        for function_token, init_token in guarded_init_calls:
+            if function_token in script and init_token not in script:
+                raise SystemExit(
+                    "%s: standalone init is not guarded: %s"
+                    % (
+                        chapter.name,
+                        function_token.decode("ascii"),
+                    )
+                )
+        if (
+            b"function EET_InitTerminalAuthorization()" in script
+            or b"function EET_InitStandaloneRuntime()" in script
+        ):
+            for forbidden in (
+                b'__alasRunInit("ENGINEERING", EEB_RobotInit)',
+                b'__alasRunInit("FIRE", EET_FireLogInit)',
+            ):
+                if forbidden in script:
+                    raise SystemExit(
+                        "%s: eager engineering init remains: %s"
+                        % (
+                            path.name,
+                            forbidden.decode("ascii"),
+                        )
+                    )
         if b'__alasRunInit("LOAD", ALAS_InitLoadSync)' not in script:
             raise SystemExit("%s: equipment load recovery is missing" %
                              chapter.name)
@@ -3189,15 +3417,24 @@ def main() -> int:
 
     wing_sources = prepare_wings(work, args.config)
     weapon_sources = extract_object_sources(work)
-    patch_frostmourne_source(weapon_sources)
+    patch_frostmourne_source(
+        weapon_sources,
+        strength_nova=False,
+    )
     patch_warglaive_sources(weapon_sources)
     extra_objects: dict[str, list[Path]] = {}
     for spec in args.extra_object:
         extension, separator, source_text = spec.partition("=")
-        if not separator or extension not in ("w3a", "w3t", "w3h", "w3u"):
+        if not separator or extension not in (
+            "w3a",
+            "w3t",
+            "w3h",
+            "w3u",
+            "w3q",
+        ):
             raise SystemExit(
                 "--extra-object must be w3a=PATH, w3t=PATH, w3h=PATH, "
-                "or w3u=PATH"
+                "w3u=PATH, or w3q=PATH"
             )
         path = Path(source_text).resolve()
         if not path.is_file():
@@ -3247,6 +3484,7 @@ def main() -> int:
         ],
         "w3u": [wing_sources["w3u"], trail_w3u],
         "w3h": [wing_sources["w3h"]],
+        "w3q": [],
     }
     for extension, paths in extra_objects.items():
         sources[extension].extend(paths)
@@ -3259,7 +3497,12 @@ def main() -> int:
         ext: set().union(*(object_ids(path, ext) for path in paths))
         for ext, paths in sources.items()
     }
-    item_count, skill_count = build_tables(work, source, wing_sources)
+    item_count, skill_count = build_tables(
+        work,
+        source,
+        wing_sources,
+        sources,
+    )
     print("tables: %d items, %d skills" % (item_count, skill_count))
     browser_dir = prepare_browser(work, expected_objects["w3a"])
     assets = make_assets(work)
@@ -3433,16 +3676,20 @@ def main() -> int:
             else (module_item if item_active else module_command)
         )
         if extra_script is not None:
-            if b"function TT_Init()" not in module:
-                raise SystemExit(
-                    "%s: universal talent Lua init is missing"
-                    % chapter.name
-                )
-            if b'__alasRunInit("TALENT", TT_Init)' not in module:
-                raise SystemExit(
-                    "%s: universal talent Lua init is not guarded"
-                    % chapter.name
-                )
+            extra_functions = (
+                extra_script / "f.j"
+            ).read_text(encoding="utf-8")
+            if "function TT_Init takes" in extra_functions:
+                if b"function TT_Init()" not in module:
+                    raise SystemExit(
+                        "%s: universal talent Lua init is missing"
+                        % chapter.name
+                    )
+                if b'__alasRunInit("TALENT", TT_Init)' not in module:
+                    raise SystemExit(
+                        "%s: universal talent Lua init is not guarded"
+                        % chapter.name
+                    )
         if unit_info_script is not None:
             if b"function ALUI_Init()" not in module:
                 raise SystemExit(

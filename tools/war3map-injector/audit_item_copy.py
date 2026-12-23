@@ -14,6 +14,7 @@ sys.path.insert(0, str(HERE))
 
 import hand_data  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
+import artifact_hotkeys as ARTIFACT_HOTKEYS  # noqa: E402
 import war3mpq  # noqa: E402
 
 
@@ -152,8 +153,8 @@ def audit_archive(
             )
             for text in (
                 "普通攻击有30%概率触发",
-                "攻击英雄时45%",
-                "暴击时45%",
+                "攻击英雄时为45%",
+                "暴击时为45%",
                 "100点基础伤害",
                 "敏捷100%",
             ):
@@ -336,6 +337,23 @@ def audit_archive(
         ],
         "A100 must use the original Death Finger disabled icon",
     )
+    configured_hotkeys = ARTIFACT_HOTKEYS.configured_hotkeys()
+    for ident, fields in (
+        ("A100", finger_fields),
+        ("A105", frost_fields),
+        ("A113", charge_fields),
+    ):
+        actual = fields.get("ahky", [""])[-1]
+        require(
+            actual == configured_hotkeys[ident],
+            "%s hotkey is %r, expected %r"
+            % (ident, actual, configured_hotkeys[ident]),
+        )
+    if "arhk" in frost_fields:
+        require(
+            frost_fields["arhk"][-1] == configured_hotkeys["A105"],
+            "A105 research hotkey does not match the selected hotkey",
+        )
     require(bash_id in abilities, "deployed map is missing " + bash_id)
     bash_fields = {
         field[0]: ITEM.field_values(abilities[bash_id][3], field[0])

@@ -122,6 +122,43 @@ class CampaignObjectCatalogTests(unittest.TestCase):
         )
         self.assertFalse(parse_source.call_args.kwargs["skin"])
 
+    def test_archive_audit_can_compare_raw_wts_references(self) -> None:
+        normal = record(
+            source="chapter",
+            skin=False,
+            fingerprint="normal",
+        )
+
+        class EmptyArchive:
+            def read_file(self, _internal: str) -> bytes | None:
+                return None
+
+            def close(self) -> None:
+                return None
+
+        with (
+            mock.patch.object(
+                CATALOG.W,
+                "MPQArchive",
+                return_value=EmptyArchive(),
+            ),
+            mock.patch.object(
+                CATALOG,
+                "_parse_source",
+                return_value=[normal],
+            ) as parse_source,
+        ):
+            CATALOG.archive_object_fingerprints(
+                Path("chapter.w3x"),
+                include_skin=False,
+                resolve_strings=False,
+            )
+
+        self.assertIs(
+            parse_source.call_args.kwargs["resolve_strings"],
+            False,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

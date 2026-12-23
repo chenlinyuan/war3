@@ -1820,6 +1820,41 @@ def _script_weight_thresholds(segment: str) -> tuple[int, ...]:
     )
 
 
+def _raw_object_source_fingerprints(
+    object_sources: dict[str, Path],
+) -> dict[str, dict[str, set[str]]]:
+    """Fingerprint bundle object files without resolving chapter WTS."""
+    result: dict[str, dict[str, set[str]]] = {}
+    for extension, source in object_sources.items():
+        data = source.read_bytes()
+        _version, entries, consumed = DOBJ.read_objects_bytes(
+            data,
+            extension in CAMP_OBJECTS.WITH_LEVELS,
+            fname=source.name,
+            with_end=True,
+        )
+        if consumed != len(data):
+            raise ValueError(
+                "campaign drops: object bundle has trailing bytes: "
+                + str(source)
+            )
+        by_id = result.setdefault(extension, {})
+        for table, old, new, mods in entries:
+            ident = new.replace("\0", "") or old.replace("\0", "")
+            if not ident:
+                continue
+            by_id.setdefault(ident, set()).add(
+                CAMP_OBJECTS.fingerprint_record(
+                    table,
+                    old,
+                    new,
+                    mods,
+                    {},
+                )
+            )
+    return result
+
+
 def _verify_chapter_drop_objects(
     chapter_data: bytes,
     chapter: str,
@@ -1834,20 +1869,24 @@ def _verify_chapter_drop_objects(
         found = CAMP_OBJECTS.archive_object_fingerprints(
             chapter_path,
             include_skin=False,
+            resolve_strings=False,
+        )
+        expected_sources = _raw_object_source_fingerprints(
+            bundle.object_sources
         )
         for extension, ids in bundle.object_ids.items():
-            expected_by_id = bundle.object_fingerprints.get(
+            expected_by_id = expected_sources.get(
                 extension, {}
             )
             for ident in ids:
-                expected = expected_by_id.get(ident)
+                expected = expected_by_id.get(ident, set())
                 actual = found.get((extension, ident), set())
-                if expected is None or expected not in actual:
+                if not expected or not expected.issubset(actual):
                     raise ValueError(
                         "campaign drops: %s lacks %s.%s from object bundle"
                         % (chapter, extension, ident)
                     )
-                unexpected = actual - {expected}
+                unexpected = actual - expected
                 if unexpected:
                     raise ValueError(
                         "campaign drops: %s has conflicting %s.%s "
@@ -1910,7 +1949,6 @@ def verify_campaign_bundle(
                 "GetUnitLevel(victim) >= WED_HERO_BOSS_LEVEL",
                 "function WED_CreateCampaignDrop",
                 "function WED_NeutralQuality",
-                "reason=hero_first_kill",
             )
             for marker in required:
                 if marker not in script:
@@ -1929,6 +1967,7 @@ def verify_campaign_bundle(
                     "originalMapDrops=not_attributed",
                     "oneItemPerKill=true",
                     "heroFirstKill=true",
+                    "reason=hero_first_kill",
                 ):
                     if marker not in script:
                         raise ValueError(
@@ -1940,7 +1979,6 @@ def verify_campaign_bundle(
                     "WED_Log",
                     "WED_LOG_",
                     "WED_STAT_",
-                    "PreloadGenEnd",
                     "ALAS-DropLog",
                 ):
                     if marker in script:

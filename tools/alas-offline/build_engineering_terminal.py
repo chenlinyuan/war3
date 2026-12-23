@@ -1540,6 +1540,15 @@ def build_object_files(
                 "fube",
                 OVERTIME_BUFF_DESCRIPTION,
             ),
+            mod("fart", r"ReplaceableTextures\CommandButtons\BTNBloodLust.blp"),
+            mod(
+                "ftat",
+                r"Abilities\Spells\Orc\Bloodlust\BloodlustTarget.mdl,"
+                r"Abilities\Spells\Orc\Bloodlust\BloodlustSpecial.mdl",
+            ),
+            mod("ftac", 2, kind=O.T_INT),
+            mod("fta0", "hand,left"),
+            mod("fta1", "hand,right"),
         ],
     )
     robot_frenzy_ability = entry(
@@ -3265,10 +3274,10 @@ endfunction
 
 function EEB_OvertimeCanAutoTarget takes unit caster, unit candidate returns boolean
     local real casterDistance
-    if caster == null or candidate == null then
+    if caster == null or candidate == null or candidate == caster then
         return false
     endif
-    if EEB_OvertimeCandidateStatus(candidate) != "ELIGIBLE" or GetUnitAbilityLevel(candidate, 'B653') > 0 then
+    if GetWidgetLife(candidate) <= 0.405 or GetUnitAbilityLevel(candidate, 'B653') > 0 then
         return false
     endif
     if not IsUnitAlly(candidate, GetOwningPlayer(caster)) then
@@ -3654,6 +3663,7 @@ function EEB_OnRobotOrder takes nothing returns nothing
         if orderId == OrderId("bloodluston") then
             call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(u), 0, true)
             call SaveInteger(EEB_OvertimeAutoTable, GetHandleId(u), 2, EEB_OvertimeTick - 40)
+            call EEB_OvertimeQueueOwner(GetOwningPlayer(u))
             call EEB_OvertimeLog("自动施法开关：ON " + GetUnitName(u)) // OVERTIME_DIAG
         elseif orderId == OrderId("bloodlustoff") then
             call SaveBoolean(EEB_OvertimeAutoTable, GetHandleId(u), 0, false)
@@ -3696,13 +3706,11 @@ function EEB_OnStrategicConstructFinish takes nothing returns nothing
     set mine = null
 endfunction
 
-function EEB_RobotInit takes nothing returns nothing
-    local integer i = 0
-    local trigger summonTrigger = CreateTrigger()
-    local trigger orderTrigger = CreateTrigger()
-    local trigger overtimeCastTrigger = CreateTrigger()
-    local trigger resourceStateTrigger = CreateTrigger()
-    local trigger strategicConstructTrigger = CreateTrigger()
+function EEB_RobotPrepare takes nothing returns nothing
+    if EEB_CoreReady then
+        return
+    endif
+    set EEB_CoreReady = true
     set EEB_RobotTable = InitHashtable()
     set EEB_RobotSummonTimer = CreateTimer()
     set EEB_OvertimeTable = InitHashtable()
@@ -3714,40 +3722,71 @@ function EEB_RobotInit takes nothing returns nothing
     set EEB_OvertimeTimer = CreateTimer()
     set EEB_OvertimeClock = CreateTimer()
     call TimerStart(EEB_OvertimeClock, 8640000.0, false, function EEB_OvertimeClockNoOp)
-    loop
-        exitwhen i >= bj_MAX_PLAYERS
-        call TriggerRegisterPlayerUnitEvent(summonTrigger, Player(i), EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
-        call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER, null)
-        call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER, null)
-        call TriggerRegisterPlayerUnitEvent(orderTrigger, Player(i), EVENT_PLAYER_UNIT_ISSUED_ORDER, null)
-        call TriggerRegisterPlayerUnitEvent(overtimeCastTrigger, Player(i), EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
-        set i = i + 1
-    endloop
-    set i = 0
-    loop
-        exitwhen i >= bj_MAX_PLAYER_SLOTS
-        set EEB_ResourceGoldLevel[i] = GetPlayerState(Player(i), PLAYER_STATE_RESOURCE_GOLD)
-        set EEB_ResourceLumberLevel[i] = GetPlayerState(Player(i), PLAYER_STATE_RESOURCE_LUMBER)
-        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, Player(i), PLAYER_STATE_RESOURCE_GOLD, NOT_EQUAL, 0.0)
-        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, Player(i), PLAYER_STATE_RESOURCE_GOLD, EQUAL, 0.0)
-        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, Player(i), PLAYER_STATE_RESOURCE_LUMBER, NOT_EQUAL, 0.0)
-        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, Player(i), PLAYER_STATE_RESOURCE_LUMBER, EQUAL, 0.0)
-        set i = i + 1
-    endloop
-    call TriggerAddAction(summonTrigger, function EEB_OnRobotSummon)
-    call TriggerAddAction(orderTrigger, function EEB_OnRobotOrder)
-    call TriggerAddAction(overtimeCastTrigger, function EEB_OvertimeOnCast)
-    call TriggerRegisterAnyUnitEventBJ(strategicConstructTrigger, EVENT_PLAYER_UNIT_CONSTRUCT_FINISH)
-    call TriggerAddAction(strategicConstructTrigger, function EEB_OnStrategicConstructFinish)
-    call TriggerAddCondition(resourceStateTrigger, Condition(function EEB_OvertimeResourceMonitor))
-    call TimerStart(EEB_OvertimeTimer, 0.25, true, function EEB_OvertimePeriodic)
     call EEB_OvertimeLog("调试已启用：日志=CustomMapData\\ALAS-OvertimeLog.txt") // OVERTIME_DIAG
     call EEB_OvertimeLogFlush()
+endfunction
+
+function EEB_ActivatePlayer takes player owner returns nothing
+    local integer playerId
+    local trigger summonTrigger
+    local trigger orderTrigger
+    local trigger overtimeCastTrigger
+    local trigger resourceStateTrigger
+    local trigger strategicConstructTrigger
+    if owner == null then
+        return
+    endif
+    set playerId = GetPlayerId(owner)
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS then
+        return
+    endif
+    if EEB_PlayerEventReady[playerId] then
+        return
+    endif
+    call EEB_RobotPrepare()
+    set EEB_PlayerEventReady[playerId] = true
+    set summonTrigger = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(summonTrigger, owner, EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
+    call TriggerAddAction(summonTrigger, function EEB_OnRobotSummon)
+    set orderTrigger = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(orderTrigger, owner, EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER, null)
+    call TriggerRegisterPlayerUnitEvent(orderTrigger, owner, EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER, null)
+    call TriggerRegisterPlayerUnitEvent(orderTrigger, owner, EVENT_PLAYER_UNIT_ISSUED_ORDER, null)
+    call TriggerAddAction(orderTrigger, function EEB_OnRobotOrder)
+    set overtimeCastTrigger = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(overtimeCastTrigger, owner, EVENT_PLAYER_UNIT_SPELL_EFFECT, null)
+    call TriggerAddAction(overtimeCastTrigger, function EEB_OvertimeOnCast)
+    set strategicConstructTrigger = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(strategicConstructTrigger, owner, EVENT_PLAYER_UNIT_CONSTRUCT_FINISH, null)
+    call TriggerAddAction(strategicConstructTrigger, function EEB_OnStrategicConstructFinish)
+    if playerId < bj_MAX_PLAYER_SLOTS then
+        set EEB_ResourceGoldLevel[playerId] = GetPlayerState(owner, PLAYER_STATE_RESOURCE_GOLD)
+        set EEB_ResourceLumberLevel[playerId] = GetPlayerState(owner, PLAYER_STATE_RESOURCE_LUMBER)
+        set resourceStateTrigger = CreateTrigger()
+        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, owner, PLAYER_STATE_RESOURCE_GOLD, NOT_EQUAL, 0.0)
+        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, owner, PLAYER_STATE_RESOURCE_GOLD, EQUAL, 0.0)
+        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, owner, PLAYER_STATE_RESOURCE_LUMBER, NOT_EQUAL, 0.0)
+        call TriggerRegisterPlayerStateEvent(resourceStateTrigger, owner, PLAYER_STATE_RESOURCE_LUMBER, EQUAL, 0.0)
+        call TriggerAddCondition(resourceStateTrigger, Condition(function EEB_OvertimeResourceMonitor))
+    endif
+    if not EEB_OvertimeStarted then
+        set EEB_OvertimeStarted = true
+        call TimerStart(EEB_OvertimeTimer, 0.25, true, function EEB_OvertimePeriodic)
+    endif
     set summonTrigger = null
     set orderTrigger = null
     set overtimeCastTrigger = null
     set resourceStateTrigger = null
     set strategicConstructTrigger = null
+endfunction
+
+function EEB_RobotInit takes nothing returns nothing
+    local integer i = 0
+    loop
+        exitwhen i >= bj_MAX_PLAYERS
+        call EEB_ActivatePlayer(Player(i))
+        set i = i + 1
+    endloop
 endfunction
 // ==== ENGINEERING ROBOT SINGLETON END ====
 """.strip("\n")
@@ -4146,9 +4185,16 @@ function EET_OnDeathArrowSetup takes nothing returns nothing
 endfunction
 
 function EET_FireLogInit takes nothing returns nothing
-    local trigger damageTrigger = CreateTrigger()
-    local trigger deathTrigger = CreateTrigger()
-    local trigger deathArrowTrigger = CreateTrigger()
+    local trigger damageTrigger
+    local trigger deathTrigger
+    local trigger deathArrowTrigger
+    if EET_FireInited then
+        return
+    endif
+    set EET_FireInited = true
+    set damageTrigger = CreateTrigger()
+    set deathTrigger = CreateTrigger()
+    set deathArrowTrigger = CreateTrigger()
     set EET_FireVictims = InitHashtable()
     set EET_FireExplosions = InitHashtable()
     set EET_FireClock = CreateTimer()
@@ -4324,6 +4370,60 @@ def patch_talent_visibility(text: str) -> str:
     return text
 
 
+def script_global_declarations(
+    *,
+    debug_logging: bool = False,
+) -> list[str]:
+    """Return the engineering runtime globals for JASS injection."""
+    declarations = [
+        "    hashtable EEB_RobotTable = null",
+        "    timer EEB_RobotSummonTimer = null",
+        "    boolean EEB_CoreReady = false",
+        "    boolean EEB_OvertimeStarted = false",
+        "    boolean array EEB_PlayerEventReady",
+        "    integer array EEB_RobotSummonAbility",
+        "    boolean array EEB_RobotSummonQueued",
+        "    hashtable EEB_OvertimeTable = null",
+        "    hashtable EEB_OvertimeAutoTable = null",
+        "    hashtable EEB_OvertimeResumeTable = null",
+        "    hashtable EEB_OvertimeOrderTable = null",
+        "    hashtable EEB_OvertimeReserveTable = null",
+        "    group EEB_OvertimeGroup = null",
+        "    timer EEB_OvertimeTimer = null",
+        "    integer EEB_OvertimeTick = 0",
+        "    integer array EEB_ResourceGoldPending",
+        "    integer array EEB_ResourceLumberPending",
+        "    integer array EEB_ResourceGoldLevel",
+        "    integer array EEB_ResourceLumberLevel",
+        "    integer array EEB_ResourceLastType",
+        "    integer array EEB_ResourcePendingExpire",
+        "    boolean array EEB_OvertimeUrgent",
+    ]
+    if debug_logging:
+        declarations.extend([
+            "    timer EEB_OvertimeClock = null",
+            "    string array EEB_OvertimeLogLines",
+            "    integer EEB_OvertimeLogSeq = 0",
+            "    integer EEB_OvertimeLogNext = 0",
+            "    integer EEB_OvertimeLogCount = 0",
+            "    boolean EEB_OvertimeLogDirty = false",
+            "    real EEB_OvertimeLogLastWrite = 0.0",
+        ])
+    declarations.extend([
+        "    hashtable EET_FireVictims = null",
+        "    hashtable EET_FireExplosions = null",
+        "    timer EET_FireClock = null",
+        "    real array EET_FireBonus",
+        "    real array EET_FireFullDamage",
+        "    real array EET_FireFullRadius",
+        "    real array EET_FireHalfDamage",
+        "    real array EET_FireHalfRadius",
+        "    real array EET_FireDelay",
+        "    boolean EET_FireInited = false",
+    ])
+    return declarations
+
+
 def patch_script(
     data: bytes,
     *,
@@ -4373,6 +4473,9 @@ def patch_script(
         r"(?m)^[ \t]*(?:"
         r"hashtable EEB_RobotTable = null|"
         r"timer EEB_RobotSummonTimer = null|"
+        r"boolean EEB_CoreReady = false|"
+        r"boolean EEB_OvertimeStarted = false|"
+        r"boolean array EEB_PlayerEventReady|"
         r"integer array EEB_RobotSummonAbility|"
         r"boolean array EEB_RobotSummonQueued|"
         r"hashtable EEB_OvertimeTable = null|"
@@ -4412,6 +4515,7 @@ def patch_script(
         r"real array EET_FireHalfDamage|"
         r"real array EET_FireHalfRadius|"
         r"real array EET_FireDelay|"
+        r"boolean EET_FireInited = false|"
         r"timer EET_FireLogTimer = null|"
         r"string array EET_FireLogLines|"
         r"integer EET_FireLogSeq = 0|"
@@ -4428,48 +4532,9 @@ def patch_script(
     )
     if endglobals is None:
         raise RuntimeError("war3map.j 中缺少 endglobals")
-    declaration_lines = [
-        "    hashtable EEB_RobotTable = null",
-        "    timer EEB_RobotSummonTimer = null",
-        "    integer array EEB_RobotSummonAbility",
-        "    boolean array EEB_RobotSummonQueued",
-        "    hashtable EEB_OvertimeTable = null",
-        "    hashtable EEB_OvertimeAutoTable = null",
-        "    hashtable EEB_OvertimeResumeTable = null",
-        "    hashtable EEB_OvertimeOrderTable = null",
-        "    hashtable EEB_OvertimeReserveTable = null",
-        "    group EEB_OvertimeGroup = null",
-        "    timer EEB_OvertimeTimer = null",
-        "    integer EEB_OvertimeTick = 0",
-        "    integer array EEB_ResourceGoldPending",
-        "    integer array EEB_ResourceLumberPending",
-        "    integer array EEB_ResourceGoldLevel",
-        "    integer array EEB_ResourceLumberLevel",
-        "    integer array EEB_ResourceLastType",
-        "    integer array EEB_ResourcePendingExpire",
-        "    boolean array EEB_OvertimeUrgent",
-    ]
-    if debug_logging:
-        declaration_lines.extend([
-            "    timer EEB_OvertimeClock = null",
-            "    string array EEB_OvertimeLogLines",
-            "    integer EEB_OvertimeLogSeq = 0",
-            "    integer EEB_OvertimeLogNext = 0",
-            "    integer EEB_OvertimeLogCount = 0",
-            "    boolean EEB_OvertimeLogDirty = false",
-            "    real EEB_OvertimeLogLastWrite = 0.0",
-        ])
-    declaration_lines.extend([
-        "    hashtable EET_FireVictims = null",
-        "    hashtable EET_FireExplosions = null",
-        "    timer EET_FireClock = null",
-        "    real array EET_FireBonus",
-        "    real array EET_FireFullDamage",
-        "    real array EET_FireFullRadius",
-        "    real array EET_FireHalfDamage",
-        "    real array EET_FireHalfRadius",
-        "    real array EET_FireDelay",
-    ])
+    declaration_lines = script_global_declarations(
+        debug_logging=debug_logging,
+    )
     declaration = "\n".join(declaration_lines).replace("\n", newline)
     text = (
         text[:endglobals.start()]
@@ -4762,44 +4827,13 @@ def validate_script(
     ):
         if legacy in module:
             raise RuntimeError("legacy engineering runtime remains")
+    declarations = "\n".join(
+        script_global_declarations(debug_logging=debug_logging)
+    )
     harness = (
         "globals\n"
-        "    hashtable EEB_RobotTable = null\n"
-        "    timer EEB_RobotSummonTimer = null\n"
-        "    integer array EEB_RobotSummonAbility\n"
-        "    boolean array EEB_RobotSummonQueued\n"
-        "    hashtable EEB_OvertimeTable = null\n"
-        "    hashtable EEB_OvertimeAutoTable = null\n"
-        "    hashtable EEB_OvertimeResumeTable = null\n"
-        "    hashtable EEB_OvertimeOrderTable = null\n"
-        "    hashtable EEB_OvertimeReserveTable = null\n"
-        "    group EEB_OvertimeGroup = null\n"
-        "    timer EEB_OvertimeTimer = null\n"
-        "    timer EEB_OvertimeClock = null\n"
-        "    integer EEB_OvertimeTick = 0\n"
-        "    integer array EEB_ResourceGoldPending\n"
-        "    integer array EEB_ResourceLumberPending\n"
-        "    integer array EEB_ResourceGoldLevel\n"
-        "    integer array EEB_ResourceLumberLevel\n"
-        "    integer array EEB_ResourceLastType\n"
-        "    integer array EEB_ResourcePendingExpire\n"
-        "    string array EEB_OvertimeLogLines\n"
-        "    integer EEB_OvertimeLogSeq = 0\n"
-        "    integer EEB_OvertimeLogNext = 0\n"
-        "    integer EEB_OvertimeLogCount = 0\n"
-        "    boolean EEB_OvertimeLogDirty = false\n"
-        "    real EEB_OvertimeLogLastWrite = 0.0\n"
-        "    boolean array EEB_OvertimeUrgent\n"
-        "    hashtable EET_FireVictims = null\n"
-        "    hashtable EET_FireExplosions = null\n"
-        "    timer EET_FireClock = null\n"
-        "    real array EET_FireBonus\n"
-        "    real array EET_FireFullDamage\n"
-        "    real array EET_FireFullRadius\n"
-        "    real array EET_FireHalfDamage\n"
-        "    real array EET_FireHalfRadius\n"
-        "    real array EET_FireDelay\n"
-        "endglobals\n"
+        + declarations
+        + "\nendglobals\n"
         + module
         + "\n"
         + fire_module
@@ -5067,8 +5101,16 @@ def verify_object_files(
     overtime_buff_fields = _fields(overtime_buff)
     if overtime_buff_fields.get("fnam") != "奋斗":
         raise RuntimeError("robot overtime buff has the wrong name")
-    if "fart" in overtime_buff_fields:
-        raise RuntimeError("robot overtime buff must inherit the frenzy icon")
+    if overtime_buff_fields.get("fart") != (
+        r"ReplaceableTextures\CommandButtons\BTNBloodLust.blp"
+    ):
+        raise RuntimeError("robot overtime buff has the wrong icon")
+    if "BloodlustTarget.mdl" not in str(
+        overtime_buff_fields.get("ftat", "")
+    ):
+        raise RuntimeError(
+            "robot overtime buff is missing the red target effect"
+        )
     overtime_fields = _fields(
         abilities_by_id[ROBOT_FRENZY_ABILITY_ID]
     )

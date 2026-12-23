@@ -31,6 +31,16 @@ hashtable wg_slotTable = null
 timer wg_mountTimer = null
 group wg_equipGroup = null
 timer wg_equipTimer = null
+group wg_seraphAuraGroup = null
+group wg_seraphAuraNextGroup = null
+group wg_seraphAuraRangeGroup = null
+boolean WG_USE_EQUIPMENT_SLOTS = true
+group wg_fallenGroup = null
+unit wg_fallenSource = null
+player wg_fallenPlayer = null
+real wg_fallenSourceX = 0.0
+real wg_fallenSourceY = 0.0
+boolean wg_fallenFound = false
 // --- 召唤小龙的参数 ---
 //   ⚠ 下面这段由 tools/war3map-injector/gen_jass_tables.py 从 wings_config.py 生成
 //      （summon_count / summon_cd / summon_life）。**战役里把 summon_count 设 0 就关掉召唤。**
@@ -170,6 +180,10 @@ string WG_AVATAR_MISSILE = "Abilities\\Weapons\\DemonHunterMissile\\DemonHunterM
 real WG_VAMP_RADIUS = 700.0
 real WG_VAMP_PERCENT = 0.4
 real WG_TELEPORT_RADIUS = 700.0
+integer WG_SERAPH_ITEM = 'I101'
+integer WG_SERAPH_AURA_ABILITY = 'W073'
+integer WG_SERAPH_VISUAL_ABILITY = 'W098'
+real WG_SERAPH_AURA_RADIUS = 700.0
 // >>> GENERATED:END g_aura_runtime <<<
 // 灰烬雷暴用的表（键都是句柄 id，天然支持多人同时放）：
 //   [计时器 id] -> [0]=单位, [1]=x, [2]=y, [3]=剩余次数（二阶落雷排程）
@@ -191,6 +205,7 @@ real wg_fingerLastY2 = 0.0
 real wg_fingerLastTX = 0.0
 real wg_fingerLastTY = 0.0
 hashtable wg_handCooldownTable = null
+hashtable wg_handSkillGrantTable = null
 
 // --- 翅膀附带效果表 (移植到别的图只改这张表) ---
 //   物品技能列表有 4 个上限(超出不生效), 所以物品里只放 主动+加速+模型;

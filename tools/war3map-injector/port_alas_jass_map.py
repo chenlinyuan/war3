@@ -115,7 +115,7 @@ def target_object_files(source: Path) -> dict[str, bytes]:
     try:
         return {
             extension: archive.read_file("war3map." + extension) or b""
-            for extension in ("w3a", "w3t", "w3u", "w3h")
+            for extension in ("w3a", "w3t", "w3u", "w3h", "w3q")
         }
     finally:
         archive.close()
@@ -291,6 +291,17 @@ def patch_lua_shop_stock(
     merged["war3map.w3t"] = merged_w3t.read_bytes()
 
 
+def patch_lua_lich_range(
+    source: Path,
+    object_dir: Path,
+    merged: dict[str, bytes],
+) -> None:
+    if not SYNTHESIS.is_lost_temple_source(source):
+        return
+    ITEM.patch_losttemple_lich_attack_range(object_dir)
+    merged["war3map.w3u"] = (object_dir / "merged.w3u").read_bytes()
+
+
 def build_lua_map(
     source: Path,
     output: Path,
@@ -356,7 +367,10 @@ def build_lua_map(
         weapon_ids["warglaive"],
         debug_logging=os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1",
     )
-    ITEM.patch_frostmourne_source(weapon_sources)
+    ITEM.patch_frostmourne_source(
+        weapon_sources,
+        strength_nova=False,
+    )
     ITEM.patch_warglaive_sources(weapon_sources)
     sources: dict[str, list[Path]] = {
         "w3a": [
@@ -377,9 +391,16 @@ def build_lua_map(
     }
     for spec in extra_objects:
         extension, separator, source_text = spec.partition("=")
-        if not separator or extension not in ("w3a", "w3t", "w3h", "w3u"):
+        if not separator or extension not in (
+            "w3a",
+            "w3t",
+            "w3h",
+            "w3u",
+            "w3q",
+        ):
             raise SystemExit(
-                "--extra-object must be w3a=, w3t=, w3h=, or w3u=PATH"
+                "--extra-object must be w3a=, w3t=, w3h=, "
+                "w3u=, or w3q=PATH"
             )
         path = Path(source_text).resolve()
         if not path.is_file():
@@ -401,6 +422,9 @@ def build_lua_map(
     browser_dir = ITEM.prepare_browser(
         work,
         expected_objects["w3a"],
+        config.HAND["item"],
+        weapon_ids["frostmourne"],
+        weapon_ids["warglaive"],
     )
     assets = ITEM.make_assets(work)
     assets.extend(missing_extra_assets(source, extra_assets))
@@ -414,6 +438,7 @@ def build_lua_map(
         asset_names,
         item_active,
     )
+    patch_lua_lich_range(source, object_dir, merged)
     patch_lua_shop_stock(source, object_dir, merged)
     extra_script = combine_extra_script(work, extra_scripts)
     module = ITEM.build_lua_module(
@@ -574,9 +599,16 @@ def build(args: argparse.Namespace) -> int:
     extra_sources: dict[str, list[Path]] = {}
     for spec in args.extra_object:
         extension, separator, source_text = spec.partition("=")
-        if not separator or extension not in ("w3a", "w3t", "w3h", "w3u"):
+        if not separator or extension not in (
+            "w3a",
+            "w3t",
+            "w3h",
+            "w3u",
+            "w3q",
+        ):
             raise SystemExit(
-                "--extra-object must be w3a=, w3t=, w3h=, or w3u=PATH"
+                "--extra-object must be w3a=, w3t=, w3h=, "
+                "w3u=, or w3q=PATH"
             )
         path = Path(source_text).resolve()
         if not path.is_file():
@@ -597,18 +629,49 @@ def build(args: argparse.Namespace) -> int:
         config.BUFFS["warglaive_charge"],
         trail_sources=trail_sources,
     )
-    extra_object_items: list[tuple[str, str]] = []
-    for path in extra_sources.get("w3t", []):
-        extra_object_items.extend(ITEM.object_names(path, "w3t").items())
-    browser = P.prepare_item_browser(
-        str(work),
-        config_name,
-        config,
-        str(source),
-        extra_object_items=extra_object_items,
+    browser_sources: dict[str, list[Path]] = {
+        "w3a": [
+            wing_sources["hand_w3a"],
+            weapon_sources["w3a"],
+            wing_sources["w3a"],
+        ],
+        "w3t": [
+            wing_sources["hand_w3t"],
+            weapon_sources["w3t"],
+            wing_sources["w3t"],
+        ],
+        "w3u": [
+            wing_sources["w3u"],
+            *(
+                [weapon_sources["w3u"]]
+                if "w3u" in weapon_sources
+                else []
+            ),
+        ],
+        "w3h": [wing_sources["w3h"]],
+    }
+    for extension, paths in extra_sources.items():
+        browser_sources.setdefault(extension, []).extend(paths)
+    browser_object_ids = {
+        extension: set().union(
+            *(ITEM.object_ids(path, extension) for path in paths)
+        )
+        for extension, paths in browser_sources.items()
+    }
+    item_count, skill_count = ITEM.build_tables(
+        work,
+        source,
+        wing_sources,
+        browser_sources,
     )
-    WPN.patch_browser(
-        Path(browser) / "f.j",
+    print(
+        "browser tables: %d items, %d skills"
+        % (item_count, skill_count),
+        flush=True,
+    )
+    browser = ITEM.prepare_browser(
+        work,
+        browser_object_ids["w3a"],
         config.HAND["item"],
         weapon_ids["frostmourne"],
         weapon_ids["warglaive"],
@@ -636,6 +699,7 @@ def build(args: argparse.Namespace) -> int:
         )
     )
     startup = ITEM.prepare_alas_startup(work)
+    load_sync = ITEM.prepare_jass_load_sync(work)
     tech_compat = TECH_COMPAT.prepare_bundle(work)
     if TECH_COMPAT.needs_robs_compat(source):
         print("legacy Robs dependency detected", flush=True)
@@ -655,6 +719,7 @@ def build(args: argparse.Namespace) -> int:
         work / "_obj_final", item_active
     )
     if SYNTHESIS.is_lost_temple_source(source):
+        ITEM.patch_losttemple_lich_attack_range(work / "_obj_final")
         SYNTHESIS.patch_shop_item_stock(
             work / "_obj_final" / "merged.w3t"
         )
@@ -670,10 +735,11 @@ def build(args: argparse.Namespace) -> int:
         )
 
     script_dirs = [
-        Path(browser),
         equipment_wings,
         equipment_frostmourne,
         equipment_warglaive,
+        load_sync,
+        Path(browser),
         startup,
         tech_compat,
     ]

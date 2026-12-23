@@ -1258,7 +1258,7 @@ def sealed_artifact_ability_entries(
     )
     sealed_charge_tip = (
         "向目标方向冲锋，对沿途每个敌人造成敏捷×1.5伤害并眩晕2秒；"
-        "冲锋距离为400+敏捷×4，最高800。"
+        "冲锋距离为400+敏捷×5，最高800。"
     )
     sealed_frost_nova_tip = (
         "向敌方单位释放一波冰霜冲击，对目标造成50+力量×2点伤害，"
@@ -2391,7 +2391,6 @@ def prepare_artifact_contract_script(
     work: Path,
     *,
     item_synthesis: bool = False,
-    standard_item_names: dict[str, str] | None = None,
 ) -> Path:
     target = work / "talent-script"
     shutil.copytree(TALENT_SCRIPT, target)
@@ -2411,7 +2410,6 @@ def prepare_artifact_contract_script(
         target,
         enabled=item_synthesis,
         recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
-        standard_item_names=standard_item_names,
     )
     return target
 
@@ -2773,7 +2771,7 @@ def verify(output: Path) -> None:
         raise SystemExit("item synthesis runtime switch is not enabled")
     if b"set SYN_RECIPE_COUNT = 0" in script:
         raise SystemExit("item synthesis recipes were not compiled")
-    for marker in (b"function SYN_CreateFormulaQuest",):
+    for marker in (b"function SYN_OnWorkshopMenu",):
         if marker not in script:
             raise SystemExit(
                 "workshop runtime marker missing: " + repr(marker)

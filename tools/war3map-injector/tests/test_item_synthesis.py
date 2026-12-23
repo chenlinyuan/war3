@@ -377,24 +377,9 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertNotIn('"SYN_MSG_NO_MATCH"', globals_text)
         self.assertNotIn("SYN_MSG_MENU_OPENED", globals_text)
         self.assertNotIn("SYN_MSG_MENU_OPENED", runtime_text)
-        self.assertIn(
-            'string SYN_FORMULA_TITLE = "四翼合成公式"',
-            globals_text,
-        )
-        self.assertIn(
-            "|cffffcc00additem 宝库部署核心|r",
-            globals_text,
-        )
-        self.assertIn(
-            "使用宝库部署核心选中宝库规划师。",
-            globals_text,
-        )
-        self.assertIn(
-            "在规划师的建造栏选择所需宝库并放置到空地。",
-            globals_text,
-        )
-        self.assertIn("合成公式", globals_text)
-        self.assertIn("灵巧头巾+天灾骨风铃", globals_text)
+        self.assertNotIn("SYN_FORMULA", globals_text)
+        self.assertNotIn("SYN_FORMULA", runtime_text)
+        self.assertNotIn("CreateQuestBJ", runtime_text)
         self.assertIn("set SYN_RECIPE_COUNT = 20", runtime_text)
         self.assertIn("= 'rat9'", runtime_text)
         self.assertIn("SYN_LoadRecipeData", runtime_text)
@@ -423,15 +408,8 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
             "call SelectUnitForPlayerSingle(planner, owner)",
             self.runtime,
         )
-        self.assertIn(
-            "call SYN_CreateFormulaQuest()",
-            self.runtime,
-        )
-        self.assertIn(
-            "call CreateQuestBJ(bj_QUESTTYPE_OPT_DISCOVERED, "
-            "SYN_FORMULA_TITLE, SYN_FORMULA_DESCRIPTION, SYN_FORMULA_ICON)",
-            self.runtime,
-        )
+        self.assertNotIn("SYN_CreateFormulaQuest", self.runtime)
+        self.assertNotIn("CreateQuestBJ", self.runtime)
         self.assertIn(
             "function SYN_TryCraft takes unit u returns boolean",
             self.runtime,
@@ -760,38 +738,6 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertIn("Avul", str(fields_map["uabi"]).split(","))
         self.assertEqual(fields_map["umvs"], 522)
 
-    def test_formula_quest_description_contains_all_wings(self) -> None:
-        description = SYNTHESIS.render_formula_quest_description(
-            self.recipes
-        )
-        self.assertIn("四翼合成公式", description)
-        self.assertIn(
-            "背包中没有宝库部署核心时，选中英雄后输入 "
-            "|cffffcc00additem 宝库部署核心|r。",
-            description,
-        )
-        self.assertIn(
-            "使用宝库部署核心选中宝库规划师。",
-            description,
-        )
-        self.assertIn(
-            "在规划师的建造栏选择所需宝库并放置到空地。",
-            description,
-        )
-        self.assertLess(
-            description.index("additem 宝库部署核心"),
-            description.index("使用宝库部署核心"),
-        )
-        for output_id, name, _icon in SYNTHESIS.WING_OUTPUT_SPECS:
-            self.assertIn(name, description)
-        for recipe in SYNTHESIS.artifact_recipes(self.recipes):
-            for ingredient in recipe.inputs:
-                self.assertIn(
-                    SYNTHESIS.MATERIAL_NAMES[ingredient.item_id],
-                    description,
-                )
-        self.assertNotIn("×1", description)
-
     def test_display_tooltips_do_not_repeat_the_item_title(self) -> None:
         for recipe in self.recipes:
             display_fields = fields(
@@ -972,8 +918,13 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         map_script = (
             INJECTOR / "port_alas_jass_map.py"
         ).read_text(encoding="utf-8")
-        self.assertIn("extra_object_items=extra_object_items", map_script)
-        self.assertIn('("w3a", "w3t", "w3h", "w3u")', map_script)
+        self.assertIn("browser_sources", map_script)
+        self.assertIn('"w3q"', map_script)
+        self.assertIn(
+            "ITEM.build_tables(\n        work,\n        source,\n"
+            "        wing_sources,\n        browser_sources,",
+            map_script,
+        )
         offline_core = (
             ROOT / "tools" / "alas-offline" / "offline_core.py"
         ).read_text(encoding="utf-8")

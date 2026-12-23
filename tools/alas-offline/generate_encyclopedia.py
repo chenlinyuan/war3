@@ -126,7 +126,7 @@ def render_index_body() -> str:
     </a>
     <a class="link-card" href="equipment.html">
       <span class="card-index">03</span><h3>我想了解装备</h3>
-      <p>查看四翼、三件完整神器、技能归属、互斥规则和物品浏览器。</p>
+      <p>查看四翼、三件完整神器、独立技能、物品浏览器和装备协作。</p>
     </a>
     <a class="link-card" href="modules.html">
       <span class="card-index">04</span><h3>不知道选项能不能勾</h3>
@@ -512,7 +512,7 @@ def render_talents_body() -> str:
 </section>
 
 <section class="section-block next-links">
-  <a class="link-card" href="equipment.html"><h3>继续查看神器与装备</h3><p>了解完整神器、四翼、互斥规则和物品浏览器。</p></a>
+  <a class="link-card" href="equipment.html"><h3>继续查看神器与装备</h3><p>了解完整神器、四翼、独立技能和物品浏览器。</p></a>
   <a class="link-card" href="workshops.html"><h3>查看工程终端与宝库</h3><p>了解 T502 / T503 对应的工程路线与秘石合成。</p></a>
 </section>
 """
@@ -570,12 +570,33 @@ def render_equipment_body() -> str:
                 "以敏捷成长、顺劈与雷霆冲锋为核心的完整神器，提供命令卡技能，默认快捷键 C。",
                 "完整神器",
             ),
+            _item_card(
+                "I1FA",
+                "宝库部署核心",
+                "standalone",
+                "独立物品，不依赖新背包或天赋树；可直接通过 search 与 additem I1FA 获取。",
+                "独立物品",
+            ),
+            _item_card(
+                "I10B",
+                "Alpha 工程终端",
+                "standalone",
+                "独立工程终端，可直接 additem I10B；天赋路线仍可作为额外发放来源。",
+                "独立物品",
+            ),
+            _item_card(
+                "I10D",
+                "卓越工程终端",
+                "standalone",
+                "独立工程终端，可直接 additem I10D；不要求先持有 Alpha 终端或选择天赋。",
+                "独立物品",
+            ),
         )
     )
     return f"""
 <section class="page-intro">
   <p class="eyebrow">EQUIPMENT CODEX</p>
-  <h1>四翼、三件完整神器与两种技能归属</h1>
+  <h1>四翼、三件完整神器与三件独立物品</h1>
   <p class="lead">核心装备既可以由物品浏览器查找，也能作为宝库、合成与掉落系统的产物。主动技能放在哪里由“装备技能归属”决定。</p>
 </section>
 
@@ -603,21 +624,22 @@ def render_equipment_body() -> str:
   </div>
   <div class="filter-bar">
     <div class="filter-group" role="group" aria-label="装备类别">
-      <button class="chip is-active" type="button" data-item-filter="all" aria-pressed="true">全部 7</button>
+      <button class="chip is-active" type="button" data-item-filter="all" aria-pressed="true">全部 10</button>
       <button class="chip" type="button" data-item-filter="wings" aria-pressed="false">四翼 4</button>
       <button class="chip" type="button" data-item-filter="artifacts" aria-pressed="false">完整神器 3</button>
+      <button class="chip" type="button" data-item-filter="standalone" aria-pressed="false">独立物品 3</button>
     </div>
     <label class="search-box">
       <span>搜索</span>
       <input id="equipment-search" type="search" placeholder="名称 / ID / 效果…">
     </label>
-    <span class="result-count" id="equipment-count">7 / 7</span>
+    <span class="result-count" id="equipment-count">10 / 10</span>
   </div>
   <div class="item-grid" id="equipment-grid">{items}</div>
   <p class="empty-state" id="equipment-empty" hidden>没有匹配的装备。</p>
 </section>
 
-{_callout("warning", "完整神器互斥", "同一英雄只能携带 I103、I105、I106 中的一件。第二次获得完整神器时，新物品会落到英雄脚边，不会覆盖已装备神器。")}
+{_callout("info", "完整神器可同时携带", "I103、I105、I106 不再互相排斥，同一英雄可以同时持有三件完整神器，并使用各自的主动技能。宝库部署核心与两种工程终端也已作为独立物品进入目录，不依赖新背包或天赋树。")}
 
 <section class="section-block">
   <div class="section-heading">
@@ -639,7 +661,7 @@ additem 霜之哀伤</code></pre>
   </div>
   <div class="card-grid card-grid-three">
     <article class="info-card"><h3>天赋与契约</h3><p>经典树第 6 层可直接发放完整神器；神器契约通过封印神器与解封符完成路线。</p></article>
-    <article class="info-card"><h3>宝库与合成</h3><p>六座宝库提供基础物品、进阶配方与神器合成公式；四翼有独立合成路线。</p></article>
+    <article class="info-card"><h3>宝库与合成</h3><p>六座宝库提供基础物品、进阶配方与神器合成公式；部署核心和六座宝库随装备独立注入，可直接 additem 获取。</p></article>
     <article class="info-card"><h3>野怪与敌方英雄</h3><p>开启掉落模块后，按单图或战役范围生成装备掉落；可控制是否导入 DE 地面模型。</p></article>
   </div>
 </section>
@@ -675,7 +697,7 @@ def render_workshops_body() -> str:
     <h2>宝库部署核心与规划师</h2>
   </div>
   <div class="prose-card">
-    <p><code>宝库部署核心</code>可移动、可丢弃，使用后选择永久规划师；没有现成规划师时会在英雄身边创建。规划师使用原版建造列表和放置预览，直接提供六座宝库，不改变原版建筑的落点与建造交互。</p>
+    <p><code>宝库部署核心</code>可移动、可丢弃，使用后选择永久规划师；没有现成规划师时会在英雄身边创建。规划师使用原版建造列表和放置预览，直接提供六座宝库，不改变原版建筑的落点与建造交互。核心及其运行脚本随装备系统独立注入，不要求开启新背包或天赋树，可直接使用 <code>additem I1FA</code> 或 <code>additem 宝库部署核心</code>。</p>
   </div>
 </section>
 
@@ -703,8 +725,8 @@ def render_workshops_body() -> str:
     <h2>一条天赋路线，带来长期工程能力</h2>
   </div>
   <div class="card-grid card-grid-three">
-    <article class="info-card"><h3>Alpha 工程终端</h3><p>神器契约第 2 层 T502 发放，解锁 Delta 与 Alpha 工程科技，并召唤 Alpha 工程机器人。</p></article>
-    <article class="info-card"><h3>卓越工程终端</h3><p>选择 T503 后，持有 Alpha 终端时原位升级，开放更高阶工程科技与卓越机器人。</p></article>
+    <article class="info-card"><h3>Alpha 工程终端</h3><p>可直接 additem I10B，不要求新背包或天赋；神器契约 T502 仍可额外发放。</p></article>
+    <article class="info-card"><h3>卓越工程终端</h3><p>可直接 additem I10D，不要求先持有 Alpha 或选择 T503；持有物品即可开放卓越工程能力。</p></article>
     <article class="info-card"><h3>战略设施</h3><p>工程机器人可建造自定义金矿与威能之泉，完工后沿用对应原版设施能力。</p></article>
   </div>
 </section>
@@ -857,7 +879,7 @@ PAGES = (
         "equipment",
         "神器与装备",
         "神器与装备",
-        "四翼、完整神器、技能归属、互斥规则与物品浏览器。",
+        "四翼、完整神器、独立技能、物品浏览器与装备协作。",
         render_equipment_body,
     ),
     Page(

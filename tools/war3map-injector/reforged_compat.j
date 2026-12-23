@@ -28,6 +28,8 @@ globals
     constant integer UNIT_WEAPON_BF_ATTACK_SHOW_UI = 6
     constant integer ABILITY_SLF_MISSILE_ART = ConvertAbilityStringLevelField('amat')
     constant integer ABILITY_IF_MISSILE_SPEED = ConvertAbilityIntegerField('amsp')
+    constant integer ABILITY_ILF_LUMBER_CAPACITY = 2
+    constant integer ABILITY_ILF_GOLD_CAPACITY = 3
     constant integer ABILITY_RLF_CAST_RANGE = 0
     constant originframetype ORIGIN_FRAME_COMMAND_BUTTON = ConvertOriginFrameType(1)
 endglobals
@@ -75,6 +77,10 @@ function BlzGetUnitArmor takes unit whichUnit returns real
     return 0.0
 endfunction
 
+function BlzGroupGetSize takes group whichGroup returns integer
+    return 0
+endfunction
+
 function BlzGetUnitRealField takes unit whichUnit, integer whichField returns real
     return 0.0
 endfunction
@@ -85,6 +91,9 @@ endfunction
 
 function BlzSetUnitIntegerField takes unit whichUnit, integer whichField, integer value returns boolean
     return false
+endfunction
+
+function BlzSetUnitSkin takes unit whichUnit, integer skinId returns nothing
 endfunction
 
 function BlzGetUnitWeaponIntegerField takes unit whichUnit, integer whichField, integer index returns integer

@@ -180,17 +180,6 @@ def validate_ability_bytes(data: bytes) -> None:
         raise ValueError("W023 delay mismatch")
     if int(fields["Hmt3"]) != 1:
         raise ValueError("W023 grouping flag mismatch")
-    charge = next(
-        (
-            entry for entry in entries
-            if entry[2].strip("\0") == "A113"
-        ),
-        None,
-    )
-    if charge is not None:
-        charge_fields = {mod[0]: mod[4] for mod in charge[3]}
-        if charge_fields.get("ahky") != b"C":
-            raise ValueError("A113 hotkey is not C")
     judgment = next(
         (
             entry for entry in entries

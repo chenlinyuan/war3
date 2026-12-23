@@ -1144,7 +1144,8 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         self.assertIn("function EEB_OvertimeIsAtWorkTarget", module)
         self.assertIn("function EEB_OvertimeCanAutoTarget", module)
         self.assertIn(
-            "if caster == null or candidate == null then",
+            "if caster == null or candidate == null or "
+            "candidate == caster then",
             module,
         )
         self.assertIn("function EEB_OvertimeIsTargetReserved", module)
@@ -1221,6 +1222,10 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         )
         self.assertIn("句柄=", module)
         self.assertIn(
+            "candidate == null or candidate == caster",
+            module,
+        )
+        self.assertNotIn(
             'EEB_OvertimeCandidateStatus(candidate) != "ELIGIBLE"',
             module,
         )
@@ -2252,6 +2257,18 @@ class EngineeringObjectDataTests(unittest.TestCase):
         self.assertIn("移动速度+20%", buff_fields["fube"])
         self.assertIn("额外获得50%资源", buff_fields["fube"])
         self.assertNotIn("机器人", buff_fields["fube"])
+        self.assertEqual(
+            buff_fields["fart"],
+            r"ReplaceableTextures\CommandButtons\BTNBloodLust.blp",
+        )
+        self.assertEqual(
+            buff_fields["ftat"],
+            r"Abilities\Spells\Orc\Bloodlust\BloodlustTarget.mdl,"
+            r"Abilities\Spells\Orc\Bloodlust\BloodlustSpecial.mdl",
+        )
+        self.assertEqual(buff_fields["ftac"], 2)
+        self.assertEqual(buff_fields["fta0"], "hand,left")
+        self.assertEqual(buff_fields["fta1"], "hand,right")
         self.assertEqual(fields["aub1"], EET.OVERTIME_ABILITY_DESCRIPTION)
         self.assertIn("攻击速度+50%", fields["aub1"])
         self.assertIn("移动速度+20%", fields["aub1"])
@@ -2259,7 +2276,6 @@ class EngineeringObjectDataTests(unittest.TestCase):
         self.assertNotIn("aut1", fields)
         self.assertNotIn("auu1", fields)
         self.assertIn("self", fields["atar"].split(","))
-        self.assertNotIn("fart", buff_fields)
 
     def test_tower_skill_variants_scale_with_level(self) -> None:
         _, _, abilities = EET.parse_object_data(

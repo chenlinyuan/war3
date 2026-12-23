@@ -124,7 +124,7 @@ CHARGE_ICON_PATH = (
 CHARGE_DISABLED_ICON_PATH = (
     r"ReplaceableTextures\CommandButtonsDisabled\DISBTNGarrekCharge.blp"
 )
-CHARGE_DESCRIPTION = "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600，最高1200。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
+CHARGE_DESCRIPTION = "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 STACK_STATUS_TEXT = (
     "受到埃辛诺斯战刃的雷霆冲锋影响："
     "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"

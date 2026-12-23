@@ -20,6 +20,14 @@ class SynthesisPackagingTests(unittest.TestCase):
         self.assertTrue(
             (ROOT / "synthesis" / "lost_temple_recipes.json").is_file()
         )
+        self.assertIn(
+            'classic_shop_payload = (',
+            spec,
+        )
+        self.assertIn(
+            'root / "tools" / "alas-classic" / "payload" / "shops"',
+            spec,
+        )
 
     def test_runtime_synthesis_module_is_discovered(self) -> None:
         self.assertTrue(

@@ -49,6 +49,7 @@ WING_AURA_UNHOLY = CFG.ABIL["aura_unholy"]
 WING_AURA_VAMP = CFG.ABIL["aura_vamp"]
 WING_EVASION = CFG.ABIL["evasion"]
 WING_AURA_BRILL = CFG.ABIL["aura_brill"]
+WING_AURA_BRILL_VISUAL = CFG.ABIL.get("aura_brill_visual")
 WING_AURA_HEAL = CFG.ABIL["aura_heal"]
 WING_AURA_SHOW = CFG.ABIL["aura_show"]
 WING_REBIRTH = CFG.ABIL["rebirth"]
@@ -272,16 +273,29 @@ def build(out_path):
         extra_mods=[mod("Eev1", 2, 1, 1, C["evasion"])],
         item_ability=False,
     ))
-    # 辉煌光环: Hab1 = 魔法恢复倍数
+    # 辉煌魔法恢复: 物品版 AIrm 的 Imrp 是已验证的百分比回复字段。
+    # 实测 AHab 的 Hab2 百分比开关在当前运行时没有按 +300% 生效；
+    # W073 改为 AIrm + Imrp=3.0，并在持有者700范围内由脚本补给友军。
     entries.append(ability_entry(
-        WING_AURA_BRILL, "AHab", "[光环]魔法恢复+300%", BTN_MANA,
+        WING_AURA_BRILL, "AIrm", "[光环]魔法恢复+300%", BTN_MANA,
         extra_mods=[
-            mod("Hab1", 2, 1, 1, C["aura_brill"]),
-            mod("aare", 2, 1, 0, C["aura_radius"]),
-            mod("abuf", 3, 1, 0, CFG.BUFFS["aura_brill"]),
+            mod("Imrp", 2, 1, 1, C["aura_brill"]),
         ],
         item_ability=False,
     ))
+    # 辉煌光环的视觉效果与 buff 必须独立于实际回蓝技能。AHab 的回复字段
+    # 在当前运行时不能可靠实现 +300%，因此这里只保留 AHab 的零数值表现层。
+    if WING_AURA_BRILL_VISUAL and WING_AURA_BRILL_VISUAL != WING_AURA_BRILL:
+        entries.append(ability_entry(
+            WING_AURA_BRILL_VISUAL, "AHab", "[光环]辉煌光环(表现)", BTN_MANA,
+            extra_mods=[
+                mod("Hab1", 2, 1, 1, 0.0),
+                mod("Hab2", 0, 1, 2, 0),
+                mod("aare", 2, 1, 0, C["aura_radius"]),
+                mod("abuf", 3, 1, 0, CFG.BUFFS["aura_brill"]),
+            ],
+            item_ability=False,
+        ))
     # ── 治疗光环 = **两个光环**配合实现（2026-10-10 第七轮，玩家实测后的方案）──
     #   ① W074 真正回血: 巫医"治疗守卫"的再生光环 (Aoar), Oar1 = 按**最大生命的百分比/秒**
     #      → 这才是"通用"的写法: 换任何地图/任何血量都合理(写死点数换个图就废了)。

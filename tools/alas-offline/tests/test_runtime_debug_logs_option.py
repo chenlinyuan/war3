@@ -73,7 +73,7 @@ class RuntimeDebugLogsOptionTests(unittest.TestCase):
             core_source.count(
                 "debug_logging=self.runtime_debug_logs"
             ),
-            4,
+            3,
         )
         self.assertIn(
             "debug_logging: bool = False",

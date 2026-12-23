@@ -6,14 +6,6 @@ function ACS_LoadRecipeData takes nothing returns nothing
 endfunction
 // ACS_RECIPE_DATA_END
 
-function ACS_CreateFormulaQuest takes nothing returns nothing
-    if ACS_FORMULA_QUEST_CREATED then
-        return
-    endif
-    call CreateQuestBJ(bj_QUESTTYPE_OPT_DISCOVERED, ACS_FORMULA_TITLE, ACS_FORMULA_DESCRIPTION, ACS_FORMULA_ICON)
-    set ACS_FORMULA_QUEST_CREATED = true
-endfunction
-
 function ACS_IsHero takes unit u returns boolean
     return u != null and GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_HERO)
 endfunction
@@ -262,7 +254,6 @@ function ACS_Init takes nothing returns nothing
     set ACS_INITED = true
     set ACS_STATE_TABLE = InitHashtable()
     call ACS_LoadRecipeData()
-    call ACS_CreateFormulaQuest()
     set ACS_USE_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(ACS_USE_TRIGGER, EVENT_PLAYER_UNIT_USE_ITEM)
     call TriggerAddAction(ACS_USE_TRIGGER, function ACS_OnItemUse)

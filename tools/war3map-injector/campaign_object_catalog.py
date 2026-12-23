@@ -208,6 +208,7 @@ def _parse_source(
     skin: bool,
     strings: Mapping[int, str],
     warnings: list[str],
+    resolve_strings: bool = True,
 ) -> list[ObjectRecord]:
     records: list[ObjectRecord] = []
     for extension in EXTENSIONS:
@@ -252,7 +253,11 @@ def _parse_source(
                     item_sets=item_sets,
                     name=_display_name(extension, mods, strings),
                     fingerprint=fingerprint_record(
-                        table, old, new, mods, strings
+                        table,
+                        old,
+                        new,
+                        mods,
+                        strings if resolve_strings else {},
                     ),
                 )
             )
@@ -321,6 +326,7 @@ def archive_object_fingerprints(
     *,
     campaign_level: bool = False,
     include_skin: bool = True,
+    resolve_strings: bool = True,
 ) -> dict[tuple[str, str], set[str]]:
     """Return object fingerprints for one map or campaign."""
     archive = W.MPQArchive(str(Path(path).resolve()))
@@ -348,6 +354,7 @@ def archive_object_fingerprints(
                 skin=skin,
                 strings=strings,
                 warnings=warnings,
+                resolve_strings=resolve_strings,
             )
             for record in records:
                 found[(record.extension, record.ident)].add(

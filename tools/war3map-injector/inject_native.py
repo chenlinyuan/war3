@@ -11,6 +11,7 @@
                             [--out 输出] [--deploy 名字] [--no-backup] [--no-verify]
 """
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -70,6 +71,61 @@ def check_entry_points(script_bytes, script_dirs):
     return bad
 
 
+def load_inject_manifest(
+    path: str | os.PathLike[str],
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Load file entries and stored internal names from a JSON manifest."""
+    manifest_path = Path(path)
+    try:
+        data = json.loads(
+            manifest_path.read_text(encoding="utf-8-sig")
+        )
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            "cannot read injection manifest %s: %s"
+            % (manifest_path, exc)
+        ) from exc
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise SystemExit(
+            "unsupported injection manifest: " + str(manifest_path)
+        )
+    raw_files = data.get("files", [])
+    raw_store = data.get("store", [])
+    if not isinstance(raw_files, list) or not isinstance(raw_store, list):
+        raise SystemExit(
+            "invalid injection manifest lists: " + str(manifest_path)
+        )
+    files: list[tuple[str, str]] = []
+    for entry in raw_files:
+        if not isinstance(entry, dict):
+            raise SystemExit(
+                "invalid injection manifest file entry: "
+                + str(manifest_path)
+            )
+        source = entry.get("source")
+        internal = entry.get("internal")
+        if (
+            not isinstance(source, str)
+            or not source
+            or not isinstance(internal, str)
+            or not internal
+        ):
+            raise SystemExit(
+                "invalid injection manifest file entry: "
+                + str(manifest_path)
+            )
+        files.append((source, internal))
+    store: list[str] = []
+    for internal in raw_store:
+        if not isinstance(internal, str) or not internal:
+            raise SystemExit(
+                "invalid injection manifest store entry: "
+                + str(manifest_path)
+            )
+        store.append(internal)
+    return files, store
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("map")
@@ -79,6 +135,11 @@ def main():
     ap.add_argument("--file", action="append", default=[], metavar="SRC=内部名")
     ap.add_argument("--store", action="append", default=[], metavar="内部名",
                     help="该内部文件原样存储(不压缩)。战役 .w3n 的章节地图必须这样写")
+    ap.add_argument(
+        "--manifest",
+        metavar="JSON",
+        help="Load --file and --store entries from a JSON manifest",
+    )
     ap.add_argument("--out")
     ap.add_argument("--deploy")
     ap.add_argument("--no-backup", action="store_true")
@@ -94,12 +155,24 @@ def main():
     for d in script_dirs:
         if not os.path.isfile(os.path.join(d, "f.j")):
             raise SystemExit("脚本目录里没有 f.j: %s" % d)
-    payload = []
+    file_entries = []
     for spec in args.file:
         if "=" not in spec:
             raise SystemExit("--file 参数格式应为 源文件=内部名: %s" % spec)
         src, internal = spec.split("=", 1)
-        payload.append((internal, open(src, "rb").read()))
+        file_entries.append((src, internal))
+    store_names = list(args.store)
+    if args.manifest:
+        manifest_files, manifest_store = load_inject_manifest(
+            args.manifest
+        )
+        file_entries.extend(manifest_files)
+        store_names.extend(manifest_store)
+    store_names = list(dict.fromkeys(store_names))
+    payload = [
+        (internal, open(src, "rb").read())
+        for src, internal in file_entries
+    ]
 
     # Replaced entries invalidate the archive's legacy CRC table. The game
     # rejects changed maps whose (attributes) file still checks the old bytes.
@@ -172,7 +245,7 @@ def main():
     patch_output = map_path if target == map_path else None
     try:
         new_path = MP.patch(patch_source, payload, out_path=patch_output,
-                            backup=False, store=args.store)
+                            backup=False, store=store_names)
     except Exception:
         if tmp_before and os.path.exists(tmp_before):
             force_writable(map_path)

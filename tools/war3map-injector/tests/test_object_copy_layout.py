@@ -539,7 +539,7 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         self.assertNotIn("|n", ITEM.WARGLAIVE_CHARGE_DESCRIPTION)
         expected_charge = (
             "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。"
-            "冲锋距离为200+敏捷×10，最低600，最高1200。"
+            "冲锋距离为200+敏捷×10，最低600。"
             "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
         )
         self.assertEqual(WGL.CHARGE_DESCRIPTION, expected_charge)
@@ -547,6 +547,8 @@ class ObjectCopyLayoutTests(unittest.TestCase):
             ITEM.WARGLAIVE_CHARGE_DESCRIPTION,
             expected_charge,
         )
+        self.assertNotIn("3000", WGL.CHARGE_DESCRIPTION)
+        self.assertNotIn("最高1200", WGL.CHARGE_DESCRIPTION)
 
         self.assertEqual(
             ITEM.FROSTMOURNE_ITEM_TOOLTIP,
@@ -555,11 +557,22 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         self.assertIn(
             "霜冻新星：普通攻击有30%概率触发，"
             "攻击英雄时为45%，暴击时为45%；"
-            "对主目标造成150点伤害，"
-            "对250范围内其他敌人造成100点伤害，并减速4秒。",
+            "对主目标造成150+力量×4点伤害，"
+            "对250范围内其他敌人造成100+力量×4点伤害，并减速4秒。",
             ITEM.FROSTMOURNE_ITEM_TOOLTIP,
         )
         self.assertNotIn("力量×2", ITEM.FROSTMOURNE_ITEM_TOOLTIP)
+        self.assertIn(
+            "对主目标造成150点伤害，"
+            "对250范围内其他敌人造成100点伤害，并减速4秒。",
+            ITEM.FROSTMOURNE_NATIVE_ITEM_TOOLTIP,
+        )
+        self.assertNotIn(
+            "力量×4",
+            ITEM.FROSTMOURNE_NATIVE_ITEM_TOOLTIP,
+        )
+        self.assertNotIn("攻击速度", ITEM.FROSTMOURNE_ITEM_TOOLTIP)
+        self.assertNotIn("攻速", ITEM.FROSTMOURNE_ITEM_TOOLTIP)
         self.assertNotIn("装备后获得技能", ITEM.FROSTMOURNE_ITEM_TOOLTIP)
         self.assertNotIn(
             "装备后获得技能", ITEM.WARGLAIVE_ITEM_TOOLTIP

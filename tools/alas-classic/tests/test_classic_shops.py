@@ -143,18 +143,9 @@ class ClassicShopTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, combined)
             self.assertIn("set ACS_RECIPE_COUNT = 20", combined)
-            self.assertIn(
-                "|cffffcc00additem 宝库部署核心|r",
-                combined,
-            )
-            self.assertIn(
-                "使用宝库部署核心选中宝库规划师。",
-                combined,
-            )
-            self.assertIn(
-                "在规划师的建造栏选择所需宝库并放置到空地。",
-                combined,
-            )
+            self.assertNotIn("ACS_FORMULA_", combined)
+            self.assertNotIn("四翼合成公式", combined)
+            self.assertNotIn("CreateQuestBJ", combined)
             self.assertIn("'ward'", combined)
             self.assertNotIn("'war2'", combined)
 
@@ -173,31 +164,6 @@ class ClassicShopTests(unittest.TestCase):
                 SHOPS.shop_payload_dir(frozen_root),
                 expected,
             )
-
-    def test_formula_quest_explains_how_to_build_workshops(self) -> None:
-        description = SHOPS.render_formula_quest_description(
-            SHOPS.classic_recipes(),
-            SHOPS.classic_item_names(),
-        )
-        self.assertIn(
-            "背包中没有宝库部署核心时，选中英雄后输入 "
-            "|cffffcc00additem 宝库部署核心|r。",
-            description,
-        )
-        self.assertIn(
-            "使用宝库部署核心选中宝库规划师。",
-            description,
-        )
-        self.assertIn(
-            "在规划师的建造栏选择所需宝库并放置到空地。",
-            description,
-        )
-        self.assertLess(
-            description.index("additem 宝库部署核心"),
-            description.index("使用宝库部署核心"),
-        )
-        self.assertNotIn("\r", description)
-        self.assertNotIn("\n", description)
 
     def test_bundle_object_contracts(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:

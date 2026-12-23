@@ -33,6 +33,7 @@
            飞行阴影、全天回血 2.0、目标 air、种族 orc、**召唤小龙开着**。
 """
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -50,6 +51,7 @@ import mpq_listfile as LF  # noqa: E402
 from merge_w3obj import merge_files  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import port_wings as P  # noqa: E402  (复用 run / check_script_clash / WING_MODELS)
+from doctor.data import objects as DOBJ  # noqa: E402
 
 CAMPAIGN_OBJ = [("war3campaign.w3a", "_wing_nohand.w3a"),
                 ("war3campaign.w3t", "_wing_item_nohand.w3t"),
@@ -466,6 +468,27 @@ def cmd_ib(a):
         p = os.path.join(base, src_name)
         if os.path.exists(p):
             shutil.copy2(p, os.path.join(stage, dst_name))
+    for spec in getattr(a, "browser_object", []):
+        extension, separator, local_text = spec.partition("=")
+        if (
+            not separator
+            or extension not in ("w3a", "w3t")
+            or not os.path.isfile(local_text)
+        ):
+            raise SystemExit(
+                "--browser-object must be w3a=LOCAL or w3t=LOCAL"
+            )
+        target = os.path.join(stage, "war3map." + extension)
+        if not os.path.isfile(target):
+            with open(target, "wb") as output:
+                output.write(
+                    DOBJ.write_objects_bytes(
+                        3 if extension == "w3a" else 2,
+                        [],
+                        extension == "w3a",
+                    )
+                )
+        merge_files(target, [target, os.path.abspath(local_text)])
     # 基础物品表：直接从游戏数据重建"标准物品"（不搬别的战役那份），
     #   本战役自己的自定义物品由 collect_map_items 并进来。
     P.run([PY, os.path.join(HERE, "collect_items.py")], env=env)
@@ -520,7 +543,94 @@ def select_pack_chapters(
     }
 
 
+def load_pack_manifest(
+    path: str | os.PathLike[str],
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Load extra files and chapter selections for a final campaign pack."""
+    manifest_path = Path(path)
+    try:
+        data = json.loads(
+            manifest_path.read_text(encoding="utf-8-sig")
+        )
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            "cannot read pack manifest %s: %s" % (manifest_path, exc)
+        ) from exc
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise SystemExit(
+            "unsupported pack manifest: " + str(manifest_path)
+        )
+    raw_files = data.get("files", [])
+    raw_chapters = data.get("chapters", [])
+    if not isinstance(raw_files, list) or not isinstance(
+        raw_chapters,
+        list,
+    ):
+        raise SystemExit(
+            "invalid pack manifest lists: " + str(manifest_path)
+        )
+    files: list[tuple[str, str]] = []
+    for entry in raw_files:
+        if not isinstance(entry, dict):
+            raise SystemExit(
+                "invalid pack manifest file entry: " + str(manifest_path)
+            )
+        source = entry.get("source")
+        internal = entry.get("internal")
+        if (
+            not isinstance(source, str)
+            or not source
+            or not isinstance(internal, str)
+            or not internal
+        ):
+            raise SystemExit(
+                "invalid pack manifest file entry: " + str(manifest_path)
+            )
+        files.append((str(Path(source).resolve()), internal))
+    chapters: list[str] = []
+    for chapter in raw_chapters:
+        if not isinstance(chapter, str) or not chapter:
+            raise SystemExit(
+                "invalid pack manifest chapter: " + str(manifest_path)
+            )
+        chapters.append(chapter)
+    return files, chapters
+
+
+def write_inject_native_manifest(
+    path: str | os.PathLike[str],
+    files: list[tuple[str, str]],
+    store: list[str],
+) -> str:
+    """Write a compact native-injection argument manifest."""
+    manifest_path = Path(path)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "version": 1,
+        "files": [
+            {
+                "source": str(Path(source).resolve()),
+                "internal": internal,
+            }
+            for source, internal in files
+        ],
+        "store": list(store),
+    }
+    manifest_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return str(manifest_path)
+
+
 def cmd_pack(a):
+    manifest_files: list[tuple[str, str]] = []
+    manifest_chapters: list[str] = []
+    manifest_path = getattr(a, "manifest", None)
+    if manifest_path:
+        manifest_files, manifest_chapters = load_pack_manifest(
+            manifest_path
+        )
     src = os.path.abspath(a.campaign)
     base = os.path.join(os.path.abspath(a.work), "base")
     out = os.path.abspath(a.out)
@@ -546,9 +656,11 @@ def cmd_pack(a):
             if os.path.exists(p):
                 files.append((p, internal))
     all_chapters = CAMP.chapter_map(base)
+    requested_chapters = list(getattr(a, "chapter", []))
+    requested_chapters.extend(manifest_chapters)
     chapters = select_pack_chapters(
         all_chapters,
-        getattr(a, "chapter", []),
+        requested_chapters,
     )
     print(
         "   final chapters: %d/%d"
@@ -595,6 +707,10 @@ def cmd_pack(a):
     )
     for ch, chapter_path in chapters.items():
         files.append((str(chapter_path), ch))
+    for local_path, internal in manifest_files:
+        if not os.path.isfile(local_path):
+            raise SystemExit("pack file not found: " + local_path)
+        files.append((local_path, internal))
     for spec in getattr(a, "extra_file", []):
         local_text, separator, internal = spec.partition("=")
         if not separator or not internal:
@@ -621,11 +737,22 @@ def cmd_pack(a):
         print("  ! 读原战役取存储方式失败（章节仍按未压缩写）:", e)
     print("   原样存储的文件: %d 个（其中章节 %d 个）" % (len(store), len(chapters)))
     # 原生写成（不走 HKE）：一次会话、保留全部老条目、也不会重写 (listfile)
-    args = [PY, os.path.join(HERE, "inject_native.py"), out, "--no-backup"]
-    for p, internal in files:
-        args += ["--file", p + "=" + internal]
-    for internal in sorted(store):
-        args += ["--store", internal]
+    inject_manifest = write_inject_native_manifest(
+        os.path.join(
+            os.path.abspath(a.work),
+            "pack-inject-manifest.json",
+        ),
+        files,
+        sorted(store),
+    )
+    args = [
+        PY,
+        os.path.join(HERE, "inject_native.py"),
+        out,
+        "--no-backup",
+        "--manifest",
+        inject_manifest,
+    ]
     P.run(args)
     prefix_hm3w_name(out, getattr(a, "prefix", "alas "))
     # 读回逐字节校验
@@ -726,6 +853,13 @@ def main():
         s.add_argument("--force", action="store_true")
         s.add_argument("--prefix", default="alas ",
                        help="战役列表中的显示名前缀")
+        if name == "ib":
+            s.add_argument(
+                "--browser-object",
+                action="append",
+                default=[],
+                help="merge an injected object file before building the catalog",
+            )
     s = sub.add_parser("pack")
     s.add_argument("campaign")
     s.add_argument("--work", required=True)
@@ -736,6 +870,10 @@ def main():
                    help="只重写指定章节，可重复")
     s.add_argument("--file", dest="extra_file", action="append", default=[],
                    help="額外寫入 LOCAL=INTERNAL，供最終單次打包使用")
+    s.add_argument(
+        "--manifest",
+        help="JSON manifest containing pack files and chapter selections",
+    )
     a = ap.parse_args()
     if not a.cmd:
         print(__doc__)

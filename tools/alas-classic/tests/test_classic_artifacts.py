@@ -180,7 +180,7 @@ class ClassicArtifactTests(unittest.TestCase):
 
             frost_w3t = bundle_work / "frostmourne.w3t"
             frost = fields(frost_w3t, "w3t", "I105")
-            self.assertEqual(frost["iabi"], b"A105,A106,A108,A109")
+            self.assertEqual(frost["iabi"], b"A105,A108,A109")
             self.assertEqual(frost["icid"], b"A105")
 
             warglaive_w3t = bundle_work / "warglaive.w3t"

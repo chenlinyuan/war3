@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "name": "scarlet-frenzy-300",
+  "title": "猩红狂热 v1.7 · 3.0 跨章修复 V9",
+  "source_sha256": "dce7b3752299d17f5a0bc5956ecaa5e4141b6da8faa8fd15d401dfd6230d7972",
+  "chapters": [
+    "Curtain.w3x",
+    "ScarletCrusader01.w3x",
+    "ScarletCrusader02.w3x",
+    "ScarletCrusader03.w3x",
+    "ScarletCrusader04.w3x",
+    "ScarletCrusader05.w3x",
+    "ScarletCrusader05Interlude.w3x",
+    "ScarletCrusader06.w3x",
+    "ScarletCrusaderFinale.w3x"
+  ],
+  "model_replacements": {
+    "client_contract": "Reforged 3.0.1.24371",
+    "renault": {
+      "campaign_unit": "H603",
+      "campaign_chapters": [
+        "ScarletCrusader01.w3x",
+        "ScarletCrusader02.w3x",
+        "ScarletCrusader03.w3x",
+        "ScarletCrusader04.w3x",
+        "ScarletCrusader05.w3x",
+        "ScarletCrusader06.w3x"
+      ],
+      "chapter_units": {
+        "Curtain.w3x": "H000"
+      },
+      "fields": {
+        "umdl": "units\\human\\HeroRenaultMograine\\HeroRenaultMograine.mdx",
+        "upor": "units\\human\\HeroRenaultMograine\\HeroRenaultMograine_Portrait.mdx",
+        "uico": "ReplaceableTextures\\CommandButtons\\BTNRenaultMograine.blp",
+        "ussi": "UI\\Glues\\ScoreScreen\\scorescreen-hero-renaultmograine.blp",
+        "usnd": "Mograine"
+      }
+    },
+    "sally": {
+      "campaign_unit": "H61R",
+      "campaign_chapters": [
+        "Curtain.w3x",
+        "ScarletCrusader05Interlude.w3x"
+      ],
+      "fields": {
+        "umdl": "units\\human\\HeroSallyWhitemane\\HeroSallyWhitemane.mdx",
+        "upor": "units\\human\\HeroSallyWhitemane\\HeroSallyWhitemane_Portrait.mdx",
+        "uico": "ReplaceableTextures\\CommandButtons\\BTNWhitemane.blp",
+        "ussi": "UI\\Glues\\ScoreScreen\\scorescreen-hero-Whitemane.blp",
+        "usnd": "Whitemane"
+      }
+    }
+  }
+}

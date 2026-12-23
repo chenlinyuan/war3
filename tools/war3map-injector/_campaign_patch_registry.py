@@ -133,3 +133,55 @@ def verify_objects(
     if not callable(verifier):
         return []
     return verifier(data, extension, chapter, stats)
+
+
+def prepare_chapter_objects(
+    profile_name: str | None,
+    base: Path,
+    chapter: str,
+    extension: str,
+    data: bytes,
+) -> tuple[bytes, list[dict[str, object]]]:
+    """Run an optional plugin hook before a chapter's final one-pass write.
+
+    Most campaign plugins only repair data already present in a chapter.
+    A campaign whose hero is defined at campaign scope may need to materialize
+    that complete object record into the chapter before changing a field.
+    Plugins that do not opt into this hook are left completely unchanged.
+    """
+    plugin = CAMPAIGN_PLUGINS.for_name(profile_name)
+    if plugin is None:
+        return data, []
+    prepare = getattr(plugin.module, "prepare_chapter_objects", None)
+    if not callable(prepare):
+        return data, []
+    return prepare(base, chapter, extension, data)
+
+
+def verify_chapter_objects(
+    profile_name: str | None,
+    archive: object,
+    chapter: str,
+) -> list[str]:
+    """Verify plugin-owned chapter objects after the final write."""
+    plugin = CAMPAIGN_PLUGINS.for_name(profile_name)
+    if plugin is None:
+        return []
+    verifier = getattr(plugin.module, "verify_chapter_objects", None)
+    if not callable(verifier):
+        return []
+    return verifier(archive, chapter)
+
+
+def model_only_chapters(
+    profile_name: str | None,
+    skipped_chapters: dict[str, object],
+) -> tuple[str, ...]:
+    """Return skipped cinematic chapters that need an object-only rewrite."""
+    plugin = CAMPAIGN_PLUGINS.for_name(profile_name)
+    if plugin is None:
+        return ()
+    selector = getattr(plugin.module, "model_only_chapters", None)
+    if not callable(selector):
+        return ()
+    return tuple(selector(skipped_chapters))

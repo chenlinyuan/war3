@@ -172,6 +172,25 @@ for source in (injector_root / "campaign_plugins").rglob("*"):
             ),
         )
     )
+classic_shop_payload = (
+    root / "tools" / "alas-classic" / "payload" / "shops"
+)
+for source in classic_shop_payload.rglob("*"):
+    if not source.is_file():
+        continue
+    relative = source.relative_to(classic_shop_payload)
+    datas.append(
+        (
+            str(source),
+            str(
+                Path("tools")
+                / "alas-classic"
+                / "payload"
+                / "shops"
+                / Path(relative).parent
+            ),
+        )
+    )
 datas.append(
     (
         str(injector_root / "_sfmpq" / "SFmpq.dll"),

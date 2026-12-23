@@ -226,6 +226,13 @@ def body_g_aura_runtime():
         "real WG_VAMP_RADIUS = " + num(C["aura_radius"]),
         "real WG_VAMP_PERCENT = " + num(C["aura_vamp"]),
         "real WG_TELEPORT_RADIUS = " + num(C["aura_radius"]),
+        "integer WG_SERAPH_ITEM = " + q(CFG.ITEMS["wing_seraph"]),
+        "integer WG_SERAPH_AURA_ABILITY = " + q(CFG.ABIL["aura_brill"]),
+        "integer WG_SERAPH_VISUAL_ABILITY = " + (
+            q(CFG.ABIL["aura_brill_visual"])
+            if CFG.ABIL.get("aura_brill_visual") else "0"
+        ),
+        "real WG_SERAPH_AURA_RADIUS = " + num(C["aura_radius"]),
     ]
 
 

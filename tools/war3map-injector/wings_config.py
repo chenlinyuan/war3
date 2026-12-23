@@ -37,6 +37,7 @@ ABIL = {
     "aura_vamp": "W071",        # 吸血 +40%
     "evasion": "W072",          # 闪避 30%
     "aura_brill": "W073",       # 辉煌光环：魔回 ×3
+    "aura_brill_visual": "W098", # 辉煌光环表现：零数值，只挂光环模型与 buff
     "aura_heal": "W074",        # 治疗光环：每秒按最大生命 3%（Aoar，真正回血）
     "rebirth": "W075",          # 重生（AOre）
     "aura_command": "W076",     # 命令光环：攻击力 +50%
@@ -153,6 +154,13 @@ BUFFS = {
     "heal_show": "B644",
     # 法术护盾（W090）的 buff（底子 BNss；护盾本身是引擎行为，buff 只管图标/说明）
     "spell_shield": "B645",
+    # 翅膀光环使用独立 buff，避免改写地图原版光环的状态说明。
+    "aura_unholy": "B646",
+    "aura_vamp": "B647",
+    "aura_brill": "B648",
+    "aura_command": "B649",
+    "aura_endur": "B64A",
+    "warglaive_charge": "B64B",
 }
 
 # ---------------------------------------------------------------------------
@@ -296,7 +304,7 @@ WINGS = [
          model_abil_key="wing_model_seraph", active_key="act_tele",
          iabi_keys=["act_tele", "wing_speed", "wing_model_seraph"],
          model=r"FWIND.MDX",
-         book_abil_keys=["aura_brill", "aura_heal", "aura_show", "rebirth"],
+         book_abil_keys=["aura_brill", "aura_brill_visual", "aura_heal", "aura_show", "rebirth"],
          book2_abil_keys=[]),
     dict(key="demon", name="恶魔之翼", short="恶魔",
          hotkey="B",
@@ -349,7 +357,8 @@ for _w in WINGS:
 #   用键名而不是 ID，这样 pick_ids 改 ID 后这里不用动。
 LABELS = {
     "aura_unholy": "邪恶", "aura_vamp": "吸血", "evasion": "闪避",
-    "aura_brill": "辉煌", "aura_heal": "治疗", "aura_show": "展示", "rebirth": "重生",
+    "aura_brill": "辉煌", "aura_brill_visual": "辉煌表现",
+    "aura_heal": "治疗", "aura_show": "展示", "rebirth": "重生",
     "aura_command": "命令", "aura_endur": "耐久", "crit": "暴击",
 }
 

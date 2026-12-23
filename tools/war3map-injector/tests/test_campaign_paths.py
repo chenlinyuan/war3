@@ -16,14 +16,22 @@ import mpq_listfile as LISTFILE  # noqa: E402
 from doctor.mpq import mpq_rebuild  # noqa: E402
 
 
-def _write_chapter(path: Path, script: bytes, *, listfile: bool) -> None:
+def _write_chapter(
+    path: Path,
+    script: bytes,
+    *,
+    listfile: bool,
+    extra: dict[str, bytes] | None = None,
+) -> None:
+    files = {
+        "war3map.w3i": b"map-info",
+        "war3map.j": script,
+        "war3map.w3t": b"items",
+    }
+    files.update(extra or {})
     mpq_rebuild.write_mpq(
         str(path),
-        {
-            "war3map.w3i": b"map-info",
-            "war3map.j": script,
-            "war3map.w3t": b"items",
-        },
+        files,
         listfile=listfile,
     )
 
@@ -132,6 +140,70 @@ class CampaignMetadataTests(unittest.TestCase):
                 C.verify_campaign_chapters(
                     source,
                     output,
+                    {"chapter.w3x"},
+                )
+
+    def test_model_only_skipped_chapter_allows_only_w3u_change(self) -> None:
+        script = b"function main takes nothing returns nothing\nendfunction\n"
+        with tempfile.TemporaryDirectory() as temp_name:
+            temp = Path(temp_name)
+            source_chapter = temp / "source.w3x"
+            output_chapter = temp / "output.w3x"
+            _write_chapter(
+                source_chapter,
+                script,
+                listfile=True,
+                extra={"war3map.w3u": b"old-unit-model"},
+            )
+            _write_chapter(
+                output_chapter,
+                script,
+                listfile=False,
+                extra={"war3map.w3u": b"new-unit-model"},
+            )
+            source = temp / "source.w3n"
+            output = temp / "output.w3n"
+            _write_campaign(source, source_chapter.read_bytes())
+            _write_campaign(output, output_chapter.read_bytes())
+
+            C.verify_campaign_chapters(
+                source,
+                output,
+                {"chapter.w3x"},
+                {"chapter.w3x"},
+            )
+
+    def test_model_only_skipped_chapter_rejects_other_changes(self) -> None:
+        script = b"function main takes nothing returns nothing\nendfunction\n"
+        with tempfile.TemporaryDirectory() as temp_name:
+            temp = Path(temp_name)
+            source_chapter = temp / "source.w3x"
+            output_chapter = temp / "output.w3x"
+            _write_chapter(
+                source_chapter,
+                script,
+                listfile=False,
+                extra={"war3map.w3u": b"old-unit-model"},
+            )
+            _write_chapter(
+                output_chapter,
+                script + b"call BJDebugMsg(\"changed\")\n",
+                listfile=False,
+                extra={"war3map.w3u": b"new-unit-model"},
+            )
+            source = temp / "source.w3n"
+            output = temp / "output.w3n"
+            _write_campaign(source, source_chapter.read_bytes())
+            _write_campaign(output, output_chapter.read_bytes())
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "model-only cinematic chapter changed unexpected content",
+            ):
+                C.verify_campaign_chapters(
+                    source,
+                    output,
+                    {"chapter.w3x"},
                     {"chapter.w3x"},
                 )
 

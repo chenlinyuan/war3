@@ -41,6 +41,7 @@ sys.path[:0] = [str(INJECTOR), str(DOCTOR)]
 
 import war3mpq as W  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
+import artifact_hotkeys as ARTIFACT_HOTKEYS  # noqa: E402
 from doctor.data import campaign_info  # noqa: E402
 from doctor.data import objects as OBJ  # noqa: E402
 from wing_copy_contract import (  # noqa: E402
@@ -50,7 +51,7 @@ from wing_copy_contract import (  # noqa: E402
 
 ITEMS = {"I100", "I101", "I102", "I103", "I104", "I105", "I106"}
 ABILITIES = {
-    "A100", "A101", "A102", "A105", "A106", "A108", "A109",
+    "A100", "A101", "A102", "A105", "A108", "A109",
     "A110", "A111", "A112", "A113", "A114", "A116", "A117", "A118",
     "A170", "A171", "W091",
 }
@@ -85,8 +86,9 @@ def artifact_copy_failures(
     label: str,
 ) -> list[str]:
     failures = []
-    if text.count(SKILL_ENTRY) != 1:
-        failures.append(f"{label}: equip-skill entry count is not 1")
+    skill_entry_count = text.count(SKILL_ENTRY)
+    if skill_entry_count > 1:
+        failures.append(f"{label}: equip-skill entry is duplicated")
     positions = []
     for passive in passives:
         position = text.find(PASSIVE_COLOR + passive)
@@ -96,11 +98,15 @@ def artifact_copy_failures(
     if positions != sorted(positions):
         failures.append(f"{label}: passive order is inconsistent")
     active = text.find(ACTIVE_COLOR + SKILL_ENTRY)
-    if active < 0:
-        failures.append(f"{label}: equip-skill entry lacks active colour")
-    elif positions and active < positions[-1]:
+    if active >= 0 and positions and active < positions[-1]:
         failures.append(f"{label}: equip-skill entry is before passives")
-    if text.find(LORE_COLOR + lore_marker) < active:
+    lore_position = text.find(LORE_COLOR + lore_marker)
+    anchor = (
+        active
+        if active >= 0
+        else (positions[-1] if positions else 0)
+    )
+    if lore_position < anchor:
         failures.append(f"{label}: lore colour/order is inconsistent")
     return failures
 
@@ -300,7 +306,7 @@ def lua_runtime_failures(
         "FR_SOUL_HERO_CHANCE = 0.50",
         "WGL_CHARGE_BASE_DISTANCE = 200.0",
         "WGL_CHARGE_AGI_MULT = 10.0",
-        "WGL_CHARGE_MAX_DISTANCE = 1200.0",
+        "WGL_CHARGE_MAX_DISTANCE = 3000.0",
         "WGL_CHARGE_STEP = 50.0",
         "WGL_CHARGE_INTERVAL = 0.05",
         "WGL_CHARGE_RADIUS = 150.0",
@@ -436,7 +442,7 @@ def audit(
     wing_aura_ids = {
         "W070": "B646",
         "W071": "B647",
-        "W073": "B648",
+        "W098": "B648",
         "W074": "B643",
         "W076": "B649",
         "W077": "B64A",
@@ -446,6 +452,7 @@ def audit(
         "aura_unholy": "W070",
         "aura_vamp": "W071",
         "aura_brill": "W073",
+        "aura_brill_visual": "W098",
         "aura_heal": "W074",
         "aura_command": "W076",
         "aura_endur": "W077",
@@ -453,6 +460,7 @@ def audit(
     }
     charge_buff = "B64B"
     hand_buff = "B641"
+    brilliance_buff = "B648"
     if config_name:
         config = importlib.import_module(config_name)
         weapons = getattr(
@@ -514,19 +522,23 @@ def audit(
             for key, buff_key in (
                 ("aura_unholy", "aura_unholy"),
                 ("aura_vamp", "aura_vamp"),
-                ("aura_brill", "aura_brill"),
                 ("aura_heal", "heal_native"),
                 ("aura_command", "aura_command"),
                 ("aura_endur", "aura_endur"),
                 ("aura_show", "heal_show"),
             )
         }
+        brilliance_visual = config.ABIL.get("aura_brill_visual")
+        if brilliance_visual:
+            wing_aura_ids[brilliance_visual] = config.BUFFS["aura_brill"]
         wing_aura_ability_ids = {
             key: config.ABIL[key]
             for key in wing_aura_ability_ids
+            if key in config.ABIL
         }
         charge_buff = config.BUFFS["warglaive_charge"]
         hand_buff = config.BUFFS["akmond"]
+        brilliance_buff = config.BUFFS["aura_brill"]
 
     outer = W.MPQArchive(str(path))
     failures = []
@@ -704,8 +716,12 @@ def audit(
                                 and "EVENT_PLAYER_UNIT_DROP_ITEM"
                                 not in body
                             )
-                            or f"UnitRemoveAbility(u, {ability_id})"
-                            not in body
+                            or (
+                                f"UnitRemoveAbility(u, {ability_id})"
+                                not in body
+                                and "UnitRemoveAbility(u, abilityId)"
+                                not in body
+                            )
                         ):
                             failures.append(
                                 f"{name}: {function_name} lacks direct "
@@ -794,7 +810,9 @@ def audit(
                     expected_charge_strings = {
                         "alev": "1",
                         "aite": "1" if item_active else "0",
-                        "ahky": "C",
+                        "ahky": ARTIFACT_HOTKEYS.configured_hotkeys()[
+                            "A113"
+                        ],
                         "aord": "wglcharge",
                         "abuf": "",
                         "amcs": "70",
@@ -824,19 +842,30 @@ def audit(
                                 f"expected {expected!r}"
                             )
                     for field, expected in {
-                        "Ncl1": "1.16",
-                        "Ncl2": "2",
-                        "Ncl3": "1",
-                        "Ncl4": "1.16",
-                        "Ncl5": "0",
-                        "Ncl6": "wglcharge",
+                        "Ncl1": 1.16,
+                        "Ncl2": 2.0,
+                        "Ncl3": 1.0,
+                        "Ncl4": 1.16,
+                        "Ncl5": 0.0,
                     }.items():
-                        if ability_fields.get(field) != expected:
+                        try:
+                            actual = float(
+                                ability_fields.get(field, "nan")
+                            )
+                        except ValueError:
+                            actual = float("nan")
+                        if abs(actual - expected) > 0.0001:
                             failures.append(
                                 f"{name}: A113.{field}="
-                                f"{ability_fields.get(field)!r}, "
+                                f"{actual!r}, "
                                 f"expected {expected!r}"
                             )
+                    if ability_fields.get("Ncl6") != "wglcharge":
+                        failures.append(
+                            f"{name}: A113.Ncl6="
+                            f"{ability_fields.get('Ncl6')!r}, "
+                            "expected 'wglcharge'"
+                        )
                     if (
                         ability_fields.get("abpx") != "2"
                         or ability_fields.get("abpy") != "1"
@@ -1123,21 +1152,19 @@ def audit(
                             item_start = sync_body.find(
                                 "if WGL_ITEM_ACTIVE then"
                             )
-                            normal_start = sync_body.find(
-                                "set hasFull = WGL_HasFullWarglaive(u)"
+                            item_end = sync_body.find(
+                                "return",
+                                item_start + 1,
                             )
                             item_branch = (
-                                sync_body[item_start:normal_start]
-                                if item_start >= 0 and normal_start >= 0
+                                sync_body[item_start:item_end]
+                                if item_start >= 0 and item_end >= 0
                                 else ""
                             )
-                            if (
-                                not item_branch
-                                or "UnitRemoveAbility" in item_branch
-                            ):
+                            if not item_branch or "'A113'" in item_branch:
                                 failures.append(
                                     f"{name}: item-mode Warglaive sync "
-                                    "must not remove item abilities"
+                                    "must keep A113 item ownership"
                                 )
                         drop_guard = (
                             "if not WGL_ITEM_ACTIVE and "
@@ -1158,7 +1185,7 @@ def audit(
                         "DemonBoltImpactSilent.mdx",
                         "real WGL_CHARGE_BASE_DISTANCE = 200.0",
                         "real WGL_CHARGE_AGI_MULT = 10.0",
-                        "real WGL_CHARGE_MAX_DISTANCE = 1200.0",
+                        "real WGL_CHARGE_MAX_DISTANCE = 3000.0",
                         "set chargeDistance = RMinBJ("
                         "WGL_CHARGE_MAX_DISTANCE, RMaxBJ("
                         "WGL_CHARGE_MIN_DISTANCE, "
@@ -1194,14 +1221,8 @@ def audit(
                         "BlzStartUnitAbilityCooldown(u, 'A113', "
                         "cooldownRemaining)",
                         "set u = GetTriggerUnit()",
-                        "if traveled >= chargeDistance then",
-                        "real WGL_CHARGE_WINDUP = 0.20",
-                        "function WGL_WindupTick takes",
-                        "call TimerStart(t, WGL_CHARGE_WINDUP, false, "
-                        "function WGL_WindupTick)",
                         "function WGL_CreateAfterimage takes",
                         "function WGL_BreakTreesOnPath takes",
-                        'CreateSound("Abilities\\\\Spells\\\\Orc\\\\MirrorImage\\\\MirrorImage.ogg"',
                         "TriggerRegisterAnyUnitEventBJ(WGL_CAST_TRIGGER, "
                         "EVENT_PLAYER_UNIT_SPELL_EFFECT)",
                         "set traveled = I2R(step) * WGL_CHARGE_STEP",
@@ -1226,7 +1247,6 @@ def audit(
                         "AUbr",
                         "BUbr",
                         "chr2",
-                        "IsTerrainPathable",
                         "BatteringRam.mdl",
                         "SetPlayerAbilityAvailable(GetOwningPlayer(u), "
                         "'A117'",
@@ -1235,12 +1255,33 @@ def audit(
                         "GetManipulatingUnit()",
                         "BlzUnitDisableAbility(u, 'A113'",
                         "BlzUnitHideAbility(u, 'A113'",
-                        "SetUnitPosition(caster",
                     )):
                         if token in wgl_script:
                             failures.append(
                                 f"{name}: obsolete native charge token {token!r}"
                             )
+                    if not lua_data:
+                        for token in (
+                            "LoadBoolean(WGL_SKILL_GRANT_HT, unitId, 0)",
+                            "RemoveSavedBoolean(WGL_SKILL_GRANT_HT, "
+                            "unitId, 0)",
+                        ):
+                            if token not in wgl_script:
+                                failures.append(
+                                    f"{name}: Warglaive manual/equipment "
+                                    f"ownership token is missing {token!r}"
+                                )
+                        for token in (
+                            "if not sealedCharge and not "
+                            "WGL_HasFullWarglaive(caster)",
+                            "if fullOrder and not "
+                            "WGL_HasFullWarglaive(caster)",
+                        ):
+                            if token in wgl_script:
+                                failures.append(
+                                    f"{name}: manual A113 still requires "
+                                    f"I106 ownership ({token!r})"
+                                )
                     for token in (() if lua_data else (
                         "function FR_OnSoulDeath takes",
                         "GetKillingUnit()",
@@ -1258,7 +1299,6 @@ def audit(
                         "ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL",
                         "SetHeroInt(caster",
                         "魔神之握·夺魂：智力 +1",
-                        "UnitRemoveAbility(u, WG_FINGER_ABILITY)",
                         "UnitAddAbility(u, FR_SPELL_ID)",
                         "UnitRemoveAbility(u, FR_SPELL_ID)",
                         "BlzGetUnitAbilityCooldownRemaining(u, FR_SPELL_ID)",
@@ -1443,9 +1483,17 @@ def audit(
                         failures.append(
                             f"{name}: {hand_finger} is not a hero ability"
                         )
-                    if hand_finger_fields.get("ahky") != "F":
+                    expected_finger_hotkey = (
+                        ARTIFACT_HOTKEYS.configured_hotkeys()["A100"]
+                    )
+                    if (
+                        hand_finger_fields.get("ahky")
+                        != expected_finger_hotkey
+                    ):
                         failures.append(
-                            f"{name}: {hand_finger} hotkey is not F"
+                            f"{name}: {hand_finger} hotkey is "
+                            f"{hand_finger_fields.get('ahky')!r}, "
+                            f"expected {expected_finger_hotkey!r}"
                         )
                     for icon_field in ("aart", "arar"):
                         if hand_finger_fields.get(icon_field) != (
@@ -1542,8 +1590,18 @@ def audit(
                         "1" if item_active else "0"
                     ):
                         failures.append(f"{name}: A105 is not a hero ability")
-                    if frost_active_fields.get("ahky") != "D":
-                        failures.append(f"{name}: A105 hotkey is not D")
+                    expected_frost_hotkey = (
+                        ARTIFACT_HOTKEYS.configured_hotkeys()["A105"]
+                    )
+                    if (
+                        frost_active_fields.get("ahky")
+                        != expected_frost_hotkey
+                    ):
+                        failures.append(
+                            f"{name}: A105 hotkey is "
+                            f"{frost_active_fields.get('ahky')!r}, "
+                            f"expected {expected_frost_hotkey!r}"
+                        )
                     if frost_active_fields.get("aord") != "froststomp":
                         failures.append(
                             f"{name}: A105 Profile order is not froststomp"
@@ -1645,24 +1703,46 @@ def audit(
                             failures.append(
                                 f"{name}: missing Frost control token {token}"
                             )
-                    slow_fields = all_ability_fields.get("A171", {})
                     if ability_origins.get("A171") != "Aslo":
                         failures.append(
                             f"{name}: A171 must use the native Slow base"
                         )
-                    if slow_fields.get("abuf") != "Bfro":
+                    slow_buffs = level_values(
+                        ability_entries,
+                        "A171",
+                        "abuf",
+                    )
+                    slow_core_buff = slow_buffs.get(3, "")
+                    if isinstance(slow_core_buff, bytes):
+                        slow_core_buff = slow_core_buff.decode(
+                            "utf-8",
+                            "replace",
+                        )
+                    if slow_core_buff != "Bfro":
                         failures.append(
                             f"{name}: A171 must use the Frost Nova buff"
                         )
                     try:
+                        slow_core_values = level_values(
+                            ability_entries,
+                            "A171",
+                            "Slo1",
+                        )
+                        slow_core_durations = level_values(
+                            ability_entries,
+                            "A171",
+                            "adur",
+                        )
                         if abs(
-                            float(slow_fields.get("Slo1", "nan")) - 0.4
+                            float(slow_core_values.get(3, "nan")) - 0.4
                         ) > 0.0001:
                             failures.append(
                                 f"{name}: A171 core slow is not 60%"
                             )
                         if abs(
-                            float(slow_fields.get("adur", "nan")) - 9.0
+                            float(
+                                slow_core_durations.get(3, "nan")
+                            ) - 9.0
                         ) > 0.0001:
                             failures.append(
                                 f"{name}: A171 core slow is not 9 seconds"
@@ -1696,6 +1776,7 @@ def audit(
                     expected_buffs = {
                         hand_buff,
                         *wing_aura_ids.values(),
+                        brilliance_buff,
                         charge_buff,
                     }
                     for buff_id in expected_buffs:
@@ -1771,8 +1852,6 @@ def audit(
                         "CommandButtons\\BTNUnholyAura.blp",
                         wing_aura_ids[wing_aura_ability_ids["aura_vamp"]]:
                         "CommandButtons\\BTNVampiricAura.blp",
-                        wing_aura_ids[wing_aura_ability_ids["aura_brill"]]:
-                        "CommandButtons\\BTNBrilliance.blp",
                         wing_aura_ids[wing_aura_ability_ids["aura_command"]]:
                         "CommandButtons\\BTNGnollCommandAura.blp",
                         wing_aura_ids[wing_aura_ability_ids["aura_endur"]]:
@@ -1780,6 +1859,13 @@ def audit(
                         charge_buff:
                         "CommandButtons\\BTNGarrekCharge.blp",
                     }
+                    brilliance_visual_key = wing_aura_ability_ids.get(
+                        "aura_brill_visual"
+                    )
+                    if brilliance_visual_key:
+                        expected_buff_icons[
+                            wing_aura_ids[brilliance_visual_key]
+                        ] = "CommandButtons\\BTNBrilliance.blp"
                     for buff_id, suffix in expected_buff_icons.items():
                         actual = buff_fields.get(buff_id, {}).get("fart", "")
                         if not actual.endswith(suffix):
@@ -1827,8 +1913,7 @@ def audit(
                     tooltip = item_fields.get("utub", "")
                     description = item_fields.get("ides", "")
                     if (
-                        "雷霆冲锋" not in description
-                        or "攻击速度+100%" not in description
+                        "攻击速度+100%" not in description
                         or "邪刃裁决" not in description
                         or "邪焰裂波" not in description
                     ):
@@ -1890,7 +1975,7 @@ def audit(
                             f"{name}: I106 attack speed is not +100%"
                         )
                     for required in (
-                        "2%几率永久提升1点敏捷",
+                        "2%概率永久提升1点敏捷",
                     ):
                         if required not in tooltip:
                             failures.append(

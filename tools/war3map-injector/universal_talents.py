@@ -886,7 +886,6 @@ def _render_script(
         target,
         enabled=item_synthesis,
         recipes=SYNTHESIS.load_recipes() if item_synthesis else None,
-        standard_item_names=standard_item_names,
     )
     _patch_workshop_script_ids(
         target,
@@ -1971,7 +1970,7 @@ def _verify_archive(
         "T114": (
             "AIst",
             {},
-            "\u53cc\u5438\u8840",
+            "\u8840\u5951\u56de\u54cd",
             "\u653b\u51fb\u5438\u8840 +20%\uff0c"
             "\u6cd5\u672f\u5438\u8840 +15%\u3002",
         ),

@@ -11,7 +11,6 @@ import objparse as O
 
 ITEM_ID = "I105"
 SPELL_ID = "A105"
-SPEED_ID = "A106"
 FROST_ID = "A107"
 ATTACK_ID = "A108"
 REGEN_ID = "A109"
@@ -24,11 +23,11 @@ def item_entry():
     lore = "巫妖王的低语。这是一柄萦绕着哀伤的长剑，它会窃取你的灵魂。"
     ubertip = (
         "|cffff8c00神器|r|n|n"
-        "攻击力+30，攻击速度+50%，魔法恢复+100%。|n"
+        "攻击力+30，魔法恢复+100%。|n"
         "|cff5ddf26霜冻新星：普通攻击有30%概率触发，"
         "攻击英雄时为45%，暴击时为45%；"
-        "对250范围内敌人造成100+力量×2点伤害，"
-        "主目标额外受到50点伤害并减速4秒。|r|n"
+        "对主目标造成150+力量×4点伤害，"
+        "对250范围内其他敌人造成100+力量×4点伤害，并减速4秒。|r|n"
         "|cff5ddf26噬魂：击杀普通敌人有5%概率永久+1力量；"
         "击杀英雄时为50%。|r|n"
         "|n"
@@ -47,7 +46,7 @@ def item_entry():
             ["ilev", O.T_INT, 0, 0, 8],
             ["igol", O.T_INT, 0, 0, 1000],
             ["iabi", O.T_STRING, 0, 0,
-             ",".join((SPEED_ID, ATTACK_ID, REGEN_ID))],
+             ",".join((ATTACK_ID, REGEN_ID))],
             ["iusa", O.T_INT, 0, 0, 0],
             ["idro", O.T_INT, 0, 0, 1],
             ["ipaw", O.T_INT, 0, 0, 0],
@@ -99,18 +98,6 @@ def spell_entry():
             ["aubx", O.T_INT, 0, 0, 1],
             ["abpx", O.T_INT, 0, 0, 2],
             ["abpy", O.T_INT, 0, 0, 1],
-        ],
-    }
-
-
-def speed_entry():
-    return {
-        "old": "AIsx",
-        "new": SPEED_ID,
-        "mods": [
-            ["anam", O.T_STRING, 0, 0, "霜之哀伤·攻击速度"],
-            ["alev", O.T_INT, 0, 0, 1],
-            ["Isx1", O.T_UNREAL, 1, 1, 0.50],
         ],
     }
 
@@ -181,7 +168,7 @@ def main():
     merge_object(os.path.join(work, "war3map.w3t"), [item_entry()],
                  os.path.join(out, "war3map.w3t"), "w3t")
     merge_object(os.path.join(work, "war3map.w3a"),
-                 [spell_entry(), speed_entry(), frost_entry(),
+                 [spell_entry(), frost_entry(),
                   attack_entry(), regen_entry()],
                  os.path.join(out, "war3map.w3a"), "w3a")
     return 0

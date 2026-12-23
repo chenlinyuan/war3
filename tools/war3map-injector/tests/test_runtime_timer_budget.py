@@ -56,6 +56,53 @@ class RuntimeTimerBudgetTest(unittest.TestCase):
         self.assertIn("call DestroyGroup(nextGroup)", wing_sync)
         self.assertNotIn("call GroupAddUnit(wg_equipGroup, u)", wing_sync)
 
+    def test_seraph_aura_reuses_tracked_equipment_sync(self) -> None:
+        path = ROOT / "scripts" / "wings" / "f.j"
+        wing_sync = function_body(path, "WG_WingSync")
+        aura_sync = function_body(path, "WG_SyncSeraphAura")
+        collect = function_body(path, "WG_CollectSeraphAura")
+
+        self.assertIn("call WG_SyncSeraphAura()", wing_sync)
+        self.assertIn("ForGroup(wg_equipGroup", aura_sync)
+        self.assertIn(
+            "WG_HasItemOfType(holder, WG_SERAPH_ITEM)",
+            collect,
+        )
+        self.assertIn(
+            "GroupEnumUnitsInRange(wg_seraphAuraRangeGroup",
+            collect,
+        )
+        self.assertNotIn("GroupEnumUnitsInRect", aura_sync)
+        self.assertNotIn("GroupEnumUnitsInRect", collect)
+        self.assertNotIn("TimerStart(CreateTimer()", aura_sync)
+
+    def test_seraph_aura_syncs_visual_and_mana_regen_for_allies(self) -> None:
+        path = ROOT / "scripts" / "wings" / "f.j"
+        helper = function_body(path, "WG_SetSeraphAuraAbility")
+        apply = function_body(path, "WG_ApplySeraphAuraAbility")
+        globals_text = (
+            ROOT / "scripts" / "wings" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "call BlzUnitHideAbility(u, abilityId, true)",
+            helper,
+        )
+        self.assertIn(
+            "call WG_SetSeraphAuraAbility(u, "
+            "WG_SERAPH_AURA_ABILITY, enabled)",
+            apply,
+        )
+        self.assertIn(
+            "call WG_SetSeraphAuraAbility(u, "
+            "WG_SERAPH_VISUAL_ABILITY, enabled)",
+            apply,
+        )
+        self.assertIn(
+            "integer WG_SERAPH_VISUAL_ABILITY = 'W098'",
+            globals_text,
+        )
+
     def test_equipment_event_rechecks_after_inventory_settles(self) -> None:
         path = ROOT / "scripts" / "wings" / "f.j"
         event_handler = function_body(path, "WG_OnEquipmentItemEvent")
@@ -66,6 +113,10 @@ class RuntimeTimerBudgetTest(unittest.TestCase):
             2,
         )
         self.assertGreaterEqual(event_handler.count("call WG_SyncUnit(u)"), 2)
+        self.assertGreaterEqual(
+            event_handler.count("call WG_SyncSeraphAura()"),
+            2,
+        )
 
     def test_star_soul_immolation_radius_and_cast_sound(self) -> None:
         path = ROOT / "scripts" / "wings" / "f.j"

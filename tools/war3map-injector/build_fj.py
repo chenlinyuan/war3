@@ -300,7 +300,7 @@ with open(FJ, encoding="utf-8", errors="replace") as fh:
 # Patch the generated add-item function by structure so future builds keep
 # exclusive artifacts out of the inventory in the first place.
 add_give = """function IB_IsExclusiveArtifact takes integer itemId returns boolean
-    return itemId == 'I103' or itemId == 'I105' or itemId == 'I106'
+    return itemId == 'I107' or itemId == 'I108' or itemId == 'I109'
 endfunction
 
 function IB_HasExclusiveArtifact takes unit u returns boolean

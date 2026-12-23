@@ -311,9 +311,18 @@ def verify_campaign_chapters(
     source: Path | str,
     output: Path | str,
     chapter_keys: set[str] | list[str] | tuple[str, ...],
+    model_only_keys: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> None:
-    """Require skipped chapters to keep every logical file but listfile."""
-    if not chapter_keys:
+    """Keep skipped chapters intact except verified model-only object writes."""
+    skipped = set(chapter_keys)
+    model_only = set(model_only_keys or ())
+    unexpected_model_only = model_only - skipped
+    if unexpected_model_only:
+        raise ValueError(
+            "model-only chapter is not marked skipped: "
+            + ", ".join(sorted(unexpected_model_only))
+        )
+    if not skipped:
         return
     import tempfile
 
@@ -351,7 +360,7 @@ def verify_campaign_chapters(
             prefix="alas-chapter-verify-"
         ) as temp_name:
             temp = Path(temp_name)
-            for index, key in enumerate(sorted(chapter_keys)):
+            for index, key in enumerate(sorted(skipped)):
                 expected = original.read_file(key)
                 actual = deployed.read_file(key)
                 if not expected:
@@ -369,9 +378,22 @@ def verify_campaign_chapters(
                     actual or b"",
                     temp / ("%03d-output%s" % (index, suffix)),
                 )
-                if actual_content != expected_content:
+                if actual_content == expected_content:
+                    continue
+                changed = {
+                    name
+                    for name in set(expected_content) | set(actual_content)
+                    if expected_content.get(name) != actual_content.get(name)
+                }
+                if key not in model_only:
                     raise ValueError(
                         "skipped cinematic chapter changed: " + key
+                    )
+                if changed != {"war3map.w3u"}:
+                    raise ValueError(
+                        "model-only cinematic chapter changed unexpected "
+                        "content: %s (%s)"
+                        % (key, ", ".join(sorted(changed)))
                     )
     finally:
         original.close()

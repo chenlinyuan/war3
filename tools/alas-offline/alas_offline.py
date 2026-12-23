@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from offline_core import (
+    ARTIFACT_HOTKEY_DEFAULTS,
     EQUIPMENT_MODE_CHOICES,
     EQUIPMENT_MODE_DEFAULT,
     RESOURCE_MODE_CHOICES,
@@ -25,6 +26,7 @@ from offline_core import (
     clear_tool_cache,
     default_cache_dir,
     default_output_dir,
+    normalize_artifact_hotkeys,
     profile_cache_fallback,
     suggested_output_name,
 )
@@ -57,6 +59,40 @@ BATCH_OUTPUT_FOLDER_NAME = "ALAS-output"
 UI_SETTINGS_FILENAME = "settings.json"
 ENCYCLOPEDIA_RELATIVE_PATH = Path("docs") / "百科" / "index.html"
 SOURCE_ROOT = Path(__file__).resolve().parents[2]
+
+
+def selected_artifact_hotkeys_from_gui(app: object) -> dict[str, str]:
+    fields = (
+        ("finger_hotkey_var", "A100"),
+        ("frost_hotkey_var", "A105"),
+        ("warglaive_hotkey_var", "A113"),
+    )
+    selected = {}
+    for attribute, ident in fields:
+        variable = getattr(app, attribute, None)
+        selected[ident] = (
+            variable.get()
+            if variable is not None and hasattr(variable, "get")
+            else ARTIFACT_HOTKEY_DEFAULTS[ident]
+        )
+    hotkeys = normalize_artifact_hotkeys(selected)
+    for attribute, ident in fields:
+        variable = getattr(app, attribute, None)
+        if variable is not None and hasattr(variable, "set"):
+            variable.set(hotkeys[ident])
+    return hotkeys
+
+
+def validated_artifact_hotkeys_from_gui(
+    app: object,
+) -> dict[str, str] | None:
+    try:
+        return selected_artifact_hotkeys_from_gui(app)
+    except ValueError as exc:
+        messagebox = getattr(app, "messagebox", None)
+        if messagebox is not None:
+            messagebox.showerror("神器快捷键", str(exc))
+        return None
 
 
 def expected_encyclopedia_index(
@@ -550,6 +586,33 @@ def run_cli(argv: list[str]) -> int:
         ),
     )
     parser.add_argument(
+        "--artifact-hotkey-finger",
+        default=None,
+        metavar="KEY",
+        help=(
+            "Death Finger command-card hotkey; use an empty string to "
+            "disable the hotkey"
+        ),
+    )
+    parser.add_argument(
+        "--artifact-hotkey-frost",
+        default=None,
+        metavar="KEY",
+        help=(
+            "Frost Stomp command-card hotkey; use an empty string to "
+            "disable the hotkey"
+        ),
+    )
+    parser.add_argument(
+        "--artifact-hotkey-warglaive",
+        default=None,
+        metavar="KEY",
+        help=(
+            "Thunder Charge command-card hotkey; use an empty string to "
+            "disable the hotkey"
+        ),
+    )
+    parser.add_argument(
         "--resource-mode",
         choices=RESOURCE_MODE_CHOICES,
         default=RESOURCE_MODE_DEFAULT,
@@ -690,6 +753,23 @@ def run_cli(argv: list[str]) -> int:
             ),
             reforged_migrate=args.reforged_migrate,
             equipment_mode=args.equipment_mode,
+            artifact_hotkeys={
+                "A100": (
+                    ARTIFACT_HOTKEY_DEFAULTS["A100"]
+                    if args.artifact_hotkey_finger is None
+                    else args.artifact_hotkey_finger
+                ),
+                "A105": (
+                    ARTIFACT_HOTKEY_DEFAULTS["A105"]
+                    if args.artifact_hotkey_frost is None
+                    else args.artifact_hotkey_frost
+                ),
+                "A113": (
+                    ARTIFACT_HOTKEY_DEFAULTS["A113"]
+                    if args.artifact_hotkey_warglaive is None
+                    else args.artifact_hotkey_warglaive
+                ),
+            },
             resource_mode=args.resource_mode,
             game_dir=args.game_dir,
             remove_source_backpack_switch=(
@@ -857,6 +937,15 @@ class OfflineApp:
         self.equipment_mode_var = tk.StringVar(
             value=EQUIPMENT_MODE_LABELS[EQUIPMENT_MODE_DEFAULT]
         )
+        self.finger_hotkey_var = tk.StringVar(
+            value=ARTIFACT_HOTKEY_DEFAULTS["A100"]
+        )
+        self.frost_hotkey_var = tk.StringVar(
+            value=ARTIFACT_HOTKEY_DEFAULTS["A105"]
+        )
+        self.warglaive_hotkey_var = tk.StringVar(
+            value=ARTIFACT_HOTKEY_DEFAULTS["A113"]
+        )
         self.resource_mode_var = tk.StringVar(
             value=RESOURCE_MODE_LABELS[RESOURCE_MODE_DEFAULT]
         )
@@ -904,6 +993,8 @@ class OfflineApp:
         row1.pack(fill="x")
         row2 = ttk.Frame(options)
         row2.pack(fill="x", pady=(6, 0))
+        hotkey_row = ttk.Frame(options)
+        hotkey_row.pack(fill="x", pady=(6, 0))
         migration_row = ttk.Frame(options)
         migration_row.pack(fill="x", pady=(4, 0))
         row3 = ttk.Frame(options)
@@ -1019,6 +1110,29 @@ class OfflineApp:
             text="画面模式跟随游戏设置",
             variable=self.follow_graphics_var,
         ).pack(side="left")
+        ttk.Label(hotkey_row, text="神器快捷键：").pack(side="left")
+        self.artifact_hotkey_entries = []
+        for text, variable in (
+            ("死亡之指", self.finger_hotkey_var),
+            ("冰封践踏", self.frost_hotkey_var),
+            ("雷霆冲锋", self.warglaive_hotkey_var),
+        ):
+            ttk.Label(hotkey_row, text=text).pack(
+                side="left", padx=(12, 3)
+            )
+            entry = ttk.Entry(
+                hotkey_row,
+                textvariable=variable,
+                width=3,
+                justify="center",
+            )
+            entry.pack(side="left")
+            self.artifact_hotkey_entries.append(entry)
+        ttk.Label(
+            hotkey_row,
+            text="每个框填写一个英文字母或数字；留空表示仅点击释放。",
+            foreground="#666666",
+        ).pack(side="left", padx=(12, 0))
         self.reforged_migrate_check = ttk.Checkbutton(
             migration_row,
             text="Reforged 数据迁移（实验性）",
@@ -1376,6 +1490,10 @@ class OfflineApp:
                 widget.configure(state="disabled")
             for widget in self.new_backpack_panel_checks:
                 widget.configure(state="disabled")
+            for widget in getattr(
+                self, "artifact_hotkey_entries", ()
+            ):
+                widget.configure(state="disabled")
             self.new_backpack_hint_var.set(
                 "经典版不启用新背包、装备栏、四翼或神器运行时。"
             )
@@ -1392,6 +1510,8 @@ class OfflineApp:
         self.deep_compact_check.configure(state="normal")
         self.import_drop_art_var.set(True)
         self.import_drop_art_check.configure(state="normal")
+        for widget in getattr(self, "artifact_hotkey_entries", ()):
+            widget.configure(state="normal")
         self.compact_var.set(True)
         self.target_hint_var.set(
             "重制版模式：注入完整 ALAS 装备系统，并使用 3.0 物品目录。"
@@ -2034,6 +2154,9 @@ class OfflineApp:
         return os.path.normcase(str(current)) == os.path.normcase(str(expected))
 
     def start_batch_build(self, source: Path) -> None:
+        artifact_hotkeys = validated_artifact_hotkeys_from_gui(self)
+        if artifact_hotkeys is None:
+            return
         output = Path(self.output_var.get().strip())
         if not output.name:
             self.messagebox.showerror("路径错误", "请选择批量成品目录。")
@@ -2105,6 +2228,7 @@ class OfflineApp:
             equipment_mode=OfflineApp.option_choice_value(
                 self.equipment_mode_var.get()
             ),
+            artifact_hotkeys=artifact_hotkeys,
             resource_mode=RESOURCE_MODE_LABEL_TO_VALUE.get(
                 (
                     self.resource_mode_var.get()
@@ -2221,6 +2345,9 @@ class OfflineApp:
         if source.is_dir():
             self.start_batch_build(source)
             return
+        artifact_hotkeys = validated_artifact_hotkeys_from_gui(self)
+        if artifact_hotkeys is None:
+            return
         self.cancel_event.clear()
         self.last_output_dir = None
         output = Path(self.output_var.get().strip())
@@ -2276,6 +2403,7 @@ class OfflineApp:
                 equipment_mode=OfflineApp.option_choice_value(
                     self.equipment_mode_var.get()
                 ),
+                artifact_hotkeys=artifact_hotkeys,
                 resource_mode=RESOURCE_MODE_LABEL_TO_VALUE.get(
                     (
                         self.resource_mode_var.get()

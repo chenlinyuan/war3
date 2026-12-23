@@ -304,7 +304,7 @@ def _write_browser_extras(work: Path, bundle: ClassicBundle) -> None:
         for ident, name in sorted(bundle.skill_names.items())
         if ident in {
             "A100", "A101", "A102", "W091",
-            "A105", "A106", "A108", "A109", "A170",
+            "A105", "A108", "A109", "A170",
             "A110", "A111", "A113", "A116", "A117",
             "A1B0", "A1B3", "A1B9", "A1BA",
             *SHOPS.SHOP_ABILITY_IDS,
@@ -646,7 +646,7 @@ def _validate_objects(
     else:
         frost = _entry(output, "w3t", FROST_ITEM)
         frost_fields = _field_map(frost[3])
-        if frost_fields.get("iabi") != b"A105,A106,A108,A109":
+        if frost_fields.get("iabi") != b"A105,A108,A109":
             raise RuntimeError(
                 "I105.iabi is not the classic item-owned chain"
             )

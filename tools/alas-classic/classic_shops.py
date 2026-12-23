@@ -58,9 +58,6 @@ ICON_SECRET_STONE = (
 )
 ICON_WORKSHOP_CORE = r"ReplaceableTextures\CommandButtons\BTNPeasant.blp"
 ICON_WORKSHOP_PLANNER = r"ReplaceableTextures\CommandButtons\BTNPeasant.blp"
-ICON_FORMULA_QUEST = (
-    r"ReplaceableTextures\CommandButtons\BTNManual2.blp"
-)
 
 # Derive every workshop from the exact native building that owns the model.
 # This keeps the model, scale, blend, sound and shadows in the native game
@@ -316,39 +313,6 @@ def _formula_material_line(
     )
 
 
-def render_formula_quest_description(
-    recipes: list[SYNTHESIS.Recipe],
-    names: dict[str, str],
-) -> str:
-    by_output = {
-        recipe.output_id: recipe
-        for recipe in recipes
-        if recipe.enabled and recipe.unique_output
-    }
-    lines = [
-        "|cffff8c00四翼合成公式|r",
-        "背包中没有宝库部署核心时，选中英雄后输入 |cffffcc00additem 宝库部署核心|r。",
-        "使用宝库部署核心选中宝库规划师。",
-        "在规划师的建造栏选择所需宝库并放置到空地。",
-        "在宝库购买秘石与各阶根基物品。",
-        "使用秘石继续合成中间装备。",
-        "",
-    ]
-    for ident, display_name, _icon_key in SYNTHESIS.WING_OUTPUT_SPECS:
-        recipe = by_output.get(ident)
-        if recipe is None:
-            raise RuntimeError("missing classic wing recipe: " + ident)
-        lines.extend([
-            "|cff66ccff%s|r" % display_name,
-            _formula_material_line(recipe, names),
-            "",
-        ])
-    lines.append(
-        "将秘石和对应五件材料放入英雄标准六格，点击秘石合成。"
-    )
-    return "|n".join(lines)
-
-
 def render_recipe_loader(recipes: list[SYNTHESIS.Recipe]) -> str:
     lines = [
         "function ACS_LoadRecipeData takes nothing returns nothing",
@@ -411,27 +375,6 @@ def prepare_shop_script(
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(source, target)
-
-    globals_path = target / "g.j"
-    globals_text = globals_path.read_text(encoding="utf-8")
-    description = render_formula_quest_description(
-        active_recipes,
-        standard_names,
-    )
-    replacement = (
-        "string ACS_FORMULA_DESCRIPTION = "
-        + SYNTHESIS.jass_string(description)
-    )
-    updated, count = re.subn(
-        r"(?m)^string ACS_FORMULA_DESCRIPTION = .*$",
-        lambda _match: replacement,
-        globals_text,
-    )
-    if count != 1:
-        raise RuntimeError(
-            "classic shop formula description anchor is not unique"
-        )
-    globals_path.write_text(updated, encoding="utf-8", newline="\n")
 
     runtime_path = target / "f.j"
     runtime = runtime_path.read_text(encoding="utf-8")
@@ -882,6 +825,8 @@ def shop_script_failures(script_dir: Path) -> list[str]:
         "TT_",
         "I210",
         "A1D2",
+        "ACS_FORMULA_",
+        "CreateQuestBJ",
         "ACS_OnShopItemSold",
         "ACS_IsWorkshopShop",
         "EVENT_PLAYER_UNIT_SELL_ITEM",

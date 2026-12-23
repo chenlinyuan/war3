@@ -23,7 +23,7 @@ function FR_GetItemOfType takes unit u, integer itemId returns item
     if u == null or GetUnitTypeId(u) == 0 then
         return null
     endif
-    if FR_ITEM_ACTIVE then
+    if FR_ITEM_ACTIVE and FR_USE_EQUIPMENT_SLOTS then
         return FR_GetEquippedItemOfType(u, itemId)
     endif
     loop
@@ -420,13 +420,11 @@ function FR_SyncHiddenItemPassive takes unit u, integer abilityId, boolean enabl
     endif
 endfunction
 
-function FR_SyncItemStats takes unit u, boolean fullActive, boolean sealedActive returns nothing
+function FR_SyncItemStats takes unit u, boolean sealedActive returns nothing
     if FR_ITEM_ACTIVE then
-        call FR_SyncHiddenItemPassive(u, FR_FULL_REGEN_ABILITY, fullActive)
         call FR_SyncHiddenItemPassive(u, FR_SEALED_ATTACK_ABILITY, sealedActive)
         call FR_SyncHiddenItemPassive(u, FR_SEALED_REGEN_ABILITY, sealedActive)
     else
-        call FR_SyncHiddenItemPassive(u, FR_FULL_REGEN_ABILITY, false)
         call FR_SyncHiddenItemPassive(u, FR_SEALED_ATTACK_ABILITY, false)
         call FR_SyncHiddenItemPassive(u, FR_SEALED_REGEN_ABILITY, sealedActive)
     endif
@@ -438,7 +436,6 @@ function FR_SyncAbility takes unit u returns nothing
     local real expires
     local boolean hasFull
     local boolean hasSealed
-    local boolean fullActive
     local boolean sealedActive
     if u == null or GetUnitTypeId(u) == 0 then
         return
@@ -448,9 +445,8 @@ function FR_SyncAbility takes unit u returns nothing
     endif
     set hasFull = FR_HasFullItem(u)
     set hasSealed = FR_HasSealedItem(u)
-    set fullActive = hasFull and not hasSealed
     set sealedActive = hasSealed and not hasFull
-    call FR_SyncItemStats(u, fullActive, sealedActive)
+    call FR_SyncItemStats(u, sealedActive)
     if FR_ITEM_ACTIVE then
         return
     endif
@@ -459,6 +455,7 @@ function FR_SyncAbility takes unit u returns nothing
         if GetUnitAbilityLevel(u, FR_SPELL_ID) == 0 then
             call UnitAddAbility(u, FR_SPELL_ID)
             call UnitMakeAbilityPermanent(u, true, FR_SPELL_ID)
+            call SaveBoolean(fr_skill_grant_table, key, 0, true)
             set expires = LoadReal(fr_cooldown_table, key, 0)
             set cooldown = expires - TimerGetElapsed(fr_clock)
             if cooldown > 0.0 then
@@ -467,7 +464,7 @@ function FR_SyncAbility takes unit u returns nothing
             call FlushChildHashtable(fr_cooldown_table, key)
         endif
         call BlzUnitDisableAbility(u, FR_SPELL_ID, false, false)
-    elseif GetUnitAbilityLevel(u, FR_SPELL_ID) > 0 then
+    elseif GetUnitAbilityLevel(u, FR_SPELL_ID) > 0 and LoadBoolean(fr_skill_grant_table, key, 0) then
         set cooldown = BlzGetUnitAbilityCooldownRemaining(u, FR_SPELL_ID)
         if cooldown > 0.0 then
             call SaveReal(fr_cooldown_table, key, 0, TimerGetElapsed(fr_clock) + cooldown)
@@ -475,6 +472,7 @@ function FR_SyncAbility takes unit u returns nothing
             call FlushChildHashtable(fr_cooldown_table, key)
         endif
         call UnitRemoveAbility(u, FR_SPELL_ID)
+        call RemoveSavedBoolean(fr_skill_grant_table, key, 0)
     endif
     if sealedActive then
         if GetUnitAbilityLevel(u, FR_SEALED_SPELL_ID) == 0 then
@@ -541,8 +539,8 @@ function FR_OnItemDrop takes nothing returns nothing
     local integer key
     local real cooldown
     if not FR_ITEM_ACTIVE and u != null and it != null and GetItemTypeId(it) == FR_ITEM_ID then
-        if GetUnitAbilityLevel(u, FR_SPELL_ID) > 0 then
-            set key = GetHandleId(u)
+        set key = GetHandleId(u)
+        if GetUnitAbilityLevel(u, FR_SPELL_ID) > 0 and LoadBoolean(fr_skill_grant_table, key, 0) then
             set cooldown = BlzGetUnitAbilityCooldownRemaining(u, FR_SPELL_ID)
             if cooldown > 0.0 then
                 call SaveReal(fr_cooldown_table, key, 0, TimerGetElapsed(fr_clock) + cooldown)
@@ -550,6 +548,7 @@ function FR_OnItemDrop takes nothing returns nothing
                 call FlushChildHashtable(fr_cooldown_table, key)
             endif
             call UnitRemoveAbility(u, FR_SPELL_ID)
+            call RemoveSavedBoolean(fr_skill_grant_table, key, 0)
         endif
         set it = null
         set u = null
@@ -557,7 +556,7 @@ function FR_OnItemDrop takes nothing returns nothing
     endif
     if u != null and it != null and GetItemTypeId(it) == 'I109' then
         if FR_ITEM_ACTIVE then
-            call FR_SyncItemStats(u, false, false)
+            call FR_SyncItemStats(u, false)
         elseif GetUnitAbilityLevel(u, FR_SEALED_SPELL_ID) > 0 then
             set key = GetHandleId(u)
             set cooldown = BlzGetUnitAbilityCooldownRemaining(u, FR_SEALED_SPELL_ID)
@@ -778,7 +777,7 @@ function FR_CastStomp takes unit caster returns nothing
     local real damageFactor
     local real freeze_duration
     local integer slowLevel
-    if caster == null or not FR_HasItem(caster) then
+    if caster == null then
         set caster = null
         return
     endif
@@ -840,7 +839,7 @@ function FR_OnStompCast takes nothing returns nothing
     if GetSpellAbilityId() != FR_SPELL_ID then
         return
     endif
-    if caster == null or not FR_HasItem(caster) then
+    if caster == null then
         set caster = null
         return
     endif
@@ -864,6 +863,7 @@ function FR_Init takes nothing returns nothing
         set fr_passive_nova_table = InitHashtable()
     endif
     set fr_cooldown_table = InitHashtable()
+    set fr_skill_grant_table = InitHashtable()
     set fr_active_fx_table = InitHashtable()
     set fr_deferred_table = InitHashtable()
     set fr_clock = CreateTimer()

@@ -600,6 +600,11 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertEqual(sealed_charge["aare"], 150.0)
         self.assertEqual(sealed_charge["acdn"], 20.0)
         self.assertEqual(sealed_charge["amcs"], 60)
+        self.assertIn(
+            "冲锋距离为400+敏捷×5，最高800。",
+            sealed_charge["aub1"],
+        )
+        self.assertNotIn("敏捷×4", sealed_charge["aub1"])
         self.assertEqual(
             self.contract_entries["A192"]["old"],
             "AOws",
@@ -821,11 +826,11 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         self.assertIn(
             "function FR_SyncItemStats takes unit u, "
-            "boolean fullActive, boolean sealedActive",
+            "boolean sealedActive",
             runtime,
         )
         self.assertIn("FR_SyncHiddenItemPassive", runtime)
-        self.assertIn("integer FR_FULL_REGEN_ABILITY = 'A109'", globals_text)
+        self.assertNotIn("FR_FULL_REGEN_ABILITY", globals_text)
         self.assertIn("integer FR_SEALED_NOVA_ABILITY = 'A18A'", globals_text)
         self.assertIn(
             "boolean FR_NATIVE_PASSIVE_ONLY = false",
@@ -846,7 +851,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             globals_text,
         )
         self.assertIn(
-            "real FR_FULL_NOVA_STAT_MULT = 2.0",
+            "real FR_FULL_NOVA_STAT_MULT = 4.0",
             globals_text,
         )
         self.assertIn(
@@ -865,6 +870,11 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertIn(
             "set statDamage = I2R(GetHeroStr(caster, true)) "
             "* FR_FULL_NOVA_STAT_MULT",
+            runtime,
+        )
+        self.assertIn(
+            "call SaveBoolean(fr_passive_nova_table, "
+            "GetHandleId(t), 2, FR_HasFullItem(source))",
             runtime,
         )
         self.assertIn(
@@ -975,7 +985,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             warglaive.index("function WGL_OnCharge takes")
         ]
         self.assertIn(
-            'IssueImmediateOrder(caster, "stop")',
+            "call WGL_IssueChargeInternalStop(caster)",
             order_handler,
         )
         self.assertIn(
@@ -1079,6 +1089,106 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         for level in range(1, 8):
             self.assertEqual(values[("acdn", level)], 15.0)
             self.assertEqual(values[("amcs", level)], 100)
+
+    def test_seraph_mana_regen_uses_proven_item_fraction_field(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            ability_path = Path(temp) / "wing.w3a"
+            env = os.environ.copy()
+            env["WINGS_CONFIG"] = TALENT.WING_CONFIG
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(INJECTOR / "gen_wing.py"),
+                    str(ability_path),
+                ],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+            _version, objects, _end = DOBJ.read_objects(
+                str(ability_path)
+            )
+        config = importlib.import_module(TALENT.WING_CONFIG)
+        brilliance_id = config.ABIL["aura_brill"]
+        entry = next(
+            row for row in objects if row[2] == brilliance_id
+        )
+        self.assertEqual(entry[1], "AIrm")
+        values = {
+            (modification[0], modification[2], modification[3]):
+                modification[4]
+            for modification in entry[3]
+        }
+        self.assertAlmostEqual(values[("Imrp", 1, 1)], 3.0)
+        self.assertNotIn(("Hab1", 1, 1), values)
+        self.assertNotIn(("Hab2", 1, 2), values)
+
+    def test_seraph_visual_aura_is_zero_value_and_booked(self) -> None:
+        config_name = "wings_config_offline_template"
+        with tempfile.TemporaryDirectory() as temp:
+            ability_path = Path(temp) / "wing.w3a"
+            env = os.environ.copy()
+            env["WINGS_CONFIG"] = config_name
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(INJECTOR / "gen_wing.py"),
+                    str(ability_path),
+                ],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+            _version, objects, _end = DOBJ.read_objects(
+                str(ability_path)
+            )
+        config = importlib.import_module(config_name)
+        regen_id = config.ABIL["aura_brill"]
+        visual_id = config.ABIL["aura_brill_visual"]
+        regen = next(row for row in objects if row[2] == regen_id)
+        visual = next(row for row in objects if row[2] == visual_id)
+        book = next(
+            row for row in objects
+            if row[2] == config.ABIL["book_seraph"]
+        )
+
+        self.assertEqual(regen[1], "AIrm")
+        regen_fields = {
+            (modification[0], modification[2], modification[3]):
+                modification[4]
+            for modification in regen[3]
+        }
+        self.assertAlmostEqual(regen_fields[("Imrp", 1, 1)], 3.0)
+        self.assertNotIn(("abuf", 1, 0), regen_fields)
+
+        self.assertEqual(visual[1], "AHab")
+        visual_fields = {
+            (modification[0], modification[2], modification[3]):
+                modification[4]
+            for modification in visual[3]
+        }
+        self.assertEqual(visual_fields[("Hab1", 1, 1)], 0.0)
+        self.assertEqual(visual_fields[("Hab2", 1, 2)], 0)
+        self.assertAlmostEqual(
+            visual_fields[("aare", 1, 0)],
+            config.COMMON["aura_radius"],
+        )
+        self.assertEqual(
+            visual_fields[("abuf", 1, 0)].decode("utf-8"),
+            config.BUFFS["aura_brill"],
+        )
+        self.assertEqual(visual_fields[("aite", 0, 0)], 0)
+
+        book_fields = {
+            (modification[0], modification[2], modification[3]):
+                modification[4]
+            for modification in book[3]
+        }
+        book_abilities = book_fields[("spb1", 1, 1)].decode(
+            "utf-8"
+        ).split(",")
+        self.assertIn(regen_id, book_abilities)
+        self.assertIn(visual_id, book_abilities)
 
     def test_unseal_searches_all_supported_containers(self) -> None:
         self.assertIn(

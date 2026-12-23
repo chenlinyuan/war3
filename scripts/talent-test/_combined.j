@@ -134,10 +134,6 @@ integer SYN_STONE_ITEM_ID = 'I10F'
 integer SYN_WORKSHOP_CORE_ITEM_ID = 'I1FA'
 integer SYN_WORKSHOP_MENU_OPEN_ABILITY_ID = 'A1FA'
 integer SYN_WORKSHOP_PLANNER_UNIT_ID = 'hBF0'
-boolean SYN_FORMULA_QUEST_CREATED = false
-string SYN_FORMULA_TITLE = "SYN_FORMULA_TITLE"
-string SYN_FORMULA_DESCRIPTION = "SYN_FORMULA_DESCRIPTION"
-string SYN_FORMULA_ICON = "SYN_FORMULA_ICON"
 integer SYN_RECIPE_COUNT = 0
 integer array SYN_RECIPE_PRIORITY
 integer array SYN_RECIPE_INPUT_TOTAL
@@ -2345,7 +2341,7 @@ function TT_IsIncitingTotemItem takes integer itemId returns boolean
 endfunction
 
 function TT_IncitingTotemItemId takes unit u returns integer
-    if GetUnitAbilityLevel(u, 'T503') > 0 then
+    if GetUnitAbilityLevel(u, 'T503') > 0 or TT_InventoryCountAll(u, 'I10D') > 0 then
         return 'I10D'
     endif
     return 'I10B'
@@ -2357,7 +2353,7 @@ function TT_PlayerHasEngineeringAuthorization takes player p returns boolean
     loop
         exitwhen i >= TT_HERO_COUNT or i >= 64
         set h = TT_HEROES[i]
-        if TT_IsLiveHero(h) and GetOwningPlayer(h) == p and GetUnitAbilityLevel(h, 'T503') > 0 then
+        if TT_IsLiveHero(h) and GetOwningPlayer(h) == p and (GetUnitAbilityLevel(h, 'T503') > 0 or TT_InventoryCountAll(h, 'I10D') > 0) then
             set h = null
             return true
         endif
@@ -3361,14 +3357,6 @@ function SYN_LoadRecipeData takes nothing returns nothing
 endfunction
 // SYN_RECIPE_DATA_END
 
-function SYN_CreateFormulaQuest takes nothing returns nothing
-    if SYN_FORMULA_QUEST_CREATED then
-        return
-    endif
-    call CreateQuestBJ(bj_QUESTTYPE_OPT_DISCOVERED, SYN_FORMULA_TITLE, SYN_FORMULA_DESCRIPTION, SYN_FORMULA_ICON)
-    set SYN_FORMULA_QUEST_CREATED = true
-endfunction
-
 function SYN_OnWorkshopMenu takes nothing returns nothing
     local unit caster
     local unit planner
@@ -3607,7 +3595,6 @@ function SYN_Init takes nothing returns nothing
     set SYN_INITED = true
     set SYN_STATE_TABLE = InitHashtable()
     call SYN_LoadRecipeData()
-    call SYN_CreateFormulaQuest()
     set SYN_USE_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(SYN_USE_TRIGGER, EVENT_PLAYER_UNIT_USE_ITEM)
     call TriggerAddAction(SYN_USE_TRIGGER, function SYN_OnItemUse)
@@ -3830,7 +3817,7 @@ function TT_OnHeroRevive takes nothing returns nothing
 endfunction
 
 function TT_HasExclusiveArtifact takes unit u returns boolean
-    return TT_InventoryCountAll(u, 'I103') > 0 or TT_InventoryCountAll(u, 'I105') > 0 or TT_InventoryCountAll(u, 'I106') > 0 or TT_InventoryCountAll(u, 'I107') > 0 or TT_InventoryCountAll(u, 'I108') > 0 or TT_InventoryCountAll(u, 'I109') > 0
+    return TT_InventoryCountAll(u, 'I107') > 0 or TT_InventoryCountAll(u, 'I108') > 0 or TT_InventoryCountAll(u, 'I109') > 0
 endfunction
 
 function TT_HasSealedArtifact takes unit u returns boolean

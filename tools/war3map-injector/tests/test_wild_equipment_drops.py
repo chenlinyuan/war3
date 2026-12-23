@@ -15,6 +15,55 @@ import wild_equipment_drops as WED  # noqa: E402
 
 
 class HeroDropTuningTests(unittest.TestCase):
+    def test_raw_bundle_fingerprint_ignores_wts_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            source = Path(temp_name) / "objects.w3a"
+            data = WED.DOBJ.write_objects_bytes(
+                1,
+                [(
+                    1,
+                    "AId1",
+                    "A60U",
+                    ((
+                        "anam",
+                        3,
+                        0,
+                        0,
+                        b"TRIGSTR_1184",
+                        b"\0\0\0\0",
+                    ),),
+                )],
+                True,
+            )
+            source.write_bytes(data)
+            _version, entries, _consumed = WED.DOBJ.read_objects_bytes(
+                data,
+                True,
+                source.name,
+                with_end=True,
+            )
+            raw = WED._raw_object_source_fingerprints({
+                "w3a": source,
+            })
+
+        table, old, new, mods = entries[0]
+        expected = WED.CAMP_OBJECTS.fingerprint_record(
+            table,
+            old,
+            new,
+            mods,
+            {},
+        )
+        resolved = WED.CAMP_OBJECTS.fingerprint_record(
+            table,
+            old,
+            new,
+            mods,
+            {1184: "Resolved talent"},
+        )
+        self.assertEqual(raw["w3a"]["A60U"], {expected})
+        self.assertNotEqual(expected, resolved)
+
     def test_talent_engineering_terminal_is_not_a_random_pool_item(
         self,
     ) -> None:
@@ -313,6 +362,7 @@ class HeroDropTuningTests(unittest.TestCase):
         self.assertIn("function WED_CreateCampaignDrop", script)
         self.assertIn("call WED_CreateCampaignDrop", script)
         self.assertIn("set it = CreateItem(ident, x, y)", script)
+        self.assertNotIn("reason=hero_first_kill", script)
         self.assertNotIn(
             "WED_LOG_TIMER",
             globals_script,

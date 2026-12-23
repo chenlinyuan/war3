@@ -961,41 +961,6 @@ def artifact_recipes(recipes: list[Recipe]) -> list[Recipe]:
     return ordered
 
 
-def render_formula_quest_description(
-    recipes: list[Recipe],
-    standard_item_names: dict[str, str] | None = None,
-) -> str:
-    active = artifact_recipes(recipes)
-    lines = [
-        "|cffff8c00四翼合成公式|r",
-        "背包中没有宝库部署核心时，选中英雄后输入 |cffffcc00additem 宝库部署核心|r。",
-        "使用宝库部署核心选中宝库规划师。",
-        "在规划师的建造栏选择所需宝库并放置到空地。",
-        "在宝库购买秘石与各阶根基物品。",
-        "使用秘石继续合成中间装备。",
-        "",
-    ]
-    for recipe in active:
-        display = next(
-            name
-            for ident, name, _icon_key in WING_OUTPUT_SPECS
-            if ident == recipe.output_id
-        )
-        materials = _formula_material_line(
-            recipe,
-            standard_item_names,
-        )
-        lines.extend([
-            "|cff66ccff%s|r" % display,
-            materials,
-            "",
-        ])
-    lines.append(
-        "将秘石和对应五件材料放入英雄标准六格，点击秘石合成。"
-    )
-    return "|n".join(lines)
-
-
 def _formula_material_name(
     item_id: str,
     standard_item_names: dict[str, str] | None = None,
@@ -1302,7 +1267,6 @@ def patch_talent_script(
     *,
     enabled: bool,
     recipes: list[Recipe] | None = None,
-    standard_item_names: dict[str, str] | None = None,
 ) -> None:
     globals_path = script_dir / "g.j"
     globals_text = globals_path.read_text(encoding="utf-8")
@@ -1317,8 +1281,6 @@ def patch_talent_script(
             "talent global TT_ITEM_SYNTHESIS anchor is not unique"
         )
     if enabled:
-        if standard_item_names is None:
-            standard_item_names = load_standard_item_names()
         for name, value in MESSAGE_LITERALS.items():
             updated, count = re.subn(
                 r'(?m)^string %s = ".*"$' % re.escape(name),
@@ -1329,32 +1291,6 @@ def patch_talent_script(
                 raise ValueError(
                     "talent synthesis message anchor is not unique: "
                     + name
-                )
-        formula_values = {
-            "SYN_FORMULA_TITLE": "四翼合成公式",
-            "SYN_FORMULA_DESCRIPTION": (
-                render_formula_quest_description(
-                    recipes or [],
-                    standard_item_names,
-                )
-            ),
-            "SYN_FORMULA_ICON": (
-                r"ReplaceableTextures\CommandButtons\BTNManual2.blp"
-            ),
-        }
-        for name, value in formula_values.items():
-            replacement = "string %s = %s" % (
-                name,
-                jass_string(value),
-            )
-            updated, count = re.subn(
-                r'(?m)^string %s = ".*"$' % re.escape(name),
-                lambda _match, line=replacement: line,
-                updated,
-            )
-            if count != 1:
-                raise ValueError(
-                    "talent formula anchor is not unique: " + name
                 )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
 

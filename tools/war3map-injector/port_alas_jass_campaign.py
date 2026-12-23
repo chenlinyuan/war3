@@ -73,6 +73,7 @@ def final_pack_args(
     output: Path,
     extra_files: list[tuple[Path, str]] | None = None,
     chapters: list[str] | None = None,
+    manifest: Path | None = None,
 ) -> list[object]:
     """Pack only the chapter maps already injected by the one-pass build.
 
@@ -92,6 +93,9 @@ def final_pack_args(
         output,
         "--chapters-only",
     ]
+    if manifest is not None:
+        args.extend(["--manifest", manifest])
+        return args
     for local, internal in extra_files or []:
         args.extend([
             "--file",
@@ -100,6 +104,31 @@ def final_pack_args(
     for chapter in chapters or []:
         args.extend(["--chapter", chapter])
     return args
+
+
+def write_final_pack_manifest(
+    path: Path,
+    extra_files: list[tuple[Path, str]] | None,
+    chapters: list[str] | None,
+) -> Path:
+    """Write final-pack arguments to JSON to avoid Windows command limits."""
+    data = {
+        "version": 1,
+        "files": [
+            {
+                "source": str(Path(local).resolve()),
+                "internal": internal,
+            }
+            for local, internal in (extra_files or [])
+        ],
+        "chapters": list(chapters or []),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 def patch_campaign_imports(
@@ -290,7 +319,7 @@ def campaign_object_ids(path: Path) -> set[str]:
     archive = W.MPQArchive(str(path))
     try:
         found = set()
-        for extension in ("w3a", "w3t", "w3u", "w3h"):
+        for extension in ("w3a", "w3t", "w3u", "w3h", "w3q"):
             if not archive.read_file("war3map." + extension):
                 continue
             _version, entries = ITEM.read_objects(
@@ -752,7 +781,7 @@ def patch_source_plugin(
 
 
 def validate_extra_script(path: Path, script_dir: Path | None) -> None:
-    if script_dir is None:
+    if script_dir is None or not has_campaign_talent_cache(script_dir):
         return
     _internal, script = chapter_script(path)
     if b"function TT_Init takes nothing returns nothing" not in script:
@@ -785,11 +814,13 @@ def merge_chapter_objects(
     chapter: Path,
     work: Path,
     sources: dict[str, Path],
+    profile_name: str | None = None,
+    base: Path | None = None,
 ) -> list[tuple[Path, str]]:
     output = []
     archive = W.MPQArchive(str(chapter))
     try:
-        for extension in ("w3a", "w3t", "w3u", "w3h"):
+        for extension in ("w3a", "w3t", "w3u", "w3h", "w3q"):
             internal = "war3map." + extension
             target = archive.read_file(internal)
             source = sources.get(extension)
@@ -808,10 +839,81 @@ def merge_chapter_objects(
                 local.write_bytes(source.read_bytes())
             if extension in ("w3a", "w3t"):
                 ITEM_RULES.patch_file(local, extension)
+            if (
+                extension == "w3u"
+                and profile_name is not None
+                and base is not None
+            ):
+                data, records = CAMPAIGN_PATCHES.prepare_chapter_objects(
+                    profile_name,
+                    base,
+                    chapter.name,
+                    extension,
+                    local.read_bytes(),
+                )
+                local.write_bytes(data)
+                if records:
+                    print(
+                        "   campaign character overrides %s: %d"
+                        % (chapter.name, len(records))
+                    )
             output.append((local, internal))
     finally:
         archive.close()
     return output
+
+
+def patch_model_only_chapter(
+    chapter: Path,
+    work: Path,
+    profile_name: str | None,
+    base: Path,
+) -> None:
+    """Write one model field into a skipped cinematic without injecting scripts."""
+    if profile_name is None:
+        return
+    archive = W.MPQArchive(str(chapter))
+    try:
+        source = archive.read_file("war3map.w3u") or b""
+    finally:
+        archive.close()
+    data, records = CAMPAIGN_PATCHES.prepare_chapter_objects(
+        profile_name,
+        base,
+        chapter.name,
+        "w3u",
+        source,
+    )
+    local = work / "_obj_final" / chapter.stem / "model-only.w3u"
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_bytes(data)
+    run([
+        PY,
+        HERE / "inject_native.py",
+        chapter,
+        "--no-backup",
+        "--file",
+        "%s=war3map.w3u" % local,
+    ])
+    archive = W.MPQArchive(str(chapter))
+    try:
+        problems = CAMPAIGN_PATCHES.verify_chapter_objects(
+            profile_name,
+            archive,
+            chapter.name,
+        )
+    finally:
+        archive.close()
+    if problems:
+        raise SystemExit(
+            "%s model-only object verification failed: %s"
+            % (chapter.name, ", ".join(problems[:8]))
+        )
+    print(
+        "campaign model-only chapter %s: %d"
+        % (chapter.name, len(records)),
+        flush=True,
+    )
 
 
 def required_item_ids(config) -> set[str]:
@@ -821,6 +923,7 @@ def required_item_ids(config) -> set[str]:
     ids = set(weapon_ids.values())
     ids.add(config.HAND["item"])
     ids.update(wing["item"] for wing in config.WINGS)
+    ids.update(("I1FA", "I10B", "I10D"))
     return ids
 
 
@@ -846,10 +949,27 @@ def validate_chapter(
     config,
     campaign_loot: bool = False,
     talent_cache_counts: dict[str, int] | None = None,
+    campaign_profile: str | None = None,
 ) -> None:
     archive = W.MPQArchive(str(path))
     try:
         script = archive.read_file("war3map.j") or b""
+        if campaign_profile is not None:
+            campaign_object_problems = (
+                CAMPAIGN_PATCHES.verify_chapter_objects(
+                    campaign_profile,
+                    archive,
+                    path.name,
+                )
+            )
+            if campaign_object_problems:
+                raise SystemExit(
+                    "%s campaign object verification failed: %s"
+                    % (
+                        path.name,
+                        ", ".join(campaign_object_problems[:8]),
+                    )
+                )
         if (
             path.name.lower() == "human02.w3m"
             and KNOWN_GARITHOS_SKIP_FIX not in script
@@ -864,11 +984,19 @@ def validate_chapter(
             b"function WG_Init takes",
             b"function FR_Init takes",
             b"function WGL_Init takes",
+            b"function EEB_RobotInit takes",
         ):
             if marker not in script:
                 raise SystemExit(
                     "%s missing runtime marker %r" % (path.name, marker)
                 )
+        if (
+            b"function ACS_Init takes" not in script
+            and b"function SYN_Init takes" not in script
+        ):
+            raise SystemExit(
+                "%s missing standalone workshop runtime" % path.name
+            )
         if b"call TimerStart(t, duration, false, null)" in script:
             raise SystemExit(
                 "%s still starts a timer with a null callback"
@@ -1086,10 +1214,12 @@ def build(args: argparse.Namespace) -> int:
     extra_objects: dict[str, list[Path]] = {}
     for spec in args.extra_object:
         extension, separator, source_text = spec.partition("=")
-        if not separator or extension not in ("w3a", "w3t", "w3h", "w3u"):
+        if not separator or extension not in (
+            "w3a", "w3t", "w3h", "w3u", "w3q"
+        ):
             raise SystemExit(
                 "--extra-object must be w3a=PATH, w3t=PATH, w3h=PATH, "
-                "or w3u=PATH"
+                "w3u=PATH, or w3q=PATH"
             )
         path = Path(source_text).resolve()
         if not path.is_file():
@@ -1222,6 +1352,16 @@ def build(args: argparse.Namespace) -> int:
         print("skipped cinematic chapters:", flush=True)
         for key, reason in skipped_cinematics.items():
             print("  %s (%s)" % (key, reason), flush=True)
+    model_only_names = CAMPAIGN_PATCHES.model_only_chapters(
+        campaign_profile,
+        skipped_cinematics,
+    )
+    if model_only_names:
+        print(
+            "model-only cinematic chapters: "
+            + ", ".join(model_only_names),
+            flush=True,
+        )
     if extra_scripts:
         missing_scripts = (
             set(chapter_keys)
@@ -1239,8 +1379,24 @@ def build(args: argparse.Namespace) -> int:
         for script_dir in extra_scripts.values()
     )
 
-    run([PY, HERE / "port_wings_campaign.py", "ib",
-         "--work", work, "--config", config, "--mounts", "none"], env)
+    ib_command = [
+        PY,
+        HERE / "port_wings_campaign.py",
+        "ib",
+        "--work",
+        work,
+        "--config",
+        config,
+        "--mounts",
+        "none",
+    ]
+    for extension in ("w3a", "w3t"):
+        for path in extra_objects.get(extension, []):
+            ib_command.extend([
+                "--browser-object",
+                extension + "=" + str(path),
+            ])
+    run(ib_command, env)
     warglaive_dir = WPN.build_warglaive_module(
         work,
         weapon_ids["warglaive"],
@@ -1328,7 +1484,7 @@ def build(args: argparse.Namespace) -> int:
     combined_dir = work / "_combined_objects"
     combined_dir.mkdir(parents=True, exist_ok=True)
     combined_sources = {}
-    for extension in ("w3a", "w3t", "w3u", "w3h"):
+    for extension in ("w3a", "w3t", "w3u", "w3h", "w3q"):
         inputs = []
         if extension in ("w3a", "w3t") or (
             extension == "w3u" and extension in weapon_sources
@@ -1339,8 +1495,9 @@ def build(args: argparse.Namespace) -> int:
             "w3t": "_wing_item.w3t",
             "w3u": "_wing_unit.w3u",
             "w3h": "_wing_buff.w3h",
-        }[extension]
-        inputs.append(HERE / wing_name)
+        }.get(extension)
+        if wing_name is not None:
+            inputs.append(HERE / wing_name)
         if extension in extra_objects:
             inputs.extend(extra_objects[extension])
         if (
@@ -1348,6 +1505,8 @@ def build(args: argparse.Namespace) -> int:
             and extension in campaign_loot.object_sources
         ):
             inputs.append(campaign_loot.object_sources[extension])
+        if not inputs:
+            continue
         combined = combined_dir / ("combined." + extension)
         M.merge_files(
             str(combined), [str(path) for path in inputs]
@@ -1359,7 +1518,11 @@ def build(args: argparse.Namespace) -> int:
         print("\n[%d/%d] one-pass ALAS injection: %s"
               % (index, len(chapters), chapter_key), flush=True)
         object_payloads = merge_chapter_objects(
-            chapter, work, combined_sources
+            chapter,
+            work,
+            combined_sources,
+            campaign_profile,
+            base,
         )
         slk_patch = None
         if args.new_backpack:
@@ -1599,6 +1762,7 @@ def build(args: argparse.Namespace) -> int:
             config_module,
             campaign_loot=chapter_loot is not None,
             talent_cache_counts=talent_cache_counts,
+            campaign_profile=campaign_profile,
         )
         if slk_patch is not None:
             ABILITY_SLK.verify_archive(chapter)
@@ -1629,6 +1793,18 @@ def build(args: argparse.Namespace) -> int:
         base,
         set(skipped_cinematics),
     )
+    for name in model_only_names:
+        chapter = base / name
+        if not chapter.is_file():
+            raise SystemExit(
+                "model-only chapter is missing: " + str(chapter)
+            )
+        patch_model_only_chapter(
+            chapter,
+            work,
+            campaign_profile,
+            base,
+        )
     background_record = None
     root_patches = prepare_campaign_shared_assets(
         source,
@@ -1661,12 +1837,16 @@ def build(args: argparse.Namespace) -> int:
     title_path.parent.mkdir(parents=True, exist_ok=True)
     title_path.write_bytes(title_patch[1])
     root_patches.append((title_path, title_patch[0]))
+    pack_manifest = write_final_pack_manifest(
+        work / "final-pack-manifest.json",
+        root_patches,
+        [chapter.name for chapter in chapters] + list(model_only_names),
+    )
     run(final_pack_args(
         source,
         work,
         output,
-        root_patches,
-        [chapter.name for chapter in chapters],
+        manifest=pack_manifest,
     ))
     apply_title_header_and_verify(output, title)
     validate_campaign_shared_assets(output, campaign_shared_assets)
@@ -1674,6 +1854,7 @@ def build(args: argparse.Namespace) -> int:
         preserve_source,
         output,
         set(skipped_cinematics),
+        set(model_only_names),
     )
     digest = hashlib.sha256(output.read_bytes()).hexdigest().upper()
     print("injected chapters:", len(chapters))

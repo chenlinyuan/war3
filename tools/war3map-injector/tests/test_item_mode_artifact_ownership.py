@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import os
+import shutil
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[3]
+INJECTOR = ROOT / "tools" / "war3map-injector"
+sys.path.insert(0, str(INJECTOR))
+
+import port_item_skill_campaign as ITEM  # noqa: E402
 
 
 def _script(relative: str) -> str:
@@ -18,13 +27,70 @@ def _function(text: str, name: str) -> str:
 
 
 class ItemModeArtifactOwnershipTests(unittest.TestCase):
+    def test_frostmourne_item_mode_uses_native_regen_and_no_attack_speed(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            ITEM.patch_frostmourne_source(sources)
+            shutil.copy2(sources["w3t"], work / "merged.w3t")
+            shutil.copy2(sources["w3a"], work / "merged.w3a")
+            real_set = ITEM.set_object_mod_value
+
+            def set_supported_object(
+                path, ext, ident, field, level, column, value
+            ):
+                if (ext, ident) in (
+                    ("w3t", "I105"),
+                    ("w3a", "A105"),
+                ):
+                    return real_set(
+                        path, ext, ident, field, level, column, value
+                    )
+                return None
+
+            with mock.patch.object(
+                ITEM,
+                "set_object_mod_value",
+                side_effect=set_supported_object,
+            ):
+                ITEM.configure_equipment_ownership(
+                    work, item_active=True
+                )
+            _version, item_entries = ITEM.read_objects_from_path(
+                work / "merged.w3t", "w3t"
+            )
+            _version, ability_entries = ITEM.read_objects_from_path(
+                work / "merged.w3a", "w3a"
+            )
+
+        items = {
+            entry[2].replace("\0", ""): entry
+            for entry in item_entries
+        }
+        abilities = {
+            entry[2].replace("\0", ""): entry
+            for entry in ability_entries
+        }
+        fields = {
+            mod[0]: ITEM.decode_value(mod[4])
+            for mod in items["I105"][3]
+        }
+        self.assertEqual(fields["iabi"], "A105,A193,A108,A109")
+        self.assertEqual(fields["icid"], "A105")
+        self.assertNotIn("A106", fields["iabi"])
+        self.assertNotIn("A106", abilities)
+        self.assertNotIn("攻击速度", fields["utub"])
+        self.assertIn("150+力量×4", fields["utub"])
+
     def test_warglaive_item_mode_requires_equipment_slot(self) -> None:
         script = _script("scripts/warglaive/f.j")
         has_item = _function(script, "WGL_UnitHasItem")
         sync = _function(script, "WGL_SyncUnit")
 
         self.assertIn(
-            "if WGL_ITEM_ACTIVE then\n"
+            "if WGL_ITEM_ACTIVE and WGL_USE_EQUIPMENT_SLOTS then\n"
             "        return WGL_HasEquippedItem(u, itemId)",
             has_item,
         )
@@ -77,13 +143,15 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
         self.assertNotIn("UnitAddAbility(u, 'A113')", pickup)
         self.assertNotIn("UnitMakeAbilityPermanent(u, true, 'A113')", pickup)
 
-    def test_frostmourne_item_mode_requires_equipment_slot(self) -> None:
+    def test_frostmourne_item_mode_script_effects_require_equipment_slot(
+        self,
+    ) -> None:
         script = _script("scripts/frostmourne/f.j")
         get_item = _function(script, "FR_GetItemOfType")
         equipped = _function(script, "FR_GetEquippedItemOfType")
 
         self.assertIn(
-            "if FR_ITEM_ACTIVE then\n"
+            "if FR_ITEM_ACTIVE and FR_USE_EQUIPMENT_SLOTS then\n"
             "        return FR_GetEquippedItemOfType(u, itemId)",
             get_item,
         )
@@ -95,7 +163,7 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
         has_sealed = _function(script, "WG_HasSealedHandItem")
 
         self.assertIn(
-            "if WG_ITEM_ACTIVE then\n"
+            "if WG_ITEM_ACTIVE and WG_USE_EQUIPMENT_SLOTS then\n"
             "        set it = WG_GetEquippedItemOfType(u, WG_HAND_ITEM)",
             get_hand,
         )
@@ -108,14 +176,60 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             has_sealed,
         )
 
+    def test_no_new_backpack_item_mode_uses_normal_inventory(self) -> None:
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"ALAS_NEW_BACKPACK": "0"},
+                clear=False,
+            ),
+            tempfile.TemporaryDirectory() as temp,
+        ):
+            wing, frost, warglaive = ITEM.prepare_jass_item_scripts(
+                Path(temp),
+                ROOT / "scripts" / "wings",
+                ROOT / "scripts" / "frostmourne",
+                ROOT / "scripts" / "warglaive",
+            )
+            texts = {
+                "wing": (wing / "g.j").read_text(encoding="utf-8"),
+                "frost": (frost / "g.j").read_text(encoding="utf-8"),
+                "warglaive": (
+                    warglaive / "g.j"
+                ).read_text(encoding="utf-8"),
+            }
+
+        for key, flag in (
+            ("wing", "WG_USE_EQUIPMENT_SLOTS = false"),
+            ("frost", "FR_USE_EQUIPMENT_SLOTS = false"),
+            ("warglaive", "WGL_USE_EQUIPMENT_SLOTS = false"),
+        ):
+            self.assertIn(flag, texts[key])
+
+        with mock.patch.dict(
+            os.environ,
+            {"ALAS_NEW_BACKPACK": "1"},
+            clear=False,
+        ):
+            self.assertTrue(ITEM.selected_new_backpack())
+        with mock.patch.dict(
+            os.environ,
+            {"ALAS_NEW_BACKPACK": "0"},
+            clear=False,
+        ):
+            self.assertFalse(ITEM.selected_new_backpack())
+
     def test_hand_passives_follow_equipment_slot_immediately(self) -> None:
         script = _script("scripts/wings/f.j")
         sync = _function(script, "WG_SyncHandItemAbilities")
         event = _function(script, "WG_OnEquipmentItemEvent")
 
         self.assertIn("set enabled = WG_HasHandItem(u)", sync)
+        self.assertNotIn(
+            "BlzUnitDisableAbility(u, WG_FINGER_ABILITY",
+            sync,
+        )
         for ability in (
-            "WG_FINGER_ABILITY",
             "WG_HAND_AURA",
             "WG_HAND_SPEED",
             "WG_HAND_BASH",
@@ -164,11 +278,11 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
         ability_sync = _function(script, "FR_SyncAbility")
 
         for ability in (
-            "FR_FULL_REGEN_ABILITY",
             "FR_SEALED_ATTACK_ABILITY",
             "FR_SEALED_REGEN_ABILITY",
         ):
             self.assertIn(ability, sync)
+        self.assertNotIn("FR_FULL_REGEN_ABILITY", sync)
         self.assertIn("call UnitAddAbility(u, abilityId)", passive)
         self.assertIn("call UnitRemoveAbility(u, abilityId)", passive)
         self.assertIn(
@@ -176,7 +290,7 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             passive,
         )
         self.assertIn(
-            "call FR_SyncItemStats(u, fullActive, sealedActive)",
+            "call FR_SyncItemStats(u, sealedActive)",
             ability_sync,
         )
 

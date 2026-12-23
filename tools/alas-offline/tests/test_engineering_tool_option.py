@@ -55,7 +55,8 @@ class EngineeringToolOptionTests(unittest.TestCase):
 
         self.assertNotIn("engineering_terminal: bool", source)
         self.assertIn("self.talent_engineering", source)
-        self.assertIn("ENGINEERING_TERMINAL.build_map(", source)
+        self.assertIn("STANDALONE_ITEMS.prepare_bundle(", source)
+        self.assertNotIn("ENGINEERING_TERMINAL.build_map(", source)
         self.assertNotIn(
             "卓越工程终端天赋当前只支持 JASS 地图或战役",
             source,

@@ -13,7 +13,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 from version import APP_VERSION
 
@@ -49,12 +49,15 @@ sys.path.insert(0, str(DOCTOR))
 
 import fix_alas_campaign_names as NAMES  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
+import artifact_hotkeys as ARTIFACT_HOTKEYS  # noqa: E402
 import build_engineering_terminal as ENGINEERING_TERMINAL  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
+import _campaign_patch_registry as CAMPAIGN_PATCHES  # noqa: E402
 import chapter_file_recovery as CHAPTER_FILES  # noqa: E402
 import mpq_listfile as LISTFILE  # noqa: E402
 import port_alas_jass_campaign as JASS_CAMPAIGN  # noqa: E402
+import standalone_items as STANDALONE_ITEMS  # noqa: E402
 import unit_info as UNIT_INFO  # noqa: E402
 import universal_talents as TALENT_BUNDLE  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
@@ -69,6 +72,10 @@ Log = Callable[[str], None]
 
 EQUIPMENT_MODE_DEFAULT = "item"
 EQUIPMENT_MODE_CHOICES = ("item", "command")
+ARTIFACT_HOTKEY_DEFAULTS = dict(
+    ARTIFACT_HOTKEYS.DEFAULT_HOTKEYS
+)
+normalize_artifact_hotkeys = ARTIFACT_HOTKEYS.normalize_hotkeys
 RESOURCE_MODE_DEFAULT = ENGINEERING_TERMINAL.RESOURCE_MODE_AUTO
 RESOURCE_MODE_CHOICES = ENGINEERING_TERMINAL.RESOURCE_MODE_CHOICES
 TALENT_TREE_DEFAULT = (
@@ -80,6 +87,25 @@ PREPARED_CACHE_SCHEMA = 1
 
 class OfflineToolError(RuntimeError):
     pass
+
+
+def verify_compressed_campaign_chapters(
+    source: Path,
+    output: Path,
+    skipped_cinematics: Mapping[str, str],
+    profile_name: str | None,
+) -> None:
+    """Keep skipped chapters unchanged except plugin-owned model-only writes."""
+    model_only = CAMPAIGN_PATCHES.model_only_chapters(
+        profile_name,
+        dict(skipped_cinematics),
+    )
+    CAMP.verify_campaign_chapters(
+        source,
+        output,
+        set(skipped_cinematics),
+        set(model_only),
+    )
 
 
 LISTFILE_NAME = "(listfile)"
@@ -545,6 +571,7 @@ class BuildResult:
     ft_data: bool
     reforged_migrate: bool
     equipment_mode: str
+    artifact_hotkeys: dict[str, str]
     resource_mode: str
     game_dir: str
     remove_source_backpack_switch: bool
@@ -1367,6 +1394,7 @@ class OfflineBuilder:
         ft_data: bool = False,
         reforged_migrate: bool = False,
         equipment_mode: str = EQUIPMENT_MODE_DEFAULT,
+        artifact_hotkeys: Mapping[str, object] | None = None,
         resource_mode: str = RESOURCE_MODE_DEFAULT,
         game_dir: Path | None = None,
         remove_source_backpack_switch: bool = False,
@@ -1424,6 +1452,12 @@ class OfflineBuilder:
                 "equipment_mode must be item or command"
             )
         self.equipment_mode = equipment_mode
+        try:
+            self.artifact_hotkeys = (
+                ARTIFACT_HOTKEYS.normalize_hotkeys(artifact_hotkeys)
+            )
+        except ValueError as exc:
+            raise OfflineToolError(str(exc)) from exc
         if resource_mode not in RESOURCE_MODE_CHOICES:
             raise OfflineToolError(
                 "resource_mode must be auto, gold_lumber or gold_only"
@@ -1768,6 +1802,11 @@ class OfflineBuilder:
             "1" if self.reforged_migrate else "0"
         )
         env["ALAS_EQUIPMENT_MODE"] = self.equipment_mode
+        env["ALAS_RESOURCE_MODE"] = self.resource_mode
+        ARTIFACT_HOTKEYS.write_environment(
+            env,
+            self.artifact_hotkeys,
+        )
         if self.game_dir is not None:
             env["WC3_GAME"] = str(self.game_dir)
         env["ALAS_NEW_BACKPACK"] = "1" if self.new_backpack else "0"
@@ -2419,13 +2458,13 @@ class OfflineBuilder:
                         if item_active:
                             expected_items = {
                                 "I103": ("A100,A101,A102,W091", "A100"),
-                                "I105": ("A105,A106,A108,A109", "A105"),
+                                "I105": ("A105,A193,A108,A109", "A105"),
                                 "I106": ("A113,A110,A111,A112", "A113"),
                             }
                         else:
                             expected_items = {
                                 "I103": ("A101,A102,W091", ""),
-                                "I105": ("A106,A108,A109", ""),
+                                "I105": ("A108,A109,A193", ""),
                                 "I106": ("A110,A111,A112", ""),
                             }
                         for ident, (abilities, cooldown) in expected_items.items():
@@ -2487,6 +2526,22 @@ class OfflineBuilder:
                                 raise OfflineToolError(
                                     "%s: %s command-card position is not 2,1"
                                     % (name, ident)
+                                )
+                            actual_hotkey = fields.get("ahky", b"")
+                            if isinstance(actual_hotkey, bytes):
+                                actual_hotkey = actual_hotkey.decode(
+                                    "utf-8", "replace"
+                                )
+                            expected_hotkey = self.artifact_hotkeys[ident]
+                            if actual_hotkey != expected_hotkey:
+                                raise OfflineToolError(
+                                    "%s: %s.ahky=%r, expected %r"
+                                    % (
+                                        name,
+                                        ident,
+                                        actual_hotkey,
+                                        expected_hotkey,
+                                    )
                                 )
                         charge_fields = ability_fields.get("A113", {})
                         expected_charge_base = "ANcl"
@@ -2564,7 +2619,7 @@ class OfflineBuilder:
                             )
                         for ident in (
                             "A101", "A102", "W091",
-                            "A106", "A108", "A109",
+                            "A108", "A109",
                             "A110", "A111",
                         ):
                             passive_aite = ability_fields.get(
@@ -2887,13 +2942,13 @@ class OfflineBuilder:
             if item_active:
                 expected_items = {
                     "I103": ("A100,A101,A102,W091", "A100"),
-                    "I105": ("A105,A106,A108,A109", "A105"),
+                    "I105": ("A105,A193,A108,A109", "A105"),
                     "I106": ("A113,A110,A111,A112", "A113"),
                 }
             else:
                 expected_items = {
                     "I103": ("A101,A102,W091", ""),
-                    "I105": ("A106,A108,A109", ""),
+                    "I105": ("A108,A109,A193", ""),
                     "I106": ("A110,A111,A112", ""),
                 }
             if item_active:
@@ -3228,9 +3283,8 @@ class OfflineBuilder:
         output: Path,
         source_kind: str,
         chapters: list[str],
+        resolved_resource_mode: str | None = None,
     ) -> None:
-        if not self.talent_engineering:
-            return
         def verify_map(path: Path, label: str) -> str:
             archive = W.MPQArchive(str(path))
             try:
@@ -3277,15 +3331,17 @@ class OfflineBuilder:
                     + ", ".join(missing)
                 )
             try:
-                resolved_resource_mode = (
-                    ENGINEERING_TERMINAL.resolve_resource_mode(
+                audit_resource_mode = (
+                    resolved_resource_mode
+                    if resolved_resource_mode is not None
+                    else ENGINEERING_TERMINAL.resolve_resource_mode(
                         self.resource_mode,
                         script,
                     )
                 )
                 ENGINEERING_TERMINAL.verify_object_files(
                     files,
-                    resolved_resource_mode,
+                    audit_resource_mode,
                 )
             except Exception as exc:
                 raise OfflineToolError(
@@ -3302,7 +3358,9 @@ class OfflineBuilder:
                         label + " 卓越工程终端 Lua 脚本审计失败: "
                         + str(exc)
                     ) from exc
-            elif script.count(b"function EEB_RobotInit") != 1:
+            elif script.count(
+                b"function EEB_RobotInit takes nothing returns nothing"
+            ) != 1:
                 raise OfflineToolError(
                     label + " 卓越工程终端脚本入口数量异常"
                 )
@@ -3628,6 +3686,7 @@ class OfflineBuilder:
         skipped_cinematics: dict[str, str],
         source_kind: str,
         config: str,
+        resolved_resource_mode: str | None = None,
     ) -> list[str]:
         warnings: list[str] = []
         injected_chapters = [
@@ -3641,6 +3700,7 @@ class OfflineBuilder:
                 output,
                 source_kind,
                 injected_chapters,
+                resolved_resource_mode,
             ),
             warnings,
         )
@@ -3668,7 +3728,14 @@ class OfflineBuilder:
             ),
             warnings,
         )
-        terms = ["魔神之握", "霜之哀伤", "埃辛诺斯战刃"]
+        terms = [
+            "魔神之握",
+            "霜之哀伤",
+            "埃辛诺斯战刃",
+            "宝库部署核心",
+            "Alpha 工程终端",
+            "卓越工程终端",
+        ]
         args: list[object] = [
             self.python_executable, INJECTOR / "audit_item_catalog.py",
             "--campaign" if source_kind == "campaign" else "--map",
@@ -4095,6 +4162,7 @@ class OfflineBuilder:
             ft_data=False,
             reforged_migrate=False,
             equipment_mode="item-browser",
+            artifact_hotkeys={},
             resource_mode="not_applicable",
             game_dir=(
                 str(self.game_dir)
@@ -4355,6 +4423,17 @@ class OfflineBuilder:
                     else "普通背包 + 英雄技能"
                 )
             )
+        self.log(
+            "神器快捷键: "
+            + ", ".join(
+                "%s=%s"
+                % (
+                    ARTIFACT_HOTKEYS.LABELS[ident],
+                    self.artifact_hotkeys[ident] or "仅点击",
+                )
+                for ident in ARTIFACT_HOTKEYS.DEFAULT_HOTKEYS
+            )
+        )
         if output == source:
             raise OfflineToolError("输出不能覆盖源文件。")
         if output.exists():
@@ -4410,60 +4489,29 @@ class OfflineBuilder:
         build_source = Path(compatibility["output"])
         if compatibility.get("changed"):
             self.log("已应用源文件兼容修复: " + str(build_source))
-        if self.talent_engineering:
-            engineering_source = (
-                work / "compat" / "staged" / build_source.name
+        standalone_bundle = STANDALONE_ITEMS.prepare_bundle(
+            build_source,
+            work / "standalone-items",
+            resource_mode=self.resource_mode,
+            chapters=(
+                injected_chapters
+                if info.source_kind == "campaign"
+                else None
+            ),
+            include_workshop=not self.universal_talents,
+            include_terminal_auth=not self.talent_engineering,
+            debug_logging=self.runtime_debug_logs,
+            game_dir=self.game_dir or find_wc3_game_root(),
+        )
+        self.log(
+            "独立物品: 宝库部署核心=%s，Alpha/卓越终端=%s"
+            % (
+                "随天赋对象注入"
+                if self.universal_talents
+                else "随装备注入",
+                "随装备注入",
             )
-            try:
-                if info.source_kind == "campaign":
-                    engineering_report = (
-                        ENGINEERING_TERMINAL.build_campaign(
-                            build_source,
-                            engineering_source,
-                            self.game_dir or find_wc3_game_root(),
-                            injected_chapters,
-                            resource_mode=self.resource_mode,
-                            debug_logging=self.runtime_debug_logs,
-                        )
-                    )
-                else:
-                    engineering_report = (
-                        ENGINEERING_TERMINAL.build_map(
-                            build_source,
-                            engineering_source,
-                            self.game_dir or find_wc3_game_root(),
-                            resource_mode=self.resource_mode,
-                            debug_logging=self.runtime_debug_logs,
-                        )
-                    )
-            except Exception as exc:
-                raise OfflineToolError(
-                    "卓越工程终端对象注入失败：" + str(exc)
-                ) from exc
-            build_source = engineering_source
-            if info.source_kind == "campaign":
-                total_custom = sum(
-                    int(item["objects"]["custom_units"])
-                    for item in engineering_report["chapters"]
-                )
-                self.log(
-                    "卓越工程终端对象已注入战役: %s, chapters=%d, "
-                    "custom_units=%d"
-                    % (
-                        engineering_report["output_sha256"],
-                        len(engineering_report["chapters"]),
-                        total_custom,
-                    )
-                )
-            else:
-                self.log(
-                    "卓越工程终端对象已注入: %s, robot=%s, custom_units=%s"
-                    % (
-                        engineering_report["output_sha256"],
-                        engineering_report["objects"]["robot"],
-                        engineering_report["objects"]["custom_units"],
-                    )
-                )
+        )
         remove_source_backpack = bool(
             self.remove_source_backpack_switch
             or (
@@ -4847,6 +4895,17 @@ class OfflineBuilder:
                 "--config", config,
                 "--output", output,
             ]
+            for extension, paths in standalone_bundle["object_files"].items():
+                for path in paths:
+                    port_args.extend([
+                        "--extra-object",
+                        extension + "=" + str(path),
+                    ])
+            for script_dir in standalone_bundle["script_dirs"]:
+                port_args.extend([
+                    "--extra-script",
+                    str(script_dir),
+                ])
             if self.reforged_migrate or self.new_backpack:
                 port_args.append("--reforged-data")
             if self.new_backpack:
@@ -4897,6 +4956,23 @@ class OfflineBuilder:
                 "--output", output,
                 "--preserve-source", source,
             ]
+            standalone_manifest = (
+                STANDALONE_ITEMS.write_combined_script_manifest(
+                    work / "standalone-items" / "campaign-scripts",
+                    standalone_bundle["script_dirs"],
+                    base_manifest=talent_script_manifest,
+                )
+            )
+            campaign_args.extend([
+                "--extra-script-manifest",
+                standalone_manifest,
+            ])
+            for extension, paths in standalone_bundle["object_files"].items():
+                for path in paths:
+                    campaign_args.extend([
+                        "--extra-object",
+                        extension + "=" + str(path),
+                    ])
             if self.reforged_migrate or self.new_backpack:
                 campaign_args.append("--reforged-data")
             if self.new_backpack:
@@ -4918,8 +4994,6 @@ class OfflineBuilder:
                 ])
             if talent_bundle is not None:
                 campaign_args.extend([
-                    "--extra-script-manifest",
-                    talent_script_manifest,
                     "--suppress-source-backpack-auto",
                 ])
                 for extension, path in (
@@ -4963,6 +5037,27 @@ class OfflineBuilder:
                     "--no-deploy",
                     "--preserve-source", source,
                 ]
+                standalone_manifest = (
+                    STANDALONE_ITEMS.write_combined_script_manifest(
+                        work
+                        / "standalone-items"
+                        / "lua-campaign-scripts",
+                        standalone_bundle["script_dirs"],
+                        base_manifest=talent_script_manifest,
+                    )
+                )
+                lua_args.extend([
+                    "--extra-lua-script-manifest",
+                    standalone_manifest,
+                ])
+                for extension, paths in standalone_bundle[
+                    "object_files"
+                ].items():
+                    for path in paths:
+                        lua_args.extend([
+                            "--extra-object",
+                            extension + "=" + str(path),
+                        ])
                 if self.reforged_migrate or self.new_backpack:
                     lua_args.append("--reforged-data")
                 if self.new_backpack:
@@ -4983,10 +5078,6 @@ class OfflineBuilder:
                         campaign_drop_bundle.manifest,
                     ])
                 if talent_bundle is not None:
-                    lua_args.extend([
-                        "--extra-lua-script-manifest",
-                        talent_script_manifest,
-                    ])
                     for extension, path in (
                         ("w3a", talent_bundle.ability_object),
                         ("w3t", talent_bundle.item_object),
@@ -5081,10 +5172,11 @@ class OfflineBuilder:
 
         if info.source_kind == "campaign" and skipped_cinematics:
             try:
-                CAMP.verify_campaign_chapters(
+                verify_compressed_campaign_chapters(
                     source,
                     output,
-                    set(skipped_cinematics),
+                    skipped_cinematics,
+                    info.kk_profile,
                 )
             except Exception as exc:
                 raise OfflineToolError(
@@ -5098,6 +5190,7 @@ class OfflineBuilder:
             info.script_type, info.chapters,
             skipped_cinematics,
             info.source_kind, config,
+            standalone_bundle["resource_mode"],
         )
         self._record_timing("audits", phase_started)
         doctor_results: list[dict[str, object]] = []
@@ -5154,6 +5247,7 @@ class OfflineBuilder:
             ft_data=self.ft_data,
             reforged_migrate=self.reforged_migrate,
             equipment_mode=self.equipment_mode,
+            artifact_hotkeys=dict(self.artifact_hotkeys),
             resource_mode=self.resource_mode,
             game_dir=(
                 str(self.game_dir)

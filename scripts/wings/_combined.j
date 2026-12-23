@@ -32,6 +32,16 @@ hashtable wg_slotTable = null
 timer wg_mountTimer = null
 group wg_equipGroup = null
 timer wg_equipTimer = null
+group wg_seraphAuraGroup = null
+group wg_seraphAuraNextGroup = null
+group wg_seraphAuraRangeGroup = null
+boolean WG_USE_EQUIPMENT_SLOTS = true
+group wg_fallenGroup = null
+unit wg_fallenSource = null
+player wg_fallenPlayer = null
+real wg_fallenSourceX = 0.0
+real wg_fallenSourceY = 0.0
+boolean wg_fallenFound = false
 // --- 召唤小龙的参数 ---
 //   ⚠ 下面这段由 tools/war3map-injector/gen_jass_tables.py 从 wings_config.py 生成
 //      （summon_count / summon_cd / summon_life）。**战役里把 summon_count 设 0 就关掉召唤。**
@@ -171,6 +181,9 @@ string WG_AVATAR_MISSILE = "Abilities\\Weapons\\DemonHunterMissile\\DemonHunterM
 real WG_VAMP_RADIUS = 700.0
 real WG_VAMP_PERCENT = 0.4
 real WG_TELEPORT_RADIUS = 700.0
+integer WG_SERAPH_ITEM = 'I101'
+integer WG_SERAPH_AURA_ABILITY = 'W073'
+real WG_SERAPH_AURA_RADIUS = 700.0
 // >>> GENERATED:END g_aura_runtime <<<
 // 灰烬雷暴用的表（键都是句柄 id，天然支持多人同时放）：
 //   [计时器 id] -> [0]=单位, [1]=x, [2]=y, [3]=剩余次数（二阶落雷排程）
@@ -192,6 +205,7 @@ real wg_fingerLastY2 = 0.0
 real wg_fingerLastTX = 0.0
 real wg_fingerLastTY = 0.0
 hashtable wg_handCooldownTable = null
+hashtable wg_handSkillGrantTable = null
 
 // --- 翅膀附带效果表 (移植到别的图只改这张表) ---
 //   物品技能列表有 4 个上限(超出不生效), 所以物品里只放 主动+加速+模型;
@@ -426,7 +440,7 @@ endfunction
 
 function WG_GetHandItem takes unit u returns item
     local item it
-    if WG_ITEM_ACTIVE then
+    if WG_ITEM_ACTIVE and WG_USE_EQUIPMENT_SLOTS then
         set it = WG_GetEquippedItemOfType(u, WG_HAND_ITEM)
         if it != null then
             return it
@@ -443,7 +457,7 @@ endfunction
 function WG_HasSealedHandItem takes unit u returns boolean
     local item it
     local boolean found
-    if WG_ITEM_ACTIVE then
+    if WG_ITEM_ACTIVE and WG_USE_EQUIPMENT_SLOTS then
         set it = WG_GetEquippedItemOfType(u, 'I107')
     else
         set it = WG_GetItemOfType(u, 'I107')
@@ -473,7 +487,6 @@ function WG_SyncHandItemAbilities takes unit u returns nothing
         return
     endif
     set enabled = WG_HasHandItem(u)
-    call BlzUnitDisableAbility(u, WG_FINGER_ABILITY, not enabled, not enabled)
     call BlzUnitDisableAbility(u, WG_HAND_AURA, not enabled, not enabled)
     call BlzUnitDisableAbility(u, WG_HAND_SPEED, not enabled, not enabled)
     call BlzUnitDisableAbility(u, WG_HAND_BASH, not enabled, not enabled)
@@ -1131,7 +1144,7 @@ function WG_OnDropItem takes nothing returns nothing
 endfunction
 
 function WG_IsExclusiveArtifact takes integer itemId returns boolean
-    return itemId == 'I103' or itemId == 'I105' or itemId == 'I106' or itemId == 'I107' or itemId == 'I108' or itemId == 'I109'
+    return itemId == 'I107' or itemId == 'I108' or itemId == 'I109'
 endfunction
 
 function WG_HasOtherExclusiveArtifact takes unit u, item except returns boolean
@@ -2139,16 +2152,12 @@ function WG_HandSyncUnit takes unit u returns nothing
     set key = GetHandleId(u)
     if WG_HasHandItem(u) then
         set abilityId = WG_FingerAbilityFor(u)
-        if abilityId == WG_FINGER_ABILITY then
-            if GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
-                call UnitRemoveAbility(u, WG_SEALED_FINGER_ABILITY)
-            endif
-        elseif GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
-            call UnitRemoveAbility(u, WG_FINGER_ABILITY)
-        endif
         if GetUnitAbilityLevel(u, abilityId) == 0 then
             call UnitAddAbility(u, abilityId)
             call UnitMakeAbilityPermanent(u, true, abilityId)
+            if abilityId == WG_FINGER_ABILITY then
+                call SaveBoolean(wg_handSkillGrantTable, key, 0, true)
+            endif
             set expires = LoadReal(wg_handCooldownTable, key, 0)
             set cooldown = expires - TimerGetElapsed(wg_gameTimer)
             if cooldown > 0.0 then
@@ -2157,21 +2166,23 @@ function WG_HandSyncUnit takes unit u returns nothing
             call FlushChildHashtable(wg_handCooldownTable, key)
         endif
     else
-        set abilityId = WG_FINGER_ABILITY
-        if GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
+        set abilityId = 0
+        if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 and LoadBoolean(wg_handSkillGrantTable, key, 0) then
+            set abilityId = WG_FINGER_ABILITY
+        elseif GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
             set abilityId = WG_SEALED_FINGER_ABILITY
         endif
-        set cooldown = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
-        if cooldown > 0.0 then
-            call SaveReal(wg_handCooldownTable, key, 0, TimerGetElapsed(wg_gameTimer) + cooldown)
-        else
-            call FlushChildHashtable(wg_handCooldownTable, key)
-        endif
-        if GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
-            call UnitRemoveAbility(u, WG_FINGER_ABILITY)
-        endif
-        if GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
-            call UnitRemoveAbility(u, WG_SEALED_FINGER_ABILITY)
+        if abilityId != 0 then
+            set cooldown = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
+            if cooldown > 0.0 then
+                call SaveReal(wg_handCooldownTable, key, 0, TimerGetElapsed(wg_gameTimer) + cooldown)
+            else
+                call FlushChildHashtable(wg_handCooldownTable, key)
+            endif
+            call UnitRemoveAbility(u, abilityId)
+            if abilityId == WG_FINGER_ABILITY then
+                call RemoveSavedBoolean(wg_handSkillGrantTable, key, 0)
+            endif
         endif
     endif
 endfunction
@@ -2192,8 +2203,10 @@ function WG_OnHandItemEvent takes nothing returns nothing
         set abilityId = WG_FINGER_ABILITY
         if GetItemTypeId(it) == 'I107' then
             set abilityId = WG_SEALED_FINGER_ABILITY
+        elseif not LoadBoolean(wg_handSkillGrantTable, GetHandleId(u), 0) then
+            set abilityId = 0
         endif
-        if GetUnitAbilityLevel(u, abilityId) > 0 then
+        if abilityId != 0 and GetUnitAbilityLevel(u, abilityId) > 0 then
             set key = GetHandleId(u)
             set cooldown = BlzGetUnitAbilityCooldownRemaining(u, abilityId)
             if cooldown > 0.0 then
@@ -2202,10 +2215,8 @@ function WG_OnHandItemEvent takes nothing returns nothing
                 call FlushChildHashtable(wg_handCooldownTable, key)
             endif
             call UnitRemoveAbility(u, abilityId)
-            if abilityId == WG_FINGER_ABILITY and GetUnitAbilityLevel(u, WG_SEALED_FINGER_ABILITY) > 0 then
-                call UnitRemoveAbility(u, WG_SEALED_FINGER_ABILITY)
-            elseif abilityId == WG_SEALED_FINGER_ABILITY and GetUnitAbilityLevel(u, WG_FINGER_ABILITY) > 0 then
-                call UnitRemoveAbility(u, WG_FINGER_ABILITY)
+            if abilityId == WG_FINGER_ABILITY then
+                call RemoveSavedBoolean(wg_handSkillGrantTable, key, 0)
             endif
         endif
         set it = null
@@ -2304,7 +2315,7 @@ function WG_OnFinger takes nothing returns nothing
         set target = null
         return
     endif
-    if not WG_HasHandItem(caster) then
+    if abilityId == WG_SEALED_FINGER_ABILITY and not WG_HasSealedHandItem(caster) then
         set caster = null
         set target = null
         return
@@ -2472,19 +2483,139 @@ function WG_TrackEquipmentUnit takes unit u returns nothing
     endif
 endfunction
 
+function WG_SyncFallenHolder takes unit u returns nothing
+    if wg_fallenGroup == null then
+        set wg_fallenGroup = CreateGroup()
+    endif
+    if u == null then
+        return
+    endif
+    if GetUnitTypeId(u) == 0 then
+        if IsUnitInGroup(u, wg_fallenGroup) then
+            call GroupRemoveUnit(wg_fallenGroup, u)
+        endif
+        return
+    endif
+    if WG_HasItemOfType(u, WG_FALLEN_ITEM) then
+        if not IsUnitInGroup(u, wg_fallenGroup) then
+            call GroupAddUnit(wg_fallenGroup, u)
+        endif
+    elseif IsUnitInGroup(u, wg_fallenGroup) then
+        call GroupRemoveUnit(wg_fallenGroup, u)
+    endif
+endfunction
+
+function WG_IsSeraphAuraTarget takes unit source, unit target returns boolean
+    local player owner
+    if source == null or target == null then
+        return false
+    endif
+    if GetUnitTypeId(target) == 0 or GetWidgetLife(target) <= 0.405 or IsUnitType(target, UNIT_TYPE_DEAD) then
+        return false
+    endif
+    if IsUnitType(target, UNIT_TYPE_STRUCTURE) then
+        return false
+    endif
+    set owner = GetOwningPlayer(source)
+    if owner == null then
+        return false
+    endif
+    return IsUnitAlly(target, owner)
+endfunction
+
+function WG_ApplySeraphAuraAbility takes unit u, boolean enabled returns nothing
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    // 持有者自己的 W081 会直接授予 W073；只有队友才需要脚本补挂。
+    if WG_HasItemOfType(u, WG_SERAPH_ITEM) then
+        return
+    endif
+    if enabled then
+        if GetUnitAbilityLevel(u, WG_SERAPH_AURA_ABILITY) == 0 then
+            call UnitAddAbility(u, WG_SERAPH_AURA_ABILITY)
+            call UnitMakeAbilityPermanent(u, true, WG_SERAPH_AURA_ABILITY)
+        endif
+        if GetUnitAbilityLevel(u, WG_SERAPH_AURA_ABILITY) > 0 then
+            call BlzUnitHideAbility(u, WG_SERAPH_AURA_ABILITY, true)
+        endif
+    elseif GetUnitAbilityLevel(u, WG_SERAPH_AURA_ABILITY) > 0 then
+        call UnitMakeAbilityPermanent(u, false, WG_SERAPH_AURA_ABILITY)
+        call UnitRemoveAbility(u, WG_SERAPH_AURA_ABILITY)
+    endif
+endfunction
+
+function WG_CollectSeraphAura takes nothing returns nothing
+    local unit holder = GetEnumUnit()
+    local unit target
+    if holder == null or GetUnitTypeId(holder) == 0 or not IsUnitType(holder, UNIT_TYPE_HERO) then
+        set holder = null
+        return
+    endif
+    if not WG_HasItemOfType(holder, WG_SERAPH_ITEM) then
+        set holder = null
+        return
+    endif
+    call GroupAddUnit(wg_seraphAuraNextGroup, holder)
+    call GroupClear(wg_seraphAuraRangeGroup)
+    call GroupEnumUnitsInRange(wg_seraphAuraRangeGroup, GetUnitX(holder), GetUnitY(holder), WG_SERAPH_AURA_RADIUS, null)
+    loop
+        set target = FirstOfGroup(wg_seraphAuraRangeGroup)
+        exitwhen target == null
+        call GroupRemoveUnit(wg_seraphAuraRangeGroup, target)
+        if WG_IsSeraphAuraTarget(holder, target) then
+            call GroupAddUnit(wg_seraphAuraNextGroup, target)
+        endif
+    endloop
+    set target = null
+    set holder = null
+endfunction
+
+function WG_ApplySeraphAuraUnit takes nothing returns nothing
+    call WG_ApplySeraphAuraAbility(GetEnumUnit(), true)
+endfunction
+
+// 只遍历 wg_equipGroup 中实际持有炽天使之翼的英雄，并复用现有1秒装备同步。
+function WG_SyncSeraphAura takes nothing returns nothing
+    local unit target
+    if wg_seraphAuraGroup == null or wg_seraphAuraNextGroup == null or wg_seraphAuraRangeGroup == null then
+        return
+    endif
+    call GroupClear(wg_seraphAuraNextGroup)
+    if wg_equipGroup != null then
+        call ForGroup(wg_equipGroup, function WG_CollectSeraphAura)
+    endif
+    loop
+        set target = FirstOfGroup(wg_seraphAuraGroup)
+        exitwhen target == null
+        call GroupRemoveUnit(wg_seraphAuraGroup, target)
+        if GetUnitTypeId(target) != 0 and not IsUnitInGroup(target, wg_seraphAuraNextGroup) and not WG_HasItemOfType(target, WG_SERAPH_ITEM) then
+            call WG_ApplySeraphAuraAbility(target, false)
+        endif
+    endloop
+    call GroupAddGroup(wg_seraphAuraGroup, wg_seraphAuraNextGroup)
+    call GroupClear(wg_seraphAuraNextGroup)
+    call ForGroup(wg_seraphAuraGroup, function WG_ApplySeraphAuraUnit)
+    set target = null
+endfunction
+
 function WG_OnEquipmentItemEvent takes nothing returns nothing
     local unit u = GetTriggerUnit()
+    call WG_SyncFallenHolder(u)
     if u != null and GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_HERO) then
         call WG_SyncHandItemAbilities(u)
         call WG_TrackEquipmentUnit(u)
         call WG_SyncUnit(u)
+        call WG_SyncSeraphAura()
         call TriggerSleepAction(0.05)
         if u != null and GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_HERO) then
             call WG_SyncHandItemAbilities(u)
             call WG_TrackEquipmentUnit(u)
             call WG_SyncUnit(u)
+            call WG_SyncSeraphAura()
         endif
     endif
+    call WG_SyncFallenHolder(u)
     set u = null
 endfunction
 
@@ -2499,6 +2630,7 @@ function WG_WingSync takes nothing returns nothing
         if GetUnitTypeId(u) != 0 then
             call WG_SyncHandItemAbilities(u)
             call WG_SyncUnit(u)
+            call WG_SyncFallenHolder(u)
         endif
         if WG_HasManagedEquipment(u) then
             call GroupAddUnit(nextGroup, u)
@@ -2506,6 +2638,7 @@ function WG_WingSync takes nothing returns nothing
     endloop
     call GroupAddGroup(nextGroup, wg_equipGroup)
     call DestroyGroup(nextGroup)
+    call WG_SyncSeraphAura()
     if FirstOfGroup(wg_equipGroup) == null then
         call PauseTimer(GetExpiredTimer())
     endif
@@ -2514,7 +2647,10 @@ function WG_WingSync takes nothing returns nothing
 endfunction
 
 function WG_TrackInitialEquipmentUnit takes nothing returns nothing
-    call WG_TrackEquipmentUnit(GetEnumUnit())
+    local unit u = GetEnumUnit()
+    call WG_TrackEquipmentUnit(u)
+    call WG_SyncFallenHolder(u)
+    set u = null
 endfunction
 
 //============================================================================
@@ -3183,44 +3319,68 @@ endfunction
 //============================================================================
 // Fallen wing: ranged lifesteal supplement and instant mass teleport
 //============================================================================
+function WG_FallenAuraCandidate takes nothing returns nothing
+    local unit u = GetEnumUnit()
+    local real dx
+    local real dy
+    if wg_fallenFound or u == null or u == wg_fallenSource then
+        set u = null
+        return
+    endif
+    if GetWidgetLife(u) <= 0.405 or not IsUnitAlly(u, wg_fallenPlayer) then
+        set u = null
+        return
+    endif
+    if not WG_HasItemOfType(u, WG_FALLEN_ITEM) then
+        set u = null
+        return
+    endif
+    set dx = GetUnitX(u) - wg_fallenSourceX
+    set dy = GetUnitY(u) - wg_fallenSourceY
+    if dx * dx + dy * dy <= WG_VAMP_RADIUS * WG_VAMP_RADIUS then
+        set wg_fallenFound = true
+    endif
+    set u = null
+endfunction
+
 function WG_HasFallenAuraNear takes unit source returns boolean
-    local player p
-    local real cx
-    local real cy
-    local group g
-    local unit u
-    local boolean found = false
-    if source == null or GetUnitTypeId(source) == 0 then
+    local boolean found
+    if source == null or GetUnitTypeId(source) == 0 or wg_fallenGroup == null then
+        return false
+    endif
+    if BlzGroupGetSize(wg_fallenGroup) <= 0 then
         return false
     endif
     if WG_HasItemOfType(source, WG_FALLEN_ITEM) then
         return true
     endif
-    set p = GetOwningPlayer(source)
-    set cx = GetUnitX(source)
-    set cy = GetUnitY(source)
-    set g = CreateGroup()
-    call GroupEnumUnitsInRange(g, cx, cy, WG_VAMP_RADIUS, null)
-    loop
-        set u = FirstOfGroup(g)
-        exitwhen u == null or found
-        if u != source and GetWidgetLife(u) > 0.405 and IsUnitAlly(u, p) and WG_HasItemOfType(u, WG_FALLEN_ITEM) then
-            set found = true
-        endif
-        call GroupRemoveUnit(g, u)
-    endloop
-    call DestroyGroup(g)
-    set g = null
-    set u = null
+    set wg_fallenSource = source
+    set wg_fallenPlayer = GetOwningPlayer(source)
+    set wg_fallenSourceX = GetUnitX(source)
+    set wg_fallenSourceY = GetUnitY(source)
+    set wg_fallenFound = false
+    call ForGroup(wg_fallenGroup, function WG_FallenAuraCandidate)
+    set found = wg_fallenFound
+    set wg_fallenSource = null
+    set wg_fallenPlayer = null
+    set wg_fallenSourceX = 0.0
+    set wg_fallenSourceY = 0.0
+    set wg_fallenFound = false
     return found
 endfunction
 
 function WG_OnRangedVamp takes nothing returns nothing
-    local unit attacker = GetEventDamageSource()
-    local unit victim = BlzGetEventDamageTarget()
-    local real dmg = GetEventDamage()
+    local unit attacker
+    local unit victim
+    local real dmg
     local real life
     local real maxLife
+    if wg_fallenGroup == null or BlzGroupGetSize(wg_fallenGroup) <= 0 then
+        return
+    endif
+    set attacker = GetEventDamageSource()
+    set victim = BlzGetEventDamageTarget()
+    set dmg = GetEventDamage()
     if attacker == null or GetUnitTypeId(attacker) == 0 then
         set attacker = null
         set victim = null
@@ -3274,6 +3434,7 @@ function WG_RegisterTriggers takes nothing returns nothing
     call TriggerAddAction(t, function WG_OnDropItem)
     set t = null
     set wg_handCooldownTable = InitHashtable()
+    set wg_handSkillGrantTable = InitHashtable()
     set t = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(t, EVENT_PLAYER_UNIT_PICKUP_ITEM)
     call TriggerAddAction(t, function WG_OnHandItemEvent)
@@ -3333,6 +3494,10 @@ function WG_RegisterTriggers takes nothing returns nothing
     call PauseTimer(wg_mountTimer)
     // 翅膀对账只遍历装备了翅膀/阿克蒙德之手的英雄；空闲时暂停。
     set wg_equipGroup = CreateGroup()
+    set wg_fallenGroup = CreateGroup()
+    set wg_seraphAuraGroup = CreateGroup()
+    set wg_seraphAuraNextGroup = CreateGroup()
+    set wg_seraphAuraRangeGroup = CreateGroup()
     set wg_equipTimer = CreateTimer()
     call TimerStart(wg_equipTimer, 1.0, true, function WG_WingSync)
     call PauseTimer(wg_equipTimer)

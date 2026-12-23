@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import struct
 import sys
 import tempfile
@@ -16,6 +17,7 @@ sys.path.insert(0, str(DOCTOR))
 import port_alas_jass_campaign as CAMPAIGN  # noqa: E402
 import port_alas_jass_map as MAP  # noqa: E402
 import port_wings_campaign as PACK  # noqa: E402
+import inject_native as NATIVE  # noqa: E402
 
 
 class AlasJassCampaignPackTests(unittest.TestCase):
@@ -136,6 +138,90 @@ class AlasJassCampaignPackTests(unittest.TestCase):
         self.assertIn("chapter1.w3x", values)
         self.assertIn("chapter2.w3x", values)
 
+    def test_final_pack_manifest_replaces_expanded_arguments(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            manifest = CAMPAIGN.write_final_pack_manifest(
+                root / "final-pack-manifest.json",
+                [
+                    (root / "root one.blp", r"Objects\One.blp"),
+                    (root / "root two.blp", r"Objects\Two.blp"),
+                ],
+                ["chapter1.w3x", "chapter2.w3x"],
+            )
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            args = CAMPAIGN.final_pack_args(
+                Path("source.w3n"),
+                root,
+                Path("output.w3n"),
+                manifest=manifest,
+            )
+
+        values = [str(value) for value in args]
+        self.assertEqual(data["version"], 1)
+        self.assertEqual(len(data["files"]), 2)
+        self.assertEqual(data["chapters"], ["chapter1.w3x", "chapter2.w3x"])
+        self.assertEqual(values.count("--file"), 0)
+        self.assertEqual(values.count("--chapter"), 0)
+        self.assertEqual(values.count("--manifest"), 1)
+        self.assertIn(str(manifest), values)
+
+    def test_campaign_pipeline_passes_final_pack_manifest(self) -> None:
+        source = (
+            INJECTOR / "port_alas_jass_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "pack_manifest = write_final_pack_manifest(",
+            source,
+        )
+        self.assertIn('"final-pack-manifest.json"', source)
+        self.assertIn("manifest=pack_manifest", source)
+
+    def test_extra_script_without_talent_marker_skips_talent_check(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            script_dir = Path(temp_name)
+            (script_dir / "f.j").write_text(
+                "function EEB_RobotInit takes nothing returns nothing\n"
+                "endfunction\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(
+                CAMPAIGN,
+                "chapter_script",
+                return_value=("war3map.j", b"function main takes nothing returns nothing\n"),
+            ):
+                CAMPAIGN.validate_extra_script(
+                    Path("chapter.w3x"),
+                    script_dir,
+                )
+
+    def test_talent_extra_script_still_requires_talent_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            script_dir = Path(temp_name)
+            (script_dir / "f.j").write_text(
+                "function TT_CampaignNormalizeUnitForStore takes unit u returns nothing\n"
+                "endfunction\n",
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.object(
+                    CAMPAIGN,
+                    "chapter_script",
+                    return_value=("war3map.j", b"function main takes nothing returns nothing\n"),
+                ),
+                self.assertRaisesRegex(
+                    SystemExit,
+                    "missing the universal talent entry",
+                ),
+            ):
+                CAMPAIGN.validate_extra_script(
+                    Path("chapter.w3x"),
+                    script_dir,
+                )
+
     def test_pack_chapter_selection_rejects_unknown_names(self) -> None:
         chapters = {
             "one.w3x": Path("one.w3x"),
@@ -163,6 +249,53 @@ class AlasJassCampaignPackTests(unittest.TestCase):
             'for spec in getattr(a, "extra_file", []):',
             source,
         )
+        self.assertIn(
+            'manifest_files, manifest_chapters = load_pack_manifest(',
+            source,
+        )
+
+    def test_pack_manifest_loads_files_and_chapters(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            manifest = root / "manifest.json"
+            manifest.write_text(
+                json.dumps({
+                    "version": 1,
+                    "files": [{
+                        "source": str(root / "asset.blp"),
+                        "internal": r"Objects\Asset.blp",
+                    }],
+                    "chapters": ["chapter1.w3x"],
+                }),
+                encoding="utf-8",
+            )
+
+            files, chapters = PACK.load_pack_manifest(manifest)
+
+        self.assertEqual(
+            files,
+            [(str((root / "asset.blp").resolve()), r"Objects\Asset.blp")],
+        )
+        self.assertEqual(chapters, ["chapter1.w3x"])
+
+    def test_pack_and_native_manifests_round_trip(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            source = root / "asset one.blp"
+            source.write_bytes(b"asset")
+            manifest = PACK.write_inject_native_manifest(
+                root / "inject-manifest.json",
+                [(str(source), r"Objects\Asset One.blp")],
+                ["chapter1.w3x"],
+            )
+
+            files, store = NATIVE.load_inject_manifest(manifest)
+
+        self.assertEqual(
+            files,
+            [(str(source.resolve()), r"Objects\Asset One.blp")],
+        )
+        self.assertEqual(store, ["chapter1.w3x"])
 
     def test_campaign_import_patch_preserves_existing_and_adds_once(self) -> None:
         original = (

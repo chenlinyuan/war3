@@ -11,6 +11,14 @@ trigger TT_DAMAGE_TRIGGER = null
 trigger TT_LEVEL_TRIGGER = null
 trigger TT_SKILL_TRIGGER = null
 trigger TT_PANEL_TRIGGER = null
+trigger TT_SWITCH_DIALOG_TRIGGER = null
+dialog array TT_SWITCH_DIALOG
+button array TT_SWITCH_BTN_COMMON
+button array TT_SWITCH_BTN_ILLIDAN
+button array TT_SWITCH_BTN_AGILITY
+button array TT_SWITCH_BTN_CONFIRM
+button array TT_SWITCH_BTN_CANCEL
+integer array TT_SWITCH_PENDING
 trigger TT_DEATH_TRIGGER = null
 trigger TT_REVIVE_TRIGGER = null
 trigger TT_ARTIFACT_USE_TRIGGER = null
@@ -25,12 +33,15 @@ group TT_DH_GROUP = null
 boolean TT_INITED = false
 boolean TT_START_READY = false
 boolean TT_MELEE_HERO_TALENTS = false
+boolean TT_TREE_SWITCH_COMMANDS = false
+boolean TT_AGILITY_TALENT_TREE = false
 boolean TT_ARTIFACT_CONTRACT = false
 boolean TT_REPLACEMENT_ACTIVE = false
 boolean TT_REPLACEMENT_WAS_SELECTED = false
 unit TT_REPLACEMENT_OLD = null
 unit TT_REPLACEMENT_NEW = null
 integer TT_REPLACEMENT_INDEX = -1
+integer TT_REPLACEMENT_TREE_KIND = 0
 item array TT_REPLACEMENT_BAG_ITEMS
 item array TT_REPLACEMENT_EQUIPMENT_ITEMS
 integer TT_HERO_COUNT = 0
@@ -50,6 +61,8 @@ integer array TT_LEVEL_REQ
 integer array TT_TALENT_MASK
 integer array TT_EARNED_POINTS
 integer array TT_TALENT_MASTER_LEVEL
+integer array TT_TREE_KIND
+boolean array TT_TREE_KIND_SET
 integer array TT_AWARDED_MASK
 integer array TT_UNSPENT_POINTS
 integer array TT_SELECTED_TIER_COUNT
@@ -60,6 +73,7 @@ boolean array TT_CAMPAIGN_NATIVE_POINTS_PENDING
 boolean array TT_CAMPAIGN_RESTORED_POINTS_UNKNOWN
 boolean TT_CAMPAIGN_STORE_RESULT = false
 boolean TT_CAMPAIGN_SAVE_RESULT = false
+string TT_CAMPAIGN_SNAPSHOT_SECTION = "ALAS_TALENT_SNAPSHOT_V2"
 gamecache TT_CAMPAIGN_AUDIT_CACHE = null
 integer TT_CAMPAIGN_AUDIT_COUNT = 0
 string array TT_CAMPAIGN_AUDIT_MISSIONS
@@ -81,6 +95,7 @@ integer TT_ARTIFACT_CONTAINER = 0
 integer TT_ARTIFACT_SLOT = 0
 integer TT_TALENT_RETRAIN_ITEM_ID = 'I210'
 boolean array TT_CAMPAIGN_UI_REBUILD_PENDING
+boolean array TT_TALENT_UI_PRIMING
 unit array TT_DH_MB_TARGET
 real array TT_DH_MB_TARGET_MANA
 boolean array TT_DH_MB_PENDING
@@ -114,6 +129,9 @@ timer TT_POINT_TIMER = null
 integer TT_CAMPAIGN_CHAPTER = 1
 integer TT_MAX_LEVEL = 10
 integer TT_POINT_COUNT = 6
+integer TT_TREE_KIND_COMMON = 0
+integer TT_TREE_KIND_ILLIDAN = 1
+integer TT_TREE_KIND_AGILITY = 2
 integer TT_LOG_SIZE = 1024
 integer TT_LOG_COUNT = 0
 integer TT_LOG_NEXT = 0
@@ -157,7 +175,6 @@ string SYN_MSG_WING_SUCCESS = "SYN_MSG_WING_SUCCESS"
 string SYN_MSG_FAILED = "SYN_MSG_FAILED"
 string SYN_MSG_NO_MATCH = "SYN_MSG_NO_MATCH"
 
-endglobals
 function TT_IsLiveHero takes unit u returns boolean
     if u == null or GetUnitTypeId(u) == 0 then
         return false
@@ -380,7 +397,7 @@ function TT_CampaignAuditRestoreProbe takes gamecache cache, string missionKey, 
     local boolean snapshotStored = false
     if cache != null then
         set stored = HaveStoredUnit(cache, missionKey, key)
-        set snapshotStored = HaveStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", missionKey + ":" + key + ":v")
+        set snapshotStored = HaveStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, missionKey + ":" + key + ":v") and HaveStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, missionKey + ":" + key + ":tree")
     endif
     call TT_LogAppend("event=CAMPAIGN_RESTORE_PROBE mission=" + missionKey + " key=" + key + " cache=" + I2S(GetHandleId(cache)) + " stored=" + TT_CampaignAuditBool(stored) + " snapshot=" + TT_CampaignAuditBool(snapshotStored))
     call TT_LogFlush()
@@ -412,13 +429,68 @@ function TT_DemonHunterTalentId takes integer heroIndex returns integer
     return 'QD00' + (heroIndex / 10) * 256 + (heroIndex - (heroIndex / 10) * 10)
 endfunction
 
+function TT_AgilityTalentId takes integer heroIndex returns integer
+    return 'QX00' + (heroIndex / 10) * 256 + (heroIndex - (heroIndex / 10) * 10)
+endfunction
+
+function TT_AgilityBackpackId takes integer heroIndex returns integer
+    return 'Y000' + (heroIndex / 10) * 256 + (heroIndex - (heroIndex / 10) * 10)
+endfunction
+
 function TT_IsDemonHunter takes unit u returns boolean
     local integer unitTypeId = GetUnitTypeId(u)
     return unitTypeId == 'Edem' or unitTypeId == 'Edmm'
 endfunction
 
-function TT_UnitTalentId takes unit u, integer heroIndex returns integer
+function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
+    local integer slot = 0
+    local item it
+    if heroIndex >= 0 and heroIndex < 64 and TT_TREE_KIND_SET[heroIndex] then
+        return TT_TREE_KIND[heroIndex]
+    endif
+    if TT_AGILITY_TALENT_TREE and heroIndex >= 0 then
+        if GetUnitAbilityLevel(u, TT_AgilityTalentId(heroIndex)) > 0 then
+            return TT_TREE_KIND_AGILITY
+        endif
+        loop
+            exitwhen slot > 5
+            set it = UnitItemInSlot(u, slot)
+            if it != null and GetItemTypeId(it) == TT_AgilityBackpackId(heroIndex) then
+                set it = null
+                return TT_TREE_KIND_AGILITY
+            endif
+            set slot = slot + 1
+        endloop
+        set it = null
+    endif
+    if TT_MELEE_HERO_TALENTS and heroIndex >= 0 then
+        if GetUnitAbilityLevel(u, TT_DemonHunterTalentId(heroIndex)) > 0 then
+            return TT_TREE_KIND_ILLIDAN
+        endif
+    endif
+    if heroIndex >= 0 then
+        if GetUnitAbilityLevel(u, TT_TalentId(heroIndex)) > 0 then
+            return TT_TREE_KIND_COMMON
+        endif
+    endif
     if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
+        return TT_TREE_KIND_ILLIDAN
+    endif
+    return TT_TREE_KIND_COMMON
+endfunction
+
+function TT_UnitUsesAgilityTree takes unit u, integer heroIndex returns boolean
+    return TT_AGILITY_TALENT_TREE and heroIndex >= 0 and TT_UnitTalentTree(u, heroIndex) == TT_TREE_KIND_AGILITY
+endfunction
+
+function TT_UnitUsesDemonHunterTree takes unit u, integer heroIndex returns boolean
+    return TT_MELEE_HERO_TALENTS and heroIndex >= 0 and TT_UnitTalentTree(u, heroIndex) == TT_TREE_KIND_ILLIDAN
+endfunction
+
+function TT_UnitTalentId takes unit u, integer heroIndex returns integer
+    if TT_UnitUsesAgilityTree(u, heroIndex) then
+        return TT_AgilityTalentId(heroIndex)
+    elseif TT_UnitUsesDemonHunterTree(u, heroIndex) then
         return TT_DemonHunterTalentId(heroIndex)
     endif
     return TT_TalentId(heroIndex)
@@ -437,8 +509,16 @@ function TT_BackpackId takes integer heroIndex returns integer
     return 'Z000' + (heroIndex / 10) * 256 + (heroIndex - (heroIndex / 10) * 10)
 endfunction
 
+function TT_TalentBackpackId takes unit u, integer heroIndex returns integer
+    if TT_UnitUsesAgilityTree(u, heroIndex) then
+        return TT_AgilityBackpackId(heroIndex)
+    endif
+    return TT_BackpackId(heroIndex)
+endfunction
+
 function TT_SavedBackpackIndex takes unit u returns integer
     local integer heroIndex = 0
+    local integer itemId = 0
     local integer slot = 0
     local item it
     loop
@@ -448,7 +528,8 @@ function TT_SavedBackpackIndex takes unit u returns integer
             exitwhen slot > 5
             set it = UnitItemInSlot(u, slot)
             if it != null then
-                if GetItemTypeId(it) == TT_BackpackId(heroIndex) then
+                set itemId = GetItemTypeId(it)
+                if itemId == TT_BackpackId(heroIndex) or itemId == TT_AgilityBackpackId(heroIndex) then
                     set it = null
                     return heroIndex
                 endif
@@ -473,6 +554,10 @@ function TT_RegisterHeroCore takes unit u, boolean allowNew returns integer
     loop
         exitwhen i >= TT_HERO_COUNT
         if TT_HEROES[i] == u then
+            if not TT_TREE_KIND_SET[i] then
+                set TT_TREE_KIND[i] = TT_UnitTalentTree(u, i)
+                set TT_TREE_KIND_SET[i] = true
+            endif
             return i
         endif
         if TT_HEROES[i] != null and GetUnitTypeId(TT_HEROES[i]) == 0 then
@@ -480,6 +565,7 @@ function TT_RegisterHeroCore takes unit u, boolean allowNew returns integer
             set TT_BACKPACK_ATTEMPTED[i] = false
             set TT_POINT_GRANT_FAILED[i] = false
             set TT_POINT_GRANT_FAILED_LEVEL[i] = 0
+            set TT_TREE_KIND_SET[i] = false
         endif
         set i = i + 1
     endloop
@@ -489,6 +575,8 @@ function TT_RegisterHeroCore takes unit u, boolean allowNew returns integer
         set TT_BACKPACK_ATTEMPTED[savedIndex] = true
         set TT_POINT_GRANT_FAILED[savedIndex] = false
         set TT_POINT_GRANT_FAILED_LEVEL[savedIndex] = 0
+        set TT_TREE_KIND[savedIndex] = TT_UnitTalentTree(u, savedIndex)
+        set TT_TREE_KIND_SET[savedIndex] = true
         if TT_HERO_COUNT <= savedIndex then
             set TT_HERO_COUNT = savedIndex + 1
         endif
@@ -505,6 +593,8 @@ function TT_RegisterHeroCore takes unit u, boolean allowNew returns integer
             set TT_BACKPACK_ATTEMPTED[i] = false
             set TT_POINT_GRANT_FAILED[i] = false
             set TT_POINT_GRANT_FAILED_LEVEL[i] = 0
+            set TT_TREE_KIND[i] = TT_UnitTalentTree(u, i)
+            set TT_TREE_KIND_SET[i] = true
             if TT_HERO_COUNT <= i then
                 set TT_HERO_COUNT = i + 1
             endif
@@ -630,21 +720,25 @@ endfunction
 
 function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
     local integer i = 0
-    local integer desiredId = TT_BackpackId(heroIndex)
+    local integer desiredId = TT_TalentBackpackId(u, heroIndex)
+    local integer itemId = 0
+    local integer oldSlot = -1
     local item it
     local item oldBag = null
+    local boolean added = false
     loop
         exitwhen i > 5
         set it = UnitItemInSlot(u, i)
         if it != null then
-            if GetItemTypeId(it) == desiredId then
+            set itemId = GetItemTypeId(it)
+            if itemId == desiredId then
                 set TT_BACKPACK_ATTEMPTED[heroIndex] = true
                 set it = null
                 return true
             endif
-            if GetItemTypeId(it) == 'B30B' then
-                set oldBag = UnitRemoveItemFromSlot(u, i)
-                set it = null
+            if oldBag == null and (itemId == 'B30B' or itemId == TT_BackpackId(heroIndex) or itemId == TT_AgilityBackpackId(heroIndex)) then
+                set oldBag = it
+                set oldSlot = i
             endif
         endif
         set i = i + 1
@@ -656,8 +750,15 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
         call TT_LogFlushNow()
         return false
     endif
-    set it = UnitAddItemByIdSwapped(desiredId, u)
-    if it != null and TT_InventoryCount(u, desiredId) > 0 then
+    if oldBag != null then
+        set it = UnitRemoveItemFromSlot(u, oldSlot)
+        set it = null
+        set added = UnitAddItemToSlotById(u, desiredId, oldSlot)
+    else
+        set it = UnitAddItemByIdSwapped(desiredId, u)
+        set added = it != null and TT_InventoryCount(u, desiredId) > 0
+    endif
+    if added and TT_InventoryCount(u, desiredId) > 0 then
         set TT_BACKPACK_ATTEMPTED[heroIndex] = true
         if oldBag != null then
             call RemoveItem(oldBag)
@@ -675,10 +776,13 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
         call TT_LogFlushNow()
         if it != null then
             call RemoveItem(it)
+            set it = null
         endif
         if oldBag != null then
-            if not UnitAddItem(u, oldBag) then
+            if not UnitAddItemToSlotById(u, GetItemTypeId(oldBag), oldSlot) then
                 call SetItemPosition(oldBag, GetUnitX(u), GetUnitY(u))
+            else
+                call RemoveItem(oldBag)
             endif
             call TT_LogAppend("event=BACKPACK_FALLBACK hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " restored=B30B")
             call TT_BackpackLog("event=FALLBACK hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " restored=B30B")
@@ -702,7 +806,7 @@ function TT_DropItemForTalent takes unit u returns item
         set it = UnitItemInSlot(u, i)
         if it != null then
             set itemId = GetItemTypeId(it)
-            if itemId != 'ttal' and itemId != 'B30B' and (itemId < 'Z000' or itemId > 'Z063') and (itemId < 'I100' or itemId > 'I106') then
+            if itemId != 'ttal' and itemId != 'B30B' and (itemId < 'Z000' or itemId > 'Z063') and (itemId < 'Y000' or itemId > 'Y063') and (itemId < 'I100' or itemId > 'I106') then
                 call UnitRemoveItem(u, it)
                 return it
             endif
@@ -944,6 +1048,10 @@ function TT_HideFifthTierAbilities takes unit u returns nothing
 endfunction
 
 function TT_HideTalentBooks takes unit u returns nothing
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
+    if heroIndex >= 0 and TT_TALENT_UI_PRIMING[heroIndex] then
+        return
+    endif
     if GetUnitAbilityLevel(u, 'T100') > 0 then
         call BlzUnitHideAbility(u, 'T100', true)
     endif
@@ -1838,17 +1946,47 @@ function TT_SyncContractAttributeTalents takes unit u returns nothing
     call TT_SyncTalentPassive(u, 'T259', false)
 endfunction
 
+function TT_NotifyWarglaiveTreeChanged takes unit u returns nothing
+endfunction
+
+function TT_SyncAgilityTreeMarker takes unit u returns nothing
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
+    local boolean active = TT_UnitUsesAgilityTree(u, heroIndex)
+    local boolean present = GetUnitAbilityLevel(u, 'T618') > 0
+    if active then
+        if not present then
+            call UnitAddAbility(u, 'T618')
+            call UnitMakeAbilityPermanent(u, true, 'T618')
+        endif
+        call BlzUnitHideAbility(u, 'T618', true)
+    elseif present then
+        call UnitMakeAbilityPermanent(u, false, 'T618')
+        call UnitRemoveAbility(u, 'T618')
+    endif
+    if TT_AGILITY_TALENT_TREE and active != present then
+        call TT_NotifyWarglaiveTreeChanged(u)
+    endif
+endfunction
+
 function TT_SyncTalentChildren takes unit u returns nothing
     local boolean critical = GetUnitAbilityLevel(u, 'T113') > 0
     local boolean vampiric = GetUnitAbilityLevel(u, 'T114') > 0
     local boolean immortal = GetUnitAbilityLevel(u, 'T112') > 0
     local boolean spellCritical = GetUnitAbilityLevel(u, 'T505') > 0
+    local boolean agilitySpeed = GetUnitAbilityLevel(u, 'T601') > 0 or GetUnitAbilityLevel(u, 'T610') > 0
+    local boolean agilityMove = GetUnitAbilityLevel(u, 'T601') > 0 or GetUnitAbilityLevel(u, 'T610') > 0
+    local boolean agilityVigor = GetUnitAbilityLevel(u, 'T602') > 0
+    call TT_SyncAgilityTreeMarker(u)
     call TT_SyncTalentPassive(u, 'T212', critical)
     call TT_SyncTalentPassive(u, 'T210', vampiric)
     call TT_SyncTalentPassive(u, 'T211', vampiric)
     call TT_SyncTalentPassive(u, 'T213', immortal)
     call TT_SyncTalentPassive(u, 'T214', immortal)
     call TT_SyncTalentPassive(u, 'T215', spellCritical)
+    call TT_SyncTalentPassive(u, 'T621', agilitySpeed)
+    call TT_SyncTalentPassive(u, 'T622', agilityMove)
+    call TT_SyncTalentPassive(u, 'T623', agilityVigor)
+    call TT_SyncTalentPassive(u, 'T624', agilityVigor)
     call TT_SyncContractAttributeTalents(u)
 endfunction
 
@@ -2473,7 +2611,11 @@ function TT_TierNodeCode takes integer tier, integer choice returns integer
 endfunction
 
 function TT_UnitTierNodeCode takes unit u, integer tier, integer choice returns integer
-    if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) and tier < 4 then
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
+    if TT_UnitUsesAgilityTree(u, heroIndex) then
+        return 600 + tier * 3 + choice
+    endif
+    if heroIndex >= 0 and TT_UnitUsesDemonHunterTree(u, heroIndex) and tier < 4 then
         return TT_DemonHunterNodeCode(tier * 3 + choice)
     endif
     return TT_TierNodeCode(tier, choice)
@@ -2504,10 +2646,29 @@ function TT_SelectedTierCount takes unit u returns integer
     return count
 endfunction
 
+function TT_ReadTalentMask takes unit u returns integer
+    local integer tier = 0
+    local integer choice = 0
+    local integer mask = 0
+    loop
+        exitwhen tier >= 6
+        set choice = TT_ReadTierChoice(u, tier)
+        if choice > 0 then
+            set mask = mask + choice * TT_ChoiceWeight(tier)
+        endif
+        set tier = tier + 1
+    endloop
+    return mask
+endfunction
+
 function TT_HideSelectedTalentAbilities takes unit u returns nothing
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
     local integer tier = 0
     local integer choice = 0
     local integer abilityId = 0
+    if heroIndex >= 0 and TT_TALENT_UI_PRIMING[heroIndex] then
+        return
+    endif
     loop
         exitwhen tier >= 6
         set choice = TT_ReadTierChoice(u, tier)
@@ -2559,8 +2720,20 @@ function TT_PreserveTalentNodes takes unit u returns nothing
         call TT_MakeTalentPermanent(u, TT_TalentAbilityId(i))
         set i = i + 1
     endloop
+    set i = 600
+    loop
+        exitwhen i > 619
+        call TT_MakeTalentPermanent(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
+    set i = 620
+    loop
+        exitwhen i > 624
+        call TT_MakeTalentPermanent(u, TT_TalentAbilityId(i))
+        set i = i + 1
+    endloop
     set i = 0
-    if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
+    if TT_MELEE_HERO_TALENTS and TT_UnitUsesDemonHunterTree(u, TT_RegisteredHeroIndex(u)) then
         loop
             exitwhen i >= 12
             call TT_MakeTalentPermanent(u, TT_DemonHunterNodeCode(i))
@@ -2730,12 +2903,20 @@ function TT_EnsureTalentMaster takes unit u, integer heroIndex returns nothing
     local integer talentId = TT_UnitTalentId(u, heroIndex)
     local integer genericId = TT_TalentId(heroIndex)
     local integer hunterId = TT_DemonHunterTalentId(heroIndex)
+    local integer agilityId = TT_AgilityTalentId(heroIndex)
     local integer desired = TT_TALENT_MASTER_LEVEL[heroIndex]
     local integer level = 0
-    if talentId == hunterId then
+    if talentId != genericId then
+        call UnitMakeAbilityPermanent(u, false, genericId)
         call UnitRemoveAbility(u, genericId)
-    else
+    endif
+    if talentId != hunterId then
+        call UnitMakeAbilityPermanent(u, false, hunterId)
         call UnitRemoveAbility(u, hunterId)
+    endif
+    if talentId != agilityId then
+        call UnitMakeAbilityPermanent(u, false, agilityId)
+        call UnitRemoveAbility(u, agilityId)
     endif
     if GetUnitAbilityLevel(u, talentId) == 0 then
         call UnitAddAbility(u, talentId)
@@ -2758,8 +2939,25 @@ function TT_EnsureTalentMaster takes unit u, integer heroIndex returns nothing
     endif
 endfunction
 
+function TT_CampaignSelectedNodeMatches takes unit u, integer heroIndex, integer abilityId returns boolean
+    local integer tier = 0
+    local integer choice = 0
+    loop
+        exitwhen tier >= 6
+        set choice = TT_SavedTierChoice(heroIndex, tier)
+        if choice > 0 then
+            if abilityId == TT_TalentAbilityId(TT_UnitTierNodeCode(u, tier, choice - 1)) then
+                return true
+            endif
+        endif
+        set tier = tier + 1
+    endloop
+    return false
+endfunction
+
 function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
     local integer heroIndex = -1
+    local integer treeKind = TT_TREE_KIND_COMMON
     local integer tier = 0
     local integer choice = 0
     local integer abilityId = 0
@@ -2774,6 +2972,9 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
     if heroIndex < 0 then
         return
     endif
+    set treeKind = TT_UnitTalentTree(u, heroIndex)
+    set TT_TREE_KIND[heroIndex] = treeKind
+    set TT_TREE_KIND_SET[heroIndex] = true
     call TT_CaptureTalentState(u)
     set mask = TT_TALENT_MASK[heroIndex]
     set awarded = TT_AWARDED_MASK[heroIndex]
@@ -2781,16 +2982,22 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
     if masterLevel < 1 then
         set masterLevel = 1
     endif
+    set TT_TALENT_MASTER_LEVEL[heroIndex] = masterLevel
+    call TT_EnsureTalentMaster(u, heroIndex)
     set i = 0
     loop
         exitwhen i >= 18
-        call UnitRemoveAbility(u, TT_TalentAbilityId(100 + i))
+        if not TT_CampaignSelectedNodeMatches(u, heroIndex, TT_TalentAbilityId(100 + i)) then
+            call UnitRemoveAbility(u, TT_TalentAbilityId(100 + i))
+        endif
         set i = i + 1
     endloop
     set i = 500
     loop
         exitwhen i > 505
-        call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        if not TT_CampaignSelectedNodeMatches(u, heroIndex, TT_TalentAbilityId(i)) then
+            call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        endif
         set i = i + 1
     endloop
     set i = 0
@@ -2806,8 +3013,14 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
         set i = i + 1
     endloop
     call UnitRemoveAbility(u, TT_TalentAbilityId(259))
-    call UnitRemoveAbility(u, TT_TalentId(heroIndex))
-    call UnitRemoveAbility(u, TT_DemonHunterTalentId(heroIndex))
+    set i = 600
+    loop
+        exitwhen i > 624
+        if not TT_CampaignSelectedNodeMatches(u, heroIndex, TT_TalentAbilityId(i)) then
+            call UnitRemoveAbility(u, TT_TalentAbilityId(i))
+        endif
+        set i = i + 1
+    endloop
     call UnitRemoveAbility(u, 'T405')
     set i = 0
     loop
@@ -2821,7 +3034,9 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
         set choice = TT_SavedTierChoice(heroIndex, tier)
         if choice > 0 then
             set abilityId = TT_TalentAbilityId(TT_UnitTierNodeCode(u, tier, choice - 1))
-            call UnitAddAbility(u, abilityId)
+            if GetUnitAbilityLevel(u, abilityId) == 0 then
+                call UnitAddAbility(u, abilityId)
+            endif
             call UnitMakeAbilityPermanent(u, true, abilityId)
             if abilityId == 'T100' then
                 call TT_EnsureTalentChild(u, 200)
@@ -2844,14 +3059,7 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
         endif
         set tier = tier + 1
     endloop
-    set abilityId = TT_UnitTalentId(u, heroIndex)
-    if GetUnitAbilityLevel(u, abilityId) == 0 then
-        call UnitAddAbility(u, abilityId)
-    endif
-    if GetUnitAbilityLevel(u, abilityId) < masterLevel then
-        call SetUnitAbilityLevel(u, abilityId, masterLevel)
-    endif
-    call UnitMakeAbilityPermanent(u, true, abilityId)
+    call TT_EnsureTalentMaster(u, heroIndex)
     set i = 0
     loop
         exitwhen i >= TT_POINT_COUNT
@@ -2876,7 +3084,7 @@ function TT_CampaignNormalizeUnitForStore takes unit u returns nothing
     set TT_AWARDED_MASK[heroIndex] = awarded
     set TT_EARNED_POINTS[heroIndex] = TT_AwardedCount(heroIndex)
     set TT_TALENT_MASTER_LEVEL[heroIndex] = masterLevel
-    call TT_LogAppend("event=CAMPAIGN_NATIVE_NORMALIZE index=" + I2S(heroIndex) + " hero=" + GetUnitName(u) + " mask=" + I2S(mask) + " awarded=" + I2S(awarded) + " master=" + I2S(masterLevel) + " actual=" + TT_ActualSelectionText(u))
+    call TT_LogAppend("event=CAMPAIGN_NATIVE_NORMALIZE index=" + I2S(heroIndex) + " hero=" + GetUnitName(u) + " tree=" + I2S(treeKind) + " mask=" + I2S(mask) + " awarded=" + I2S(awarded) + " master=" + I2S(masterLevel) + " actual=" + TT_ActualSelectionText(u))
     call TT_LogFlush()
 endfunction
 
@@ -2900,6 +3108,10 @@ function TT_OnTalentUiRebuildTimer takes nothing returns nothing
     local integer heroIndex = TT_RegisteredHeroIndex(u)
     local integer selectedCount
     if u == null or GetUnitTypeId(u) == 0 or heroIndex < 0 then
+        if heroIndex >= 0 then
+            set TT_TALENT_UI_PRIMING[heroIndex] = false
+            set TT_CAMPAIGN_UI_REBUILD_PENDING[heroIndex] = false
+        endif
         call TT_LogAppend("event=TALENT_UI_REBUILD_SKIP unit=" + I2S(GetHandleId(u)))
         call TT_LogFlush()
         call FlushChildHashtable(TT_TALENT_UI_TABLE, timerId)
@@ -2908,6 +3120,7 @@ function TT_OnTalentUiRebuildTimer takes nothing returns nothing
         set u = null
         return
     endif
+    set TT_TALENT_UI_PRIMING[heroIndex] = false
     call TT_PreserveTalentNodes(u)
     call TT_HideTalentBooks(u)
     call TT_SyncTalentChildren(u)
@@ -2942,6 +3155,7 @@ endfunction
 
 function TT_CampaignStoreTalentSnapshot takes unit u, gamecache cache, string missionKey, string key returns nothing
     local integer heroIndex = -1
+    local integer treeKind = TT_TREE_KIND_COMMON
     local integer available = 0
     local integer nativeAvailable = 0
     local string snapshotKey = ""
@@ -2965,6 +3179,9 @@ function TT_CampaignStoreTalentSnapshot takes unit u, gamecache cache, string mi
     if TT_IsTalentHero(u) then
         call TT_CaptureTalentState(u)
     endif
+    set treeKind = TT_UnitTalentTree(u, heroIndex)
+    set TT_TREE_KIND[heroIndex] = treeKind
+    set TT_TREE_KIND_SET[heroIndex] = true
     set available = TT_UNSPENT_POINTS[heroIndex]
     if available < 0 then
         set available = 0
@@ -2974,17 +3191,18 @@ function TT_CampaignStoreTalentSnapshot takes unit u, gamecache cache, string mi
         set nativeAvailable = 0
     endif
     set snapshotKey = TT_CampaignTalentSnapshotKey(missionKey, key)
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":v", 1)
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":balance-v", 1)
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":mask", TT_TALENT_MASK[heroIndex])
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":awarded", TT_AWARDED_MASK[heroIndex])
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":earned", TT_EARNED_POINTS[heroIndex])
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":master", TT_TALENT_MASTER_LEVEL[heroIndex])
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":points", nativeAvailable)
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":unspent", available)
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":type", GetUnitTypeId(u))
-    call StoreInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":level", GetHeroLevel(u))
-    call TT_LogAppend("event=CAMPAIGN_TALENT_SNAPSHOT_STORE mission=" + missionKey + " key=" + key + " mask=" + I2S(TT_TALENT_MASK[heroIndex]) + " awarded=" + I2S(TT_AWARDED_MASK[heroIndex]) + " master=" + I2S(TT_TALENT_MASTER_LEVEL[heroIndex]) + " unspent=" + I2S(available) + " native=" + I2S(nativeAvailable) + " level=" + I2S(GetHeroLevel(u)))
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":v", 2)
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":balance-v", 1)
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":tree", treeKind)
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":mask", TT_TALENT_MASK[heroIndex])
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":awarded", TT_AWARDED_MASK[heroIndex])
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":earned", TT_EARNED_POINTS[heroIndex])
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":master", TT_TALENT_MASTER_LEVEL[heroIndex])
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":points", nativeAvailable)
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":unspent", available)
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":type", GetUnitTypeId(u))
+    call StoreInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":level", GetHeroLevel(u))
+    call TT_LogAppend("event=CAMPAIGN_TALENT_SNAPSHOT_STORE mission=" + missionKey + " key=" + key + " tree=" + I2S(treeKind) + " mask=" + I2S(TT_TALENT_MASK[heroIndex]) + " awarded=" + I2S(TT_AWARDED_MASK[heroIndex]) + " master=" + I2S(TT_TALENT_MASTER_LEVEL[heroIndex]) + " unspent=" + I2S(available) + " native=" + I2S(nativeAvailable) + " level=" + I2S(GetHeroLevel(u)))
     call TT_LogFlush()
 endfunction
 
@@ -3052,6 +3270,7 @@ endfunction
 
 function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string missionKey, string key returns nothing
     local integer heroIndex = -1
+    local integer treeKind = TT_TREE_KIND_COMMON
     local integer mask = 0
     local integer awarded = 0
     local integer earned = 0
@@ -3078,7 +3297,7 @@ function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string 
         return
     endif
     set snapshotKey = TT_CampaignTalentSnapshotKey(missionKey, key)
-    if not HaveStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":v") then
+    if not HaveStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":v") or GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":v") != 2 or not HaveStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":tree") then
         set TT_CAMPAIGN_NATIVE_POINTS_PENDING[heroIndex] = true
         set TT_CAMPAIGN_RESTORED_POINTS_UNKNOWN[heroIndex] = true
         call TT_LogAppend("event=CAMPAIGN_TALENT_SNAPSHOT_MISSING mission=" + missionKey + " key=" + key + " nativeQ=" + I2S(GetUnitAbilityLevel(u, TT_UnitTalentId(u, heroIndex))) + " native=" + I2S(GetHeroSkillPoints(u)) + " unspentUnknown=1")
@@ -3087,17 +3306,27 @@ function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string 
     endif
     set TT_CAMPAIGN_NATIVE_POINTS_PENDING[heroIndex] = false
     set TT_CAMPAIGN_RESTORED_POINTS_UNKNOWN[heroIndex] = false
-    set mask = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":mask")
-    set awarded = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":awarded")
-    set earned = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":earned")
-    set master = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":master")
-    set storedType = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":type")
-    set storedLevel = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":level")
-    if HaveStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":points") then
-        set storedPoints = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":points")
+    set treeKind = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":tree")
+    if treeKind < TT_TREE_KIND_COMMON or treeKind > TT_TREE_KIND_AGILITY then
+        set treeKind = TT_TREE_KIND_COMMON
     endif
-    if HaveStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":unspent") then
-        set storedUnspent = GetStoredInteger(cache, "ALAS_TALENT_SNAPSHOT_V1", snapshotKey + ":unspent")
+    if treeKind == TT_TREE_KIND_AGILITY and not TT_AGILITY_TALENT_TREE then
+        set treeKind = TT_TREE_KIND_COMMON
+    endif
+    if treeKind == TT_TREE_KIND_ILLIDAN and (not TT_MELEE_HERO_TALENTS or not TT_IsDemonHunter(u)) then
+        set treeKind = TT_TREE_KIND_COMMON
+    endif
+    set mask = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":mask")
+    set awarded = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":awarded")
+    set earned = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":earned")
+    set master = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":master")
+    set storedType = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":type")
+    set storedLevel = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":level")
+    if HaveStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":points") then
+        set storedPoints = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":points")
+    endif
+    if HaveStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":unspent") then
+        set storedUnspent = GetStoredInteger(cache, TT_CAMPAIGN_SNAPSHOT_SECTION, snapshotKey + ":unspent")
         set hasStoredUnspent = true
         set unspentSource = "SNAPSHOT"
     endif
@@ -3113,8 +3342,9 @@ function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string 
     if master < 1 then
         set master = 1
     endif
-    call TT_CaptureTalentState(u)
-    set nativeMask = TT_TALENT_MASK[heroIndex]
+    set TT_TREE_KIND[heroIndex] = treeKind
+    set TT_TREE_KIND_SET[heroIndex] = true
+    set nativeMask = TT_ReadTalentMask(u)
     set nativeQ = GetUnitAbilityLevel(u, TT_UnitTalentId(u, heroIndex))
     set nativeSelected = TT_SelectedTierCount(u)
     if nativeMask == mask and nativeSelected > 0 and nativeQ >= master then
@@ -3129,8 +3359,9 @@ function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string 
     set TT_PENDING_POINTS[heroIndex] = 0
     set TT_POINT_WAIT_CLEANUP[heroIndex] = false
     call TT_EnsureLevelMarkers()
+    call TT_EnsureTalentMaster(u, heroIndex)
     if not nativePreserved then
-        call TT_EnsureTalentMaster(u, heroIndex)
+        set TT_TALENT_UI_PRIMING[heroIndex] = true
         call TT_RestoreTalentState(u)
     endif
     set maxUnspent = TT_AwardedCount(heroIndex) - TT_SelectedTierCount(u)
@@ -3172,19 +3403,30 @@ function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache, string 
     call TT_SyncTalentChildren(u)
     call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
-    call TT_LogAppend("event=CAMPAIGN_TALENT_SNAPSHOT_RESTORE mission=" + missionKey + " key=" + key + " mask=" + I2S(mask) + " awarded=" + I2S(awarded) + " earned=" + I2S(TT_EARNED_POINTS[heroIndex]) + " master=" + I2S(master) + " nativeMask=" + I2S(nativeMask) + " nativeQ=" + I2S(nativeQ) + " nativeSelected=" + I2S(nativeSelected) + " preserved=" + TT_CampaignAuditBool(nativePreserved) + " storedType=" + I2S(storedType) + " storedLevel=" + I2S(storedLevel) + " storedNative=" + I2S(storedPoints) + " unspent=" + I2S(unspent) + " source=" + unspentSource + " actual=" + TT_ActualSelectionText(u))
+    if TT_START_READY then
+        call TT_ScheduleTalentUiRebuild(u, heroIndex)
+    endif
+    call TT_LogAppend("event=CAMPAIGN_TALENT_SNAPSHOT_RESTORE mission=" + missionKey + " key=" + key + " tree=" + I2S(treeKind) + " mask=" + I2S(mask) + " awarded=" + I2S(awarded) + " earned=" + I2S(TT_EARNED_POINTS[heroIndex]) + " master=" + I2S(master) + " nativeMask=" + I2S(nativeMask) + " nativeQ=" + I2S(nativeQ) + " nativeSelected=" + I2S(nativeSelected) + " preserved=" + TT_CampaignAuditBool(nativePreserved) + " storedType=" + I2S(storedType) + " storedLevel=" + I2S(storedLevel) + " storedNative=" + I2S(storedPoints) + " unspent=" + I2S(unspent) + " source=" + unspentSource + " actual=" + TT_ActualSelectionText(u))
     call TT_LogFlush()
 endfunction
 
-function TT_ResetTalents takes unit u returns nothing
+function TT_ResetTalentsForTarget takes unit u, integer targetTalentId returns nothing
     local integer i = 0
     local integer heroIndex = TT_RegisterHero(u)
     local integer talentId = 0
+    local integer treeKind = TT_TREE_KIND_COMMON
     local integer restorePoints = 0
     local integer level = GetHeroLevel(u)
     if heroIndex < 0 then
         return
     endif
+    if TT_AGILITY_TALENT_TREE and targetTalentId == TT_AgilityTalentId(heroIndex) then
+        set treeKind = TT_TREE_KIND_AGILITY
+    elseif TT_MELEE_HERO_TALENTS and targetTalentId == TT_DemonHunterTalentId(heroIndex) then
+        set treeKind = TT_TREE_KIND_ILLIDAN
+    endif
+    set TT_TREE_KIND[heroIndex] = treeKind
+    set TT_TREE_KIND_SET[heroIndex] = true
     set talentId = TT_UnitTalentId(u, heroIndex)
     call TT_LogHeroState(u, heroIndex, "RESET_START")
     call TT_LogFlush()
@@ -3202,6 +3444,7 @@ function TT_ResetTalents takes unit u returns nothing
     call UnitRemoveAbility(u, talentId)
     call UnitRemoveAbility(u, TT_TalentId(heroIndex))
     call UnitRemoveAbility(u, TT_DemonHunterTalentId(heroIndex))
+    call UnitRemoveAbility(u, TT_AgilityTalentId(heroIndex))
     loop
         exitwhen i >= 18
         call UnitRemoveAbility(u, TT_TalentAbilityId(100 + i))
@@ -3217,6 +3460,12 @@ function TT_ResetTalents takes unit u returns nothing
     loop
         exitwhen i >= 12
         call UnitRemoveAbility(u, TT_DemonHunterNodeCode(i))
+        set i = i + 1
+    endloop
+    set i = 600
+    loop
+        exitwhen i > 624
+        call UnitRemoveAbility(u, TT_TalentAbilityId(i))
         set i = i + 1
     endloop
     call TT_ClearNativeBarrage(u)
@@ -3240,8 +3489,8 @@ function TT_ResetTalents takes unit u returns nothing
     call UnitRemoveAbility(u, 'T480')
     call UnitRemoveAbility(u, 'T481')
     call UnitRemoveAbility(u, 'T482')
-    call UnitAddAbility(u, talentId)
-    call UnitMakeAbilityPermanent(u, true, talentId)
+    call UnitAddAbility(u, targetTalentId)
+    call UnitMakeAbilityPermanent(u, true, targetTalentId)
     set TT_AWARDED_MASK[heroIndex] = 0
     set TT_TALENT_MASK[heroIndex] = 0
     set TT_CAMPAIGN_NATIVE_PRESERVED[heroIndex] = false
@@ -3258,13 +3507,208 @@ function TT_ResetTalents takes unit u returns nothing
         call TT_StartPointTimer()
     endif
     call TT_HideTalentBooks(u)
+    call TT_SyncTalentChildren(u)
+    if TT_AGILITY_TALENT_TREE then
+        call TT_NotifyWarglaiveTreeChanged(u)
+    endif
     set TT_EARNED_POINTS[heroIndex] = 0
-    set TT_TALENT_MASTER_LEVEL[heroIndex] = GetUnitAbilityLevel(u, talentId)
+    set TT_TALENT_MASTER_LEVEL[heroIndex] = GetUnitAbilityLevel(u, targetTalentId)
     set TT_INCIN_TARGET[heroIndex] = null
     set TT_INCIN_STACKS[heroIndex] = 0
     set TT_INCIN_EXPIRE[heroIndex] = 0.0
     call TT_LogHeroState(u, heroIndex, "RESET_FINISHED")
     call TT_LogFlush()
+endfunction
+
+function TT_ResetTalents takes unit u returns nothing
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
+    if heroIndex < 0 then
+        return
+    endif
+    call TT_ResetTalentsForTarget(u, TT_UnitTalentId(u, heroIndex))
+endfunction
+
+function TT_SwitchTalentTree takes unit u, integer treeKind returns boolean
+    local integer heroIndex = TT_RegisterHero(u)
+    local integer targetTalentId = 0
+    local integer previousTreeKind = TT_TREE_KIND_COMMON
+    local string targetName = "common"
+    if heroIndex < 0 or not TT_IsLiveHero(u) then
+        return false
+    endif
+    if treeKind == 1 then
+        if not TT_MELEE_HERO_TALENTS or not TT_IsDemonHunter(u) then
+            return false
+        endif
+        set targetTalentId = TT_DemonHunterTalentId(heroIndex)
+        set targetName = "illidan"
+    elseif treeKind == 2 then
+        if not TT_AGILITY_TALENT_TREE then
+            return false
+        endif
+        set targetTalentId = TT_AgilityTalentId(heroIndex)
+        set targetName = "agility"
+    else
+        set targetTalentId = TT_TalentId(heroIndex)
+    endif
+    set previousTreeKind = TT_UnitTalentTree(u, heroIndex)
+    set TT_TREE_KIND[heroIndex] = treeKind
+    set TT_TREE_KIND_SET[heroIndex] = true
+    if not TT_EnsureBackpack(u, heroIndex) then
+        set TT_TREE_KIND[heroIndex] = previousTreeKind
+        call TT_LogAppend("event=TALENT_TREE_SWITCH_FAIL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " target=" + targetName)
+        call TT_LogFlush()
+        return false
+    endif
+    call TT_LogAppend("event=TALENT_TREE_SWITCH_START hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " target=" + targetName)
+    call TT_ResetTalentsForTarget(u, targetTalentId)
+    call TT_LogAppend("event=TALENT_TREE_SWITCH_FINISH hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " target=" + targetName + " master=" + I2S(GetUnitAbilityLevel(u, targetTalentId)))
+    call TT_LogFlush()
+    return true
+endfunction
+
+function TT_SwitchSelectedTalentTree takes player p, integer treeKind returns nothing
+    local group selected = CreateGroup()
+    local unit u
+    local integer affected = 0
+    local integer rejected = 0
+    call SyncSelections()
+    call GroupEnumUnitsSelected(selected, p, null)
+    loop
+        set u = FirstOfGroup(selected)
+        exitwhen u == null
+        call GroupRemoveUnit(selected, u)
+        if TT_IsLiveHero(u) then
+            if TT_SwitchTalentTree(u, treeKind) then
+                set affected = affected + 1
+            else
+                set rejected = rejected + 1
+            endif
+        endif
+    endloop
+    call DestroyGroup(selected)
+    if affected > 0 then
+        if treeKind == 1 then
+            call DisplayTextToPlayer(p, 0, 0, "|cff32cd32[天赋切换]|r 已将 " + I2S(affected) + " 名选中英雄切换为 Illidan 天赋树，并重置后按等级重发天赋点。")
+        elseif treeKind == 2 then
+            call DisplayTextToPlayer(p, 0, 0, "|cff32cd32[天赋切换]|r 已将 " + I2S(affected) + " 名选中英雄切换为敏捷天赋树，并重置后按等级重发天赋点。")
+        else
+            call DisplayTextToPlayer(p, 0, 0, "|cff32cd32[天赋切换]|r 已将 " + I2S(affected) + " 名选中英雄切换为通用天赋树，并重置后按等级重发天赋点。")
+        endif
+        if rejected > 0 then
+            call DisplayTextToPlayer(p, 0, 0, "|cffffb000[天赋切换]|r 另有 " + I2S(rejected) + " 名选中英雄不符合条件，原天赋保持不变。")
+        endif
+    elseif treeKind == 1 then
+        call DisplayTextToPlayer(p, 0, 0, "|cffff4444[天赋切换]|r 未切换：只有恶魔猎手可以使用 Illidan 天赋树，原天赋保持不变。")
+    else
+        call DisplayTextToPlayer(p, 0, 0, "|cffff4444[天赋切换]|r 未选中可用英雄。")
+    endif
+    set u = null
+    set selected = null
+endfunction
+
+function TT_TreeChoiceName takes integer treeKind returns string
+    if treeKind == 1 then
+        return "Illidan天赋树"
+    elseif treeKind == 2 then
+        return "敏捷天赋树"
+    endif
+    return "通用天赋树"
+endfunction
+
+function TT_RenderTalentSwitchDialog takes player p returns nothing
+    local integer playerId = GetPlayerId(p)
+    local dialog dlg = TT_SWITCH_DIALOG[playerId]
+    local string pendingName = "请选择"
+    if dlg == null then
+        return
+    endif
+    if TT_SWITCH_PENDING[playerId] >= 0 then
+        set pendingName = TT_TreeChoiceName(TT_SWITCH_PENDING[playerId])
+    endif
+    call DialogDisplay(p, dlg, false)
+    call DialogClear(dlg)
+    call DialogSetMessage(dlg, "天赋切换｜当前选择：" + pendingName + "｜确认后会重置当前天赋并按等级重发天赋点")
+    set TT_SWITCH_BTN_COMMON[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(0), 0)
+    set TT_SWITCH_BTN_ILLIDAN[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(1), 0)
+    set TT_SWITCH_BTN_AGILITY[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(2), 0)
+    set TT_SWITCH_BTN_CONFIRM[playerId] = DialogAddButton(dlg, "确认切换", 0)
+    set TT_SWITCH_BTN_CANCEL[playerId] = DialogAddButton(dlg, "取消", 0)
+    set dlg = null
+endfunction
+
+function TT_OnTalentSwitchDialog takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    local integer playerId = GetPlayerId(p)
+    local dialog dlg
+    local button clicked = GetClickedButton()
+    local integer treeKind
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS then
+        set p = null
+        set clicked = null
+        return
+    endif
+    set dlg = TT_SWITCH_DIALOG[playerId]
+    if dlg == null then
+        set p = null
+        set clicked = null
+        return
+    endif
+    if clicked == TT_SWITCH_BTN_COMMON[playerId] then
+        set TT_SWITCH_PENDING[playerId] = 0
+    elseif clicked == TT_SWITCH_BTN_ILLIDAN[playerId] then
+        set TT_SWITCH_PENDING[playerId] = 1
+    elseif clicked == TT_SWITCH_BTN_AGILITY[playerId] then
+        set TT_SWITCH_PENDING[playerId] = 2
+    elseif clicked == TT_SWITCH_BTN_CONFIRM[playerId] then
+        set treeKind = TT_SWITCH_PENDING[playerId]
+        if treeKind >= 0 then
+            call TT_SwitchSelectedTalentTree(p, treeKind)
+            call DialogDisplay(p, dlg, false)
+            set TT_SWITCH_PENDING[playerId] = -1
+            set dlg = null
+            set clicked = null
+            set p = null
+            return
+        endif
+        call DisplayTextToPlayer(p, 0, 0, "|cffff4444[天赋切换]|r 请先选择目标天赋树。")
+    elseif clicked == TT_SWITCH_BTN_CANCEL[playerId] then
+        call DialogDisplay(p, dlg, false)
+        set TT_SWITCH_PENDING[playerId] = -1
+        set dlg = null
+        set clicked = null
+        set p = null
+        return
+    endif
+    call TT_RenderTalentSwitchDialog(p)
+    call DialogDisplay(p, dlg, true)
+    set dlg = null
+    set clicked = null
+    set p = null
+endfunction
+
+function TT_ShowTalentSwitchDialog takes player p returns nothing
+    local integer playerId = GetPlayerId(p)
+    local dialog dlg
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS then
+        set p = null
+        return
+    endif
+    set TT_SWITCH_PENDING[playerId] = -1
+    set dlg = TT_SWITCH_DIALOG[playerId]
+    if dlg == null then
+        set dlg = DialogCreate()
+        set TT_SWITCH_DIALOG[playerId] = dlg
+        if TT_SWITCH_DIALOG_TRIGGER == null then
+            set TT_SWITCH_DIALOG_TRIGGER = CreateTrigger()
+            call TriggerAddAction(TT_SWITCH_DIALOG_TRIGGER, function TT_OnTalentSwitchDialog)
+        endif
+        call TriggerRegisterDialogEvent(TT_SWITCH_DIALOG_TRIGGER, dlg)
+    endif
+    call TT_RenderTalentSwitchDialog(p)
+    call DialogDisplay(p, dlg, true)
+    set dlg = null
+    set p = null
 endfunction
 
 function TT_EligiblePointCount takes integer level returns integer
@@ -3699,6 +4143,9 @@ function TT_IsTalentNodeAbilityId takes integer abilityId returns boolean
     if abilityId >= 'T500' and abilityId <= 'T505' then
         return true
     endif
+    if abilityId >= 'T600' and abilityId <= 'T617' then
+        return true
+    endif
     return false
 endfunction
 
@@ -3970,6 +4417,9 @@ endfunction
 function TT_SyncArtifactForUnit takes unit u returns nothing
     if not TT_IsLiveHero(u) then
         return
+    endif
+    if GetUnitAbilityLevel(u, 'T617') > 0 and GetUnitAbilityLevel(u, 'T480') == 0 and TT_InventoryCountAll(u, 'I106') == 0 then
+        call TT_GrantArtifact(u, 'I106')
     endif
     if TT_ARTIFACT_CONTRACT then
         call TT_SyncEngineeringAuthorization(u)
@@ -4302,6 +4752,24 @@ function TT_ScanInitial takes nothing returns nothing
     set u = null
 endfunction
 
+function TT_SchedulePrimedTalentUis takes nothing returns nothing
+    local integer i = 0
+    local unit u
+    loop
+        exitwhen i >= TT_HERO_COUNT or i >= 64
+        if TT_TALENT_UI_PRIMING[i] then
+            set u = TT_HEROES[i]
+            if u != null and GetUnitTypeId(u) != 0 then
+                call TT_ScheduleTalentUiRebuild(u, i)
+            else
+                set TT_TALENT_UI_PRIMING[i] = false
+            endif
+        endif
+        set i = i + 1
+    endloop
+    set u = null
+endfunction
+
 function TT_MarkStartReady takes nothing returns nothing
     set TT_START_READY = true
     call TT_LogAppend("event=START_READY")
@@ -4311,6 +4779,7 @@ function TT_MarkStartReady takes nothing returns nothing
         call TT_ScanInitial()
         call TT_SyncPlayers()
     endif
+    call TT_SchedulePrimedTalentUis()
     call TT_LogFlush()
 endfunction
 
@@ -4397,6 +4866,30 @@ function TT_OnChat takes nothing returns nothing
         set u = null
         return
     endif
+    if TT_TREE_SWITCH_COMMANDS and (command == "-talent config" or command == "talent config") then
+        call TT_ShowTalentSwitchDialog(p)
+        call DestroyGroup(g)
+        set g = null
+        return
+    endif
+    if TT_TREE_SWITCH_COMMANDS and command == "-talent use common" then
+        call TT_SwitchSelectedTalentTree(p, 0)
+        call DestroyGroup(g)
+        set g = null
+        return
+    endif
+    if TT_TREE_SWITCH_COMMANDS and command == "-talent use illidan" then
+        call TT_SwitchSelectedTalentTree(p, 1)
+        call DestroyGroup(g)
+        set g = null
+        return
+    endif
+    if TT_TREE_SWITCH_COMMANDS and command == "-talent use agility" then
+        call TT_SwitchSelectedTalentTree(p, 2)
+        call DestroyGroup(g)
+        set g = null
+        return
+    endif
     if command != "talentreset" then
         call DestroyGroup(g)
         set g = null
@@ -4435,7 +4928,7 @@ function TT_RemoveForeignTalentBackpacks takes unit u, integer keepIndex returns
             set backpackIndex = 0
             loop
                 exitwhen backpackIndex >= 64
-                if GetItemTypeId(it) == TT_BackpackId(backpackIndex) and backpackIndex != keepIndex then
+                if (GetItemTypeId(it) == TT_BackpackId(backpackIndex) or GetItemTypeId(it) == TT_AgilityBackpackId(backpackIndex)) and backpackIndex != keepIndex then
                     call RemoveItem(it)
                     set it = null
                     exitwhen true
@@ -4577,6 +5070,7 @@ function TT_BeginHeroReplacement takes unit u returns nothing
     endif
     call TT_CaptureReplacementItems(u)
     call TT_CaptureTalentState(u)
+    set TT_REPLACEMENT_TREE_KIND = TT_UnitTalentTree(u, heroIndex)
     set TT_REPLACEMENT_ACTIVE = true
     set TT_REPLACEMENT_WAS_SELECTED = IsUnitSelected(u, GetOwningPlayer(u))
     set TT_REPLACEMENT_OLD = u
@@ -4617,6 +5111,8 @@ function TT_EndHeroReplacement takes unit u returns nothing
     if TT_HERO_COUNT <= heroIndex then
         set TT_HERO_COUNT = heroIndex + 1
     endif
+    set TT_TREE_KIND[heroIndex] = TT_REPLACEMENT_TREE_KIND
+    set TT_TREE_KIND_SET[heroIndex] = true
     call TT_RestoreReplacementItems(u)
     set TT_CAMPAIGN_NATIVE_PRESERVED[heroIndex] = false
     set TT_CAMPAIGN_SNAPSHOT_PENDING[heroIndex] = true
@@ -4645,6 +5141,7 @@ function TT_EndHeroReplacement takes unit u returns nothing
     set TT_REPLACEMENT_OLD = null
     set TT_REPLACEMENT_NEW = null
     set TT_REPLACEMENT_INDEX = -1
+    set TT_REPLACEMENT_TREE_KIND = TT_TREE_KIND_COMMON
 endfunction
 
 function TT_YDWEReplaceHeroBJNull takes unit u, integer newUnitId, integer unitStateMethod returns nothing
@@ -4679,6 +5176,7 @@ function TT_YDWEReplaceHeroBJNull takes unit u, integer newUnitId, integer unitS
         set TT_REPLACEMENT_OLD = null
         set TT_REPLACEMENT_NEW = null
         set TT_REPLACEMENT_INDEX = -1
+        set TT_REPLACEMENT_TREE_KIND = TT_TREE_KIND_COMMON
         set bj_lastReplacedUnit = oldUnit
         call TT_LogAppend("event=HERO_REPLACEMENT_CREATE_FAIL type=" + I2S(newUnitId))
         call TT_LogFlush()

@@ -153,18 +153,29 @@ class RuntimeTimerBudgetTest(unittest.TestCase):
 
         self.assertNotIn('("umdl", 3, ".mdl")', text)
 
-    def test_frostmourne_blue_ground_aura_is_removed(self) -> None:
+    def test_frostmourne_chest_halo_is_model_bound(self) -> None:
         path = ROOT / "scripts" / "frostmourne" / "f.j"
         text = path.read_text(encoding="utf-8")
-        drop = function_body(path, "FR_OnItemDrop")
 
         self.assertNotIn("Rune-Blue-Aura_Raised20.mdx", text)
-        self.assertNotIn("FR_GroundAuraStep", text)
+        self.assertNotIn("FR_AddGroundAura", text)
+        self.assertNotIn("FR_OnGroundItemDrop", text)
+        self.assertNotIn("fr_ground_aura_timer", text)
         self.assertNotIn("FR_AddBeam", text)
         self.assertNotIn("ItemRarityTG5.pkfx", text)
-        self.assertNotIn("fr_ground_", text)
-        self.assertNotIn("fr_beam_", text)
-        self.assertIn("call FR_SyncAbility(u)", drop)
+
+    def test_frostmourne_chest_halo_is_packaged(self) -> None:
+        for relative in (
+            "tools/war3map-injector/port_item_skill_campaign.py",
+            "tools/war3map-injector/port_lua_campaign_systems.py",
+            "tools/war3map-injector/port_frostmourne_campaign.py",
+        ):
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn(
+                "FrostmourneAuraBuiltInBlue.mdx",
+                text,
+                relative,
+            )
 
     def test_talent_sync_uses_registered_heroes(self) -> None:
         path = ROOT / "scripts" / "talent-test" / "f.j"

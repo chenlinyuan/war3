@@ -17,6 +17,50 @@ from doctor.data import objects as OBJ  # noqa: E402
 
 
 class LostTempleLichRangeTests(unittest.TestCase):
+    def test_agility_charge_copy_replaces_warglaive_description(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            object_dir = Path(temp)
+            path = object_dir / "merged.w3a"
+            path.write_bytes(OBJ.write_objects_bytes(
+                3,
+                [(
+                    1,
+                    "ANcl",
+                    "A113",
+                    (
+                        ITEM.ability_mod(
+                            "aub1",
+                            3,
+                            ITEM.WARGLAIVE_CHARGE_DESCRIPTION,
+                            level=1,
+                        ),
+                        ITEM.ability_mod("acdn", 2, 16.0),
+                    ),
+                )],
+                True,
+            ))
+
+            ITEM.patch_losttemple_agility_charge_description(object_dir)
+
+            _version, entries = ITEM.read_objects_from_path(path, "w3a")
+        fields = {
+            (mod[0], mod[2]): mod[4]
+            for mod in entries[0][3]
+        }
+        self.assertEqual(
+            fields[("aub1", 1)],
+            ITEM.LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION.encode("utf-8"),
+        )
+        self.assertEqual(fields[("acdn", 0)], 16.0)
+        self.assertNotIn(
+            "攻击力+15",
+            ITEM.LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION,
+        )
+        self.assertNotIn(
+            "完整战刃",
+            ITEM.LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION,
+        )
+
     def test_patch_adds_original_ulic_attack_range_override(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             object_dir = Path(temp)

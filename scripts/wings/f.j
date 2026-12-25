@@ -2462,9 +2462,6 @@ function WG_AvatarApplySimple takes unit u, integer key returns nothing
     if originalSpeed > 0.0 then
         call SetUnitMoveSpeed(u, originalSpeed * (1.0 + WG_AVATAR_MOVE_SPEED_PCT))
     endif
-    if LoadInteger(wg_avatarTable, key, 13) > 0 and GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
-        call UnitRemoveAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-    endif
     if it != null then
         call SetItemDroppable(it, false)
     endif
@@ -2495,11 +2492,6 @@ function WG_AvatarSimpleExpires takes nothing returns nothing
         set originalSpeed = LoadReal(wg_avatarTable, key, 51)
         if originalSpeed > 0.0 then
             call SetUnitMoveSpeed(u, originalSpeed)
-        endif
-        if LoadInteger(wg_avatarTable, key, 13) > 0 and it != null and WG_UnitCarriesItem(u, it) then
-            call UnitAddAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-            call UnitMakeAbilityPermanent(u, true, WG_AVATAR_WING_MODEL_ABILITY)
-            call BlzUnitDisableAbility(u, WG_AVATAR_WING_MODEL_ABILITY, false, false)
         endif
         set unitKey = GetHandleId(u)
         if LoadTimerHandle(wg_avatarTable, unitKey, 0) == t then
@@ -2551,12 +2543,6 @@ function WG_OnAvatarSimple takes nothing returns nothing
     call SaveReal(wg_avatarTable, key, 3, baseCooldown)
     set originalSpeed = GetUnitMoveSpeed(u)
     call SaveReal(wg_avatarTable, key, 51, originalSpeed)
-    if GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
-        call SaveInteger(wg_avatarTable, key, 13, 1)
-        call UnitRemoveAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-    else
-        call SaveInteger(wg_avatarTable, key, 13, 0)
-    endif
     call SaveTimerHandle(wg_avatarTable, GetHandleId(u), 0, t)
     call WG_AvatarApplySimple(u, key)
     set life = GetUnitState(u, UNIT_STATE_LIFE)
@@ -2613,11 +2599,6 @@ function WG_AvatarRestore takes unit u, integer key returns nothing
         else
             call UnitAddType(u, UNIT_TYPE_MELEE_ATTACKER)
         endif
-        if LoadInteger(wg_avatarTable, key, 13) > 0 and it != null and WG_UnitCarriesItem(u, it) then
-            call UnitAddAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-            call UnitMakeAbilityPermanent(u, true, WG_AVATAR_WING_MODEL_ABILITY)
-            call BlzUnitDisableAbility(u, WG_AVATAR_WING_MODEL_ABILITY, false, false)
-        endif
     endif
     if it != null then
         call SetItemDroppable(it, true)
@@ -2669,10 +2650,6 @@ function WG_AvatarApply takes nothing returns nothing
     call WG_AvatarSetRange(u, WG_AVATAR_RANGE)
     call BlzSetUnitWeaponBooleanField(u, UNIT_WEAPON_BF_ATTACKS_ENABLED, 0, true)
     call SetUnitAcquireRange(u, WG_AVATAR_ACQUIRE_RANGE)
-    if LoadInteger(wg_avatarTable, key, 13) > 0 then
-        call UnitRemoveAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-        call BlzUnitDisableAbility(u, WG_AVATAR_WING_MODEL_ABILITY, true, true)
-    endif
     if it != null then
         call SetItemDroppable(it, false)
     endif
@@ -2773,11 +2750,6 @@ function WG_AvatarNativeExpires takes nothing returns nothing
     local item it = LoadItemHandle(wg_avatarTable, key, 10)
     local integer unitKey
     if u != null and GetUnitTypeId(u) != 0 then
-        if LoadInteger(wg_avatarTable, key, 13) > 0 and it != null and WG_UnitCarriesItem(u, it) then
-            call UnitAddAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-            call UnitMakeAbilityPermanent(u, true, WG_AVATAR_WING_MODEL_ABILITY)
-            call BlzUnitDisableAbility(u, WG_AVATAR_WING_MODEL_ABILITY, false, false)
-        endif
         call WG_EnsureAvatarWingBook(u)
         set unitKey = GetHandleId(u)
         if LoadTimerHandle(wg_avatarTable, unitKey, 0) == t then
@@ -2932,12 +2904,6 @@ function WG_OnAvatarLegacy takes nothing returns nothing
         call SaveItemHandle(wg_avatarTable, key, 10, it)
     endif
     if GetUnitTypeId(u) == 'Edem' or GetUnitTypeId(u) == 'H0D2' then
-        if GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
-            call SaveInteger(wg_avatarTable, key, 13, 1)
-            call UnitRemoveAbility(u, WG_AVATAR_WING_MODEL_ABILITY)
-        else
-            call SaveInteger(wg_avatarTable, key, 13, 0)
-        endif
         set life = GetUnitState(u, UNIT_STATE_LIFE)
         set cost = life * WG_AVATAR_LIFE_COST_PCT
         if cost >= life then
@@ -2966,11 +2932,6 @@ function WG_OnAvatarLegacy takes nothing returns nothing
         call SaveInteger(wg_avatarTable, key, 9, 1)
     else
         call SaveInteger(wg_avatarTable, key, 9, 0)
-    endif
-    if GetUnitAbilityLevel(u, WG_AVATAR_WING_MODEL_ABILITY) > 0 then
-        call SaveInteger(wg_avatarTable, key, 13, 1)
-    else
-        call SaveInteger(wg_avatarTable, key, 13, 0)
     endif
     call SaveTimerHandle(wg_avatarTable, GetHandleId(u), 0, t)
     set life = GetUnitState(u, UNIT_STATE_LIFE)

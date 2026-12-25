@@ -21,6 +21,29 @@ import inject_native as NATIVE  # noqa: E402
 
 
 class AlasJassCampaignPackTests(unittest.TestCase):
+    def test_campaign_store_preserves_native_talent_tree_first(
+        self,
+    ) -> None:
+        script = (
+            b"function TestStore takes nothing returns nothing\n"
+            b'    call StoreUnitBJ(udg_hero, "hero", "mission", '
+            b"bj_campaignGameCache)\n"
+            b"endfunction\n"
+        )
+        patched, counts = CAMPAIGN.patch_campaign_talent_cache(script)
+        text = patched.decode("utf-8")
+
+        self.assertEqual(counts["normalize"], 0)
+        self.assertEqual(counts["snapshot_store"], 1)
+        self.assertNotIn(
+            "call TT_CampaignNormalizeUnitForStore(",
+            text,
+        )
+        self.assertLess(
+            text.index("StoreUnitBJ("),
+            text.index('call TT_CampaignStoreTalentSnapshot(udg_hero, '),
+        )
+
     def test_human02_name_alone_does_not_enable_garithos_skip_repair(
         self,
     ) -> None:

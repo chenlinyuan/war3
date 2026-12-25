@@ -59,9 +59,21 @@ def main():
         ("fwind.mdx", "FWIND.MDX"),
         ("fwing.blp", "FWING.blp"),
         ("doomgguardwings.mdx", "DoomgGuardWings.mdx"),
+        ("Wings (6).mdx", "Wings (6).mdx"),
+        ("Wings (6)_1.blp", "Wings (6)_1.blp"),
+        ("Wings (6)_2.blp", "Wings (6)_2.blp"),
+        ("Wings (6)_3.blp", "Wings (6)_3.blp"),
+        ("Wings (6)_4.blp", "Wings (6)_4.blp"),
+        ("Wings (6)_5.blp", "Wings (6)_5.blp"),
+        ("Wings (6)_6.blp", "Wings (6)_6.blp"),
+        ("Wings (6)_7.blp", "Wings (6)_7.blp"),
+        ("Wings (12).mdx", "Wings (12).mdx"),
+        ("Wings (12).blp", "Wings (12).blp"),
     ]
     for srcname, internal in models:
         p = os.path.join(FMZJ, srcname)
+        if not os.path.exists(p):
+            p = os.path.join(BASE, "maps", "_wing_src", srcname)
         if os.path.exists(p):
             run([PY, os.path.join(HERE, "inject_file.py"), dst, p, internal])
         else:

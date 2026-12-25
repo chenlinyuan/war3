@@ -131,6 +131,11 @@ class CampaignTalentBalanceTests(unittest.TestCase):
 
     def test_ui_refresh_keeps_selected_talent_nodes_hidden(self) -> None:
         script = SCRIPT.read_text(encoding="utf-8")
+        globals_text = GLOBALS.read_text(encoding="utf-8")
+        self.assertIn(
+            "boolean array TT_TALENT_UI_PRIMING",
+            globals_text,
+        )
         refresh_start = script.index(
             "function TT_OnTalentUiRebuildTimer takes nothing returns nothing"
         )
@@ -147,11 +152,87 @@ class CampaignTalentBalanceTests(unittest.TestCase):
             "call TT_HideSelectedTalentAbilities(u)",
             refresh_body,
         )
+        self.assertLess(
+            refresh_body.index(
+                "set TT_TALENT_UI_PRIMING[heroIndex] = false"
+            ),
+            refresh_body.index(
+                "call TT_HideSelectedTalentAbilities(u)"
+            ),
+        )
         self.assertNotIn(
             "call BlzUnitHideAbility(u, abilityId, false)",
             refresh_body,
         )
         self.assertIn("event=TALENT_UI_REFRESH", refresh_body)
+
+    def test_campaign_restore_primes_the_native_talent_ui_then_hides(
+        self,
+    ) -> None:
+        script = SCRIPT.read_text(encoding="utf-8")
+        restore_start = script.index(
+            "function TT_CampaignRestoreTalentSnapshot takes unit u"
+        )
+        restore_end = script.index("endfunction", restore_start)
+        restore_body = script[restore_start:restore_end]
+        self.assertIn(
+            "set TT_TALENT_UI_PRIMING[heroIndex] = true",
+            restore_body,
+        )
+        self.assertLess(
+            restore_body.index(
+                "set TT_TALENT_UI_PRIMING[heroIndex] = true"
+            ),
+            restore_body.index(
+                "call TT_RestoreTalentState(u)"
+            ),
+        )
+        self.assertLess(
+            restore_body.index(
+                "call TT_HideSelectedTalentAbilities(u)"
+            ),
+            restore_body.index(
+                "call TT_ScheduleTalentUiRebuild(u, heroIndex)"
+            ),
+        )
+        self.assertIn(
+            "if TT_START_READY then",
+            restore_body,
+        )
+
+        ready_start = script.index(
+            "function TT_MarkStartReady takes nothing returns nothing"
+        )
+        ready_end = script.index("endfunction", ready_start)
+        ready_body = script[ready_start:ready_end]
+        self.assertIn(
+            "call TT_SchedulePrimedTalentUis()",
+            ready_body,
+        )
+
+        primed_start = script.index(
+            "function TT_SchedulePrimedTalentUis takes nothing returns nothing"
+        )
+        primed_end = script.index("endfunction", primed_start)
+        primed_body = script[primed_start:primed_end]
+        self.assertIn(
+            "if TT_TALENT_UI_PRIMING[i] then",
+            primed_body,
+        )
+        self.assertIn(
+            "call TT_ScheduleTalentUiRebuild(u, i)",
+            primed_body,
+        )
+
+        hide_start = script.index(
+            "function TT_HideSelectedTalentAbilities takes unit u"
+        )
+        hide_end = script.index("endfunction", hide_start)
+        hide_body = script[hide_start:hide_end]
+        self.assertIn(
+            "if heroIndex >= 0 and TT_TALENT_UI_PRIMING[heroIndex] then",
+            hide_body,
+        )
 
     def test_selected_talent_nodes_stay_hidden_after_restore(
         self,

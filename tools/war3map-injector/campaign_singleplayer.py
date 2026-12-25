@@ -305,7 +305,7 @@ def combine_scoped_campaign_objects(
     campaign supplies names, models, and other defaults.  Keeping only the
     first whole entry drops those inherited fields.
     """
-    with_levels = extension.lower() in {"w3a", "w3d", "w3q"}
+    ext = extension.lower().lstrip(".")
     parsed: list[tuple[int, list[tuple]]] = []
     for data, label in (
         (campaign_data, "campaign"),
@@ -315,10 +315,14 @@ def combine_scoped_campaign_objects(
             parsed.append((2, []))
             continue
         try:
+            with_levels = OBJ.uses_levels_for_data(
+                data,
+                "." + ext,
+            )
             version, entries, _consumed = OBJ.read_objects_bytes(
                 data,
                 with_levels,
-                fname=label + " object data",
+                fname=label + " object data." + ext,
                 with_end=True,
             )
         except Exception as exc:
@@ -329,6 +333,9 @@ def combine_scoped_campaign_objects(
         parsed.append((version, entries))
 
     output_version = max(version for version, _entries in parsed)
+    output_with_levels = (
+        ext != "w3d" and ext in {"w3a", "w3q"}
+    ) or (ext == "w3d" and output_version >= 2)
     combined: dict[tuple[int, str, str], tuple] = {}
     for version, entries in parsed:
         del version
@@ -380,7 +387,7 @@ def combine_scoped_campaign_objects(
         output = OBJ.write_objects_bytes(
             output_version,
             output_entries,
-            with_levels,
+            output_with_levels,
         )
     except Exception as exc:
         raise BuildError(

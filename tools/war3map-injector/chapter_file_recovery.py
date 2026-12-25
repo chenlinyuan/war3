@@ -172,6 +172,7 @@ def _object_name(payload: bytes) -> str | None:
             _version, entries, consumed = OBJ.read_objects_bytes(
                 payload,
                 with_levels,
+                fname="probe." + extension,
                 with_end=True,
             )
         except Exception:

@@ -111,7 +111,10 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
             item_branch,
         )
         self.assertNotIn("WGL_SEALED_CHARGE_ABILITY", item_branch)
-        self.assertNotIn("'A113'", item_branch)
+        self.assertIn(
+            "if WGL_HasAgilityTalent(u) and not hasFull then",
+            item_branch,
+        )
         self.assertIn(
             "if WGL_ITEM_ACTIVE then\n"
             "        if sealedActive then",

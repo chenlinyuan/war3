@@ -20,6 +20,8 @@ from offline_core import (
     RESOURCE_MODE_DEFAULT,
     TALENT_TREE_CHOICES,
     TALENT_TREE_DEFAULT,
+    WARGLAIVE_PERF_MODE_CHOICES,
+    WARGLAIVE_PERF_MODE_DEFAULT,
     OfflineBuilder,
     OfflineToolError,
     analyze_source,
@@ -50,6 +52,16 @@ RESOURCE_MODE_LABELS = {
 }
 RESOURCE_MODE_LABEL_TO_VALUE = {
     label: value for value, label in RESOURCE_MODE_LABELS.items()
+}
+WARGLAIVE_PERF_MODE_LABELS = {
+    "auto": "自动",
+    "low": "低",
+    "default": "默认",
+    "high": "高（默认）",
+    "ultra": "极高",
+}
+WARGLAIVE_PERF_MODE_LABEL_TO_VALUE = {
+    label: value for value, label in WARGLAIVE_PERF_MODE_LABELS.items()
 }
 TALENT_TREE_LABEL_TO_VALUE = {
     label: value for value, label in TALENT_TREE_LABELS.items()
@@ -613,6 +625,15 @@ def run_cli(argv: list[str]) -> int:
         ),
     )
     parser.add_argument(
+        "--warglaive-perf-mode",
+        choices=WARGLAIVE_PERF_MODE_CHOICES,
+        default=WARGLAIVE_PERF_MODE_DEFAULT,
+        help=(
+            "蛋刀寻路默认性能档：auto、low、default、high 或 ultra；"
+            "默认 high"
+        ),
+    )
+    parser.add_argument(
         "--resource-mode",
         choices=RESOURCE_MODE_CHOICES,
         default=RESOURCE_MODE_DEFAULT,
@@ -668,6 +689,11 @@ def run_cli(argv: list[str]) -> int:
         "--melee-hero-talents",
         action="store_true",
         help="为对战英雄启用专属天赋树（当前支持恶魔猎手前四层）",
+    )
+    parser.add_argument(
+        "--agility-talents",
+        action="store_true",
+        help="启用通用敏捷天赋树，并通过 talent config 动态切换",
     )
     parser.add_argument(
         "--wild-equipment-drops",
@@ -770,6 +796,7 @@ def run_cli(argv: list[str]) -> int:
                     else args.artifact_hotkey_warglaive
                 ),
             },
+            warglaive_perf_mode=args.warglaive_perf_mode,
             resource_mode=args.resource_mode,
             game_dir=args.game_dir,
             remove_source_backpack_switch=(
@@ -784,6 +811,7 @@ def run_cli(argv: list[str]) -> int:
             universal_talents=args.universal_talents,
             melee_hero_talents=args.melee_hero_talents,
             talent_tree=args.talent_tree,
+            agility_talent_tree=args.agility_talents,
             wild_equipment_drops=args.wild_equipment_drops,
             campaign_equipment_drops=args.campaign_equipment_drops,
             runtime_debug_logs=args.runtime_debug_logs,
@@ -946,6 +974,11 @@ class OfflineApp:
         self.warglaive_hotkey_var = tk.StringVar(
             value=ARTIFACT_HOTKEY_DEFAULTS["A113"]
         )
+        self.warglaive_perf_mode_var = tk.StringVar(
+            value=WARGLAIVE_PERF_MODE_LABELS[
+                WARGLAIVE_PERF_MODE_DEFAULT
+            ]
+        )
         self.resource_mode_var = tk.StringVar(
             value=RESOURCE_MODE_LABELS[RESOURCE_MODE_DEFAULT]
         )
@@ -968,6 +1001,7 @@ class OfflineApp:
             value=TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
         )
         self.melee_hero_talents_var = tk.BooleanVar(value=False)
+        self.agility_talent_tree_var = tk.BooleanVar(value=False)
         self.universal_talents_hint_var = tk.StringVar(
             value="通用天赋树：请先预检 JASS/Lua 地图或战役。"
         )
@@ -995,6 +1029,8 @@ class OfflineApp:
         row2.pack(fill="x", pady=(6, 0))
         hotkey_row = ttk.Frame(options)
         hotkey_row.pack(fill="x", pady=(6, 0))
+        warglaive_perf_row = ttk.Frame(options)
+        warglaive_perf_row.pack(fill="x", pady=(4, 0))
         migration_row = ttk.Frame(options)
         migration_row.pack(fill="x", pady=(4, 0))
         row3 = ttk.Frame(options)
@@ -1133,6 +1169,29 @@ class OfflineApp:
             text="每个框填写一个英文字母或数字；留空表示仅点击释放。",
             foreground="#666666",
         ).pack(side="left", padx=(12, 0))
+        ttk.Label(
+            warglaive_perf_row,
+            text="蛋刀寻路默认性能档：",
+        ).pack(side="left")
+        self.warglaive_perf_mode_combo = ttk.Combobox(
+            warglaive_perf_row,
+            textvariable=self.warglaive_perf_mode_var,
+            values=tuple(
+                WARGLAIVE_PERF_MODE_LABELS[mode]
+                for mode in WARGLAIVE_PERF_MODE_CHOICES
+            ),
+            state="readonly",
+            width=16,
+        )
+        self.warglaive_perf_mode_combo.pack(side="left", padx=(4, 0))
+        ttk.Label(
+            warglaive_perf_row,
+            text=(
+                "高为推荐默认档；极高每批处理更多寻路节点，"
+                "响应更快但 CPU 占用更高。"
+            ),
+            foreground="#666666",
+        ).pack(side="left", padx=(12, 0))
         self.reforged_migrate_check = ttk.Checkbutton(
             migration_row,
             text="Reforged 数据迁移（实验性）",
@@ -1211,6 +1270,15 @@ class OfflineApp:
             width=20,
         )
         self.talent_tree_combo.pack(side="left", padx=(10, 0))
+        self.agility_talent_tree_check = ttk.Checkbutton(
+            talent_row,
+            text="敏捷天赋树（talent config 可切换）",
+            variable=self.agility_talent_tree_var,
+            state="disabled",
+        )
+        self.agility_talent_tree_check.pack(
+            side="left", padx=(10, 0)
+        )
         self.universal_talents_hint_label = ttk.Label(
             talent_row,
             textvariable=self.universal_talents_hint_var,
@@ -1463,6 +1531,11 @@ class OfflineApp:
             self.new_backpack_var.set(False)
             self.universal_talents_var.set(False)
             self.melee_hero_talents_var.set(False)
+            agility_var = getattr(
+                self, "agility_talent_tree_var", None
+            )
+            if agility_var is not None:
+                agility_var.set(False)
             self.wild_equipment_drops_var.set(False)
             self.campaign_equipment_drops_var.set(False)
             self.import_drop_art_var.set(False)
@@ -1484,6 +1557,7 @@ class OfflineApp:
                 self.universal_talents_check,
                 self.talent_tree_combo,
                 self.melee_hero_talents_check,
+                self.agility_talent_tree_check,
                 self.wild_equipment_drops_check,
                 self.campaign_equipment_drops_check,
             ):
@@ -1590,6 +1664,11 @@ class OfflineApp:
             self.new_backpack_talents_var.set(True)
         else:
             self.melee_hero_talents_var.set(False)
+            agility_var = getattr(
+                self, "agility_talent_tree_var", None
+            )
+            if agility_var is not None:
+                agility_var.set(False)
             self.talent_tree_var.set(
                 TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
             )
@@ -1610,6 +1689,11 @@ class OfflineApp:
         if not self.new_backpack_talents_var.get():
             self.universal_talents_var.set(False)
             self.melee_hero_talents_var.set(False)
+            agility_var = getattr(
+                self, "agility_talent_tree_var", None
+            )
+            if agility_var is not None:
+                agility_var.set(False)
         self.update_universal_talents_capability(self.preflight_info)
 
     def on_wild_equipment_drops_toggle(self) -> None:
@@ -1845,6 +1929,11 @@ class OfflineApp:
         )
         if not supported:
             self.universal_talents_var.set(False)
+            agility_var = getattr(
+                self, "agility_talent_tree_var", None
+            )
+            if agility_var is not None:
+                agility_var.set(False)
         self.universal_talents_check.configure(
             state="normal" if supported else "disabled"
         )
@@ -1866,9 +1955,21 @@ class OfflineApp:
                 )
         if not melee_supported:
             self.melee_hero_talents_var.set(False)
+            agility_var = getattr(
+                self, "agility_talent_tree_var", None
+            )
+            if agility_var is not None:
+                agility_var.set(False)
         self.melee_hero_talents_check.configure(
             state="normal" if melee_supported else "disabled"
         )
+        agility_check = getattr(
+            self, "agility_talent_tree_check", None
+        )
+        if agility_check is not None:
+            agility_check.configure(
+                state="normal" if melee_supported else "disabled"
+            )
         if info is None:
             self.universal_talents_hint_var.set(
                 "通用天赋树：请先预检 JASS/Lua 地图或战役。"
@@ -2229,6 +2330,18 @@ class OfflineApp:
                 self.equipment_mode_var.get()
             ),
             artifact_hotkeys=artifact_hotkeys,
+            warglaive_perf_mode=(
+                WARGLAIVE_PERF_MODE_LABEL_TO_VALUE.get(
+                    (
+                        self.warglaive_perf_mode_var.get()
+                        if hasattr(self, "warglaive_perf_mode_var")
+                        else WARGLAIVE_PERF_MODE_LABELS[
+                            WARGLAIVE_PERF_MODE_DEFAULT
+                        ]
+                    ),
+                    WARGLAIVE_PERF_MODE_DEFAULT,
+                )
+            ),
             resource_mode=RESOURCE_MODE_LABEL_TO_VALUE.get(
                 (
                     self.resource_mode_var.get()
@@ -2253,6 +2366,11 @@ class OfflineApp:
                 TALENT_TREE_DEFAULT,
             ),
             melee_hero_talents=self.melee_hero_talents_var.get(),
+            agility_talent_tree=(
+                self.agility_talent_tree_var.get()
+                if hasattr(self, "agility_talent_tree_var")
+                else False
+            ),
             wild_equipment_drops=self.wild_equipment_drops_var.get(),
             campaign_equipment_drops=(
                 self.campaign_equipment_drops_var.get()
@@ -2404,6 +2522,18 @@ class OfflineApp:
                     self.equipment_mode_var.get()
                 ),
                 artifact_hotkeys=artifact_hotkeys,
+                warglaive_perf_mode=(
+                    WARGLAIVE_PERF_MODE_LABEL_TO_VALUE.get(
+                        (
+                            self.warglaive_perf_mode_var.get()
+                            if hasattr(self, "warglaive_perf_mode_var")
+                            else WARGLAIVE_PERF_MODE_LABELS[
+                                WARGLAIVE_PERF_MODE_DEFAULT
+                            ]
+                        ),
+                        WARGLAIVE_PERF_MODE_DEFAULT,
+                    )
+                ),
                 resource_mode=RESOURCE_MODE_LABEL_TO_VALUE.get(
                     (
                         self.resource_mode_var.get()
@@ -2429,6 +2559,11 @@ class OfflineApp:
                 ),
                 melee_hero_talents=(
                     self.melee_hero_talents_var.get()
+                ),
+                agility_talent_tree=(
+                    self.agility_talent_tree_var.get()
+                    if hasattr(self, "agility_talent_tree_var")
+                    else False
                 ),
                 wild_equipment_drops=self.wild_equipment_drops_var.get(),
                 campaign_equipment_drops=(

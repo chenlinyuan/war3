@@ -55,6 +55,14 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
                 native_frost_nova=True,
             )
         }
+        cls.agility_entries = {
+            str(entry["new"]): entry
+            for entry in TALENT.build_entries(
+                melee_hero_talents=True,
+                artifact_contract=True,
+                agility_talent_tree=True,
+            )
+        }
         cls.lua_items = {
             str(entry["new"]): entry
             for entry in TALENT.build_item_entries(
@@ -340,9 +348,19 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             for choice in range(TALENT.CHOICES_PER_TIER)
         ]
         selectable.extend(TALENT.ARTIFACT_CONTRACT_NODE_IDS)
+        selectable.extend(
+            TALENT.agility_node_id(tier, choice)
+            for tier in range(TALENT.TIER_COUNT)
+            for choice in range(TALENT.CHOICES_PER_TIER)
+        )
         icon_owners: dict[str, str] = {}
         for ident in selectable:
-            icon = fields(self.contract_entries[ident]).get("aart")
+            entries = (
+                self.agility_entries
+                if ident.startswith("T6")
+                else self.contract_entries
+            )
+            icon = fields(entries[ident]).get("aart")
             if not icon:
                 continue
             self.assertNotIn(
@@ -504,6 +522,10 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             "artifact_contract=True",
             main_body,
         )
+        self.assertIn(
+            "agility_talent_tree=True",
+            main_body,
+        )
         self.assertIn('"--new-backpack"', text)
         self.assertIn(
             '"inventory,equipment,stats,talents"',
@@ -522,6 +544,14 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         self.assertNotIn(
             "boolean TT_ARTIFACT_CONTRACT = false",
+            globals_text,
+        )
+        self.assertIn(
+            "boolean TT_MELEE_HERO_TALENTS = true",
+            globals_text,
+        )
+        self.assertIn(
+            "boolean TT_TREE_SWITCH_COMMANDS = true",
             globals_text,
         )
 
@@ -964,11 +994,12 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         ]
         self.assertNotIn("T504", finish)
         self.assertNotIn("16.0", finish)
-        self.assertNotIn("5.0", finish)
+        self.assertNotIn("cooldownRemaining - 5.0", finish)
         self.assertNotIn("BlzAdjustUnitAbilityCooldownRemaining", finish)
         self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", finish)
         self.assertNotIn("T504", warglaive)
-        self.assertNotIn("WGL_GetChargeCooldown", warglaive)
+        self.assertIn("function WGL_GetChargeCooldown takes", warglaive)
+        self.assertNotIn("WGL_AgilityNode(caster, 'T504')", warglaive)
         self.assertNotIn("WGL_EnsureChargeCooldown", warglaive)
         self.assertNotIn("BlzGetAbilityCooldown", warglaive)
         self.assertEqual(
@@ -994,7 +1025,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         self.assertIn(
             "elseif traveled >= chargeDistance or "
-            "blockedByStructure or blockedByTree then",
+            "blockedByPathing or blockedByTree then",
             warglaive,
         )
         warglaive_globals = (
@@ -1190,6 +1221,14 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         self.assertIn(regen_id, book_abilities)
         self.assertIn(visual_id, book_abilities)
 
+    def test_losttemple_forsaken_config_keeps_seraph_visual_separate(
+        self,
+    ) -> None:
+        config = importlib.import_module("wings_config_forsaken_301")
+        self.assertEqual(config.ABIL["aura_brill"], "W073")
+        self.assertEqual(config.ABIL["aura_brill_visual"], "W098")
+        self.assertEqual(config.BUFFS["aura_brill"], "BHab")
+
     def test_unseal_searches_all_supported_containers(self) -> None:
         self.assertIn(
             "set it = UnitItemInBagSlot(u, i)",
@@ -1216,7 +1255,8 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
 
     def test_talent_reset_unconditionally_clears_artifacts(self) -> None:
         start = self.runtime.index(
-            "function TT_ResetTalents takes unit u returns nothing"
+            "function TT_ResetTalentsForTarget takes "
+            "unit u, integer targetTalentId returns nothing"
         )
         end = self.runtime.index("\nendfunction", start)
         reset_body = self.runtime[start:end]

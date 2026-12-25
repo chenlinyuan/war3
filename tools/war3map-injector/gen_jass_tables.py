@@ -164,8 +164,6 @@ def body_g_aura_runtime():
         "integer WG_TELEPORT_ABILITY = " + q(CFG.ABIL["act_tele"]),
         "integer WG_AVATAR_ITEM = " + q(CFG.ITEMS["wing_demon"]),
         "integer WG_AVATAR_ABILITY = " + q(CFG.ABIL["act_blink"]),
-        "integer WG_AVATAR_WING_MODEL_ABILITY = "
-        + q(CFG.ABIL["wing_model_demon"]),
         "integer WG_AVATAR_SPEED_ABILITY = "
         + q(CFG.ABIL["wing_speed"]),
         "integer WG_AVATAR_WING_BOOK = " + q(CFG.ABIL["book_demon"]),

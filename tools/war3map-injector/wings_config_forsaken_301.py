@@ -6,6 +6,11 @@ I103/A100-A102.  Test wings and unrelated item overrides are disabled.
 
 from wings_config_forsaken_undead import *  # noqa: F401,F403
 
+ABIL = dict(ABIL)
+ABIL.update({
+    "aura_brill_visual": "W098",
+})
+
 HAND = dict(HAND)
 HAND.update({
     "item": "I103",

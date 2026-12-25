@@ -10,6 +10,14 @@ trigger TT_DAMAGE_TRIGGER = null
 trigger TT_LEVEL_TRIGGER = null
 trigger TT_SKILL_TRIGGER = null
 trigger TT_PANEL_TRIGGER = null
+trigger TT_SWITCH_DIALOG_TRIGGER = null
+dialog array TT_SWITCH_DIALOG
+button array TT_SWITCH_BTN_COMMON
+button array TT_SWITCH_BTN_ILLIDAN
+button array TT_SWITCH_BTN_AGILITY
+button array TT_SWITCH_BTN_CONFIRM
+button array TT_SWITCH_BTN_CANCEL
+integer array TT_SWITCH_PENDING
 trigger TT_DEATH_TRIGGER = null
 trigger TT_REVIVE_TRIGGER = null
 trigger TT_ARTIFACT_USE_TRIGGER = null
@@ -24,12 +32,15 @@ group TT_DH_GROUP = null
 boolean TT_INITED = false
 boolean TT_START_READY = false
 boolean TT_MELEE_HERO_TALENTS = false
+boolean TT_TREE_SWITCH_COMMANDS = false
+boolean TT_AGILITY_TALENT_TREE = false
 boolean TT_ARTIFACT_CONTRACT = false
 boolean TT_REPLACEMENT_ACTIVE = false
 boolean TT_REPLACEMENT_WAS_SELECTED = false
 unit TT_REPLACEMENT_OLD = null
 unit TT_REPLACEMENT_NEW = null
 integer TT_REPLACEMENT_INDEX = -1
+integer TT_REPLACEMENT_TREE_KIND = 0
 item array TT_REPLACEMENT_BAG_ITEMS
 item array TT_REPLACEMENT_EQUIPMENT_ITEMS
 integer TT_HERO_COUNT = 0
@@ -49,6 +60,8 @@ integer array TT_LEVEL_REQ
 integer array TT_TALENT_MASK
 integer array TT_EARNED_POINTS
 integer array TT_TALENT_MASTER_LEVEL
+integer array TT_TREE_KIND
+boolean array TT_TREE_KIND_SET
 integer array TT_AWARDED_MASK
 integer array TT_UNSPENT_POINTS
 integer array TT_SELECTED_TIER_COUNT
@@ -59,6 +72,7 @@ boolean array TT_CAMPAIGN_NATIVE_POINTS_PENDING
 boolean array TT_CAMPAIGN_RESTORED_POINTS_UNKNOWN
 boolean TT_CAMPAIGN_STORE_RESULT = false
 boolean TT_CAMPAIGN_SAVE_RESULT = false
+string TT_CAMPAIGN_SNAPSHOT_SECTION = "ALAS_TALENT_SNAPSHOT_V2"
 gamecache TT_CAMPAIGN_AUDIT_CACHE = null
 integer TT_CAMPAIGN_AUDIT_COUNT = 0
 string array TT_CAMPAIGN_AUDIT_MISSIONS
@@ -80,6 +94,7 @@ integer TT_ARTIFACT_CONTAINER = 0
 integer TT_ARTIFACT_SLOT = 0
 integer TT_TALENT_RETRAIN_ITEM_ID = 'I210'
 boolean array TT_CAMPAIGN_UI_REBUILD_PENDING
+boolean array TT_TALENT_UI_PRIMING
 unit array TT_DH_MB_TARGET
 real array TT_DH_MB_TARGET_MANA
 boolean array TT_DH_MB_PENDING
@@ -113,6 +128,9 @@ timer TT_POINT_TIMER = null
 integer TT_CAMPAIGN_CHAPTER = 1
 integer TT_MAX_LEVEL = 10
 integer TT_POINT_COUNT = 6
+integer TT_TREE_KIND_COMMON = 0
+integer TT_TREE_KIND_ILLIDAN = 1
+integer TT_TREE_KIND_AGILITY = 2
 integer TT_LOG_SIZE = 1024
 integer TT_LOG_COUNT = 0
 integer TT_LOG_NEXT = 0

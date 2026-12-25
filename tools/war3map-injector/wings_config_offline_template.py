@@ -319,7 +319,7 @@ WINGS = [
         item_key="wing_seraph", book_key="book_seraph", book2_key=None,
          model_abil_key="wing_model_seraph", active_key="act_tele",
          iabi_keys=["act_tele", "wing_speed", "wing_model_seraph"],
-         model=r"FWIND.MDX",
+         model=r"Wings (6).mdx",
          book_abil_keys=["aura_brill", "aura_brill_visual", "aura_heal", "aura_show", "rebirth"],
          book2_abil_keys=[]),
     dict(key="demon", name="恶魔之翼", short="恶魔",
@@ -327,7 +327,7 @@ WINGS = [
          item_key="wing_demon", book_key="book_demon", book2_key=None,
          model_abil_key="wing_model_demon", active_key="act_blink",
          iabi_keys=["act_blink", "wing_speed", "wing_model_demon"],
-         model=r"DoomgGuardWings.mdx",
+         model=r"Wings (12).mdx",
          book_abil_keys=["aura_command", "aura_endur", "crit"], book2_abil_keys=[]),
     # 星魂之力：从燃烧之怒（194213）的「星魂之力（神器）」移植，模型挂件
     #   （war3campImported\anchibang0100.mdx，挂 chest）+ 4 张贴图随模块一起注入。

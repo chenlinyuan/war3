@@ -63,10 +63,14 @@ class LuaRuntimeHelpersTest(unittest.TestCase):
         self.assertIn("FR_NATIVE_PASSIVE_ONLY = false", frostmourne)
         self.assertNotIn("WGL_DiagLog", warglaive)
         self.assertNotIn("ALAS-WarglaiveLog.txt", warglaive)
-        self.assertNotIn("ALAS-WarglaiveDamageLog.txt", warglaive)
+        self.assertIn(
+            'WGL_DAMAGE_LOG_FILE = "ALAS-WarglaiveDamageLog.txt"',
+            warglaive,
+        )
         self.assertIn("WGL_ROUTE_DEBUG = false", warglaive)
         self.assertIn('WGL_ROUTE_LOG_FILE = "ALAS-WarglaiveRouteLog.txt"', warglaive)
         self.assertIn("PreloadGenEnd(WGL_ROUTE_LOG_FILE)", warglaive)
+        self.assertIn("PreloadGenEnd(WGL_DAMAGE_LOG_FILE)", warglaive)
 
     def test_lua_module_disables_scripted_frostmourne_passive(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:

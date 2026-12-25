@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 INJECTOR = Path(__file__).resolve().parents[1]
@@ -112,6 +113,10 @@ class BackpackRuntimeTests(unittest.TestCase):
             "itemId >= 'Z000' and itemId <= 'Z063'",
             BACKPACK.JASS_FUNCTIONS,
         )
+        self.assertIn(
+            "itemId >= 'Y000' and itemId <= 'Y063'",
+            BACKPACK.JASS_FUNCTIONS,
+        )
         self.assertNotIn("ALAS_B30B_RETRY_TIMER", BACKPACK.JASS_FUNCTIONS)
 
     def test_backpack_uses_native_3_0_equipment_backpack_base(self) -> None:
@@ -173,7 +178,26 @@ class BackpackRuntimeTests(unittest.TestCase):
             'itemId >= FourCC("Z000") and itemId <= FourCC("Z063")',
             BACKPACK.LUA_RUNTIME,
         )
+        self.assertIn(
+            'itemId >= FourCC("Y000") and itemId <= FourCC("Y063")',
+            BACKPACK.LUA_RUNTIME,
+        )
         self.assertNotIn("retryScan", BACKPACK.LUA_RUNTIME)
+
+    def test_talent_backpack_ranges_can_move_to_free_ids(self) -> None:
+        with mock.patch.object(
+            BACKPACK,
+            "CURRENT_AGILITY_BACKPACK_BASE",
+            "Y002",
+        ):
+            jass = BACKPACK.jass_runtime()
+            lua = BACKPACK.lua_runtime()
+        self.assertIn("\'Y002\'", jass)
+        self.assertIn("\'Y065\'", jass)
+        self.assertNotIn("\'Y000\'", jass)
+        self.assertIn('FourCC("Y002")', lua)
+        self.assertIn('FourCC("Y065")', lua)
+        self.assertNotIn('FourCC("Y000")', lua)
 
     def test_generic_backpack_only_targets_active_user_heroes(self) -> None:
         for marker in (
@@ -380,7 +404,7 @@ class BackpackRuntimeTests(unittest.TestCase):
         self.assertNotIn("TT_DetachBackpackSwapItem", script)
         self.assertNotIn("TT_ScheduleBackpackRestore", script)
         self.assertIn(
-            "set oldBag = UnitRemoveItemFromSlot(u, i)",
+            "set added = UnitAddItemToSlotById(u, desiredId, oldSlot)",
             script,
         )
         self.assertIn("event=BACKPACK_FALLBACK", script)

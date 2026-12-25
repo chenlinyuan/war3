@@ -15,6 +15,7 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import port_item_skill_campaign as ITEM  # noqa: E402
+import port_weapon_campaign as WPN  # noqa: E402
 import port_wings as P  # noqa: E402
 
 
@@ -268,6 +269,71 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
         self.assertIn("IB_SkillHasCommandButton", candidate)
         self.assertNotIn("not IB_SkillIsProtected(aid)", dialog)
         self.assertIn("not IB_SkillIsProtected(aid)", remove_all)
+
+    def test_artifact_active_skills_are_not_item_ability_protected(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            (work / "_itemids.txt").write_text(
+                "C\tI100\tTest Item\n",
+                encoding="utf-8",
+            )
+            (work / "_skillids.txt").write_text(
+                "A100\tDeath Finger\n"
+                "A105\tFrost Stomp\n"
+                "A113\tThunder Charge\n"
+                "A170\tOther Skill\n",
+                encoding="utf-8",
+            )
+            (work / "_unitids.txt").write_text("", encoding="utf-8")
+            browser = ITEM.prepare_browser(
+                work,
+                {"A100", "A105", "A113", "A170"},
+            )
+            generated = (browser / "f.j").read_bytes().decode(
+                "utf-8",
+                "replace",
+            )
+            body = generated[
+                generated.index("function IB_IsItemAbility takes"):
+                generated.index(
+                    "function IB_SkillCanRemoveInteractive takes"
+                )
+            ]
+
+        for ident in ("A100", "A105", "A113"):
+            self.assertNotIn("abilId == '%s'" % ident, body)
+        self.assertIn("abilId == 'A170'", body)
+
+        with tempfile.TemporaryDirectory() as temp_name:
+            browser = Path(temp_name) / "f.j"
+            shutil.copy2(
+                INJECTOR.parents[1]
+                / "scripts"
+                / "item-browser"
+                / "f.j",
+                browser,
+            )
+            WPN.patch_browser(browser)
+            WPN.patch_browser(browser)
+            generated = browser.read_bytes()
+            text = generated.decode("utf-8", "replace")
+            body = text[
+                text.index("function IB_IsItemAbility takes"):
+                text.index(
+                    "function IB_SkillCanRemoveInteractive takes"
+                )
+            ]
+
+        self.assertEqual(
+            generated.count(b"// ALAS_WEAPON_ITEM_ABILITIES"),
+            1,
+        )
+        for ident in ("A100", "A105", "A113"):
+            self.assertNotIn("abilId == '%s'" % ident, body)
+        self.assertIn("abilId == 'A106'", body)
+        self.assertIn("abilId == 'A170'", body)
 
     def test_removeskill_command_card_filter_transpiles_to_lua(
         self,

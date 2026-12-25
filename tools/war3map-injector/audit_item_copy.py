@@ -235,8 +235,9 @@ def audit_archive(
         require(token in script, "deployed warglaive script lacks " + token.decode())
     require(
         b"WGL_LogAppend" not in script
-        and b"ALAS-WarglaiveDamageLog.txt" not in script,
-        "deployed warglaive script still contains debug logging",
+        and b"ALAS-WarglaiveDamageLog.txt" in script
+        and b"function WGL_DealChargeDamage takes" in script,
+        "deployed warglaive script lacks the gated damage logger",
     )
     require(
         "空中单位不冰冻，但仍受伤害和减速"

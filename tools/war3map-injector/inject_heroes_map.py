@@ -48,10 +48,10 @@ FROST_ASSETS = (
      r"war3campImported\Frostmourne.mdx"),
     (FROST_DIR / "assets" / "Frostmourne10.blp", "Frostmourne10.blp"),
     (FROST_DIR / "assets" / "Frostmourne100.blp", "Frostmourne100.blp"),
+    (FROST_DIR / "assets" / "FrostmourneAuraBuiltInBlue.mdx",
+     r"war3campImported\FrostmourneAuraBuiltInBlue.mdx"),
     (FROST_DIR / "assets" / "IceStompRaised.mdx",
      r"war3campImported\IceStompRaised.mdx"),
-    (FROST_DIR / "assets" / "Rune-Blue-Aura_Raised20.mdx",
-     r"war3campImported\Rune-Blue-Aura_Raised20.mdx"),
 )
 
 

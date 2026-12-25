@@ -50,9 +50,9 @@ FROST_ASSETS = [
     ("Frostmourne.mdx", "war3campImported\\Frostmourne.mdx"),
     ("Frostmourne10.blp", "Frostmourne10.blp"),
     ("Frostmourne100.blp", "Frostmourne100.blp"),
+    ("FrostmourneAuraBuiltInBlue.mdx",
+     "war3campImported\\FrostmourneAuraBuiltInBlue.mdx"),
     ("IceStompRaised.mdx", "war3campImported\\IceStompRaised.mdx"),
-    ("Rune-Blue-Aura_Raised20.mdx",
-     "war3campImported\\Rune-Blue-Aura_Raised20.mdx"),
 ]
 ITEM_ICONS = [
     ("BTNArchimondeHand_30HD.blp",

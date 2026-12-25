@@ -18,9 +18,6 @@ except ModuleNotFoundError:
     from doctor.data import objects as OBJ
 
 
-LEVEL_EXTENSIONS = frozenset(("w3a", "w3d", "w3q"))
-
-
 def _ability_patterns(ability_ids: set[str]) -> list[tuple[str, re.Pattern[str]]]:
     patterns = []
     for ability_id in sorted(ability_ids):
@@ -118,7 +115,10 @@ def patch_objects(
 ) -> tuple[bytes, dict[str, object]]:
     """Remove switch entries and exact ability IDs from object string lists."""
     extension = extension.lower().lstrip(".")
-    with_levels = extension in LEVEL_EXTENSIONS
+    with_levels = OBJ.uses_levels_for_data(
+        data,
+        "." + extension,
+    )
     version, entries, consumed = OBJ.read_objects_bytes(
         data,
         with_levels,
@@ -178,7 +178,7 @@ def verify_objects(
     extension = extension.lower().lstrip(".")
     version, entries, _consumed = OBJ.read_objects_bytes(
         data,
-        extension in LEVEL_EXTENSIONS,
+        OBJ.uses_levels_for_data(data, "." + extension),
         fname="war3map." + extension,
         with_end=True,
     )

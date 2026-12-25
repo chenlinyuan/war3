@@ -72,12 +72,34 @@ def _split_in_sets(mods, ver, who):
 
 
 def uses_levels(file_path):
-    ext = os.path.splitext(file_path)[1].lower()
+    ext = _file_extension(file_path)
+    if ext == '.w3d':
+        with open(file_path, 'rb') as stream:
+            head = stream.read(4)
+        if len(head) != 4:
+            raise ObjectError('cannot tell whether %s has levels (short file)' % file_path)
+        return struct.unpack('<I', head)[0] >= 2
     if ext in WITH_LEVELS:
         return True
     if ext in WITHOUT_LEVELS:
         return False
     raise ObjectError('cannot tell whether %s has levels (extension %r): pass with_levels=' % (file_path, ext))
+
+
+def uses_levels_for_data(data, file_name):
+    ext = _file_extension(file_name)
+    if ext == '.w3d':
+        if len(data) < 4:
+            raise ObjectError('%s: short file (%d bytes)' % (file_name, len(data)))
+        return struct.unpack_from('<I', data, 0)[0] >= 2
+    return uses_levels(file_name)
+
+
+def _file_extension(file_name):
+    lowered = str(file_name).lower()
+    if re.fullmatch(r'\.[a-z0-9]+', lowered):
+        return lowered
+    return os.path.splitext(lowered)[1]
 
 
 _ST_I = struct.Struct('<I')
@@ -229,6 +251,12 @@ def read_objects_bytes(d, with_levels, fname='(bytes)', with_end=False):
     ver = struct.unpack_from('<I', d, 0)[0]
     if ver not in VERSIONS:
         raise ObjectError('%s: version %d not supported (measured in the collection: %s)' % (fname, ver, VERSIONS))
+    if with_levels is None:
+        with_levels = uses_levels_for_data(d, fname)
+    if _file_extension(fname) == '.w3d':
+        # Version-1 doodad object data predates the level/pointer columns.
+        # Version 2 introduced the same modification layout used by abilities.
+        with_levels = ver >= 2
     try:
         return _read_fast(d, ver, with_levels, with_end)
     except Exception:

@@ -29,6 +29,9 @@ from port_item_skill_campaign import set_object_mod_value  # noqa: E402
 
 
 BACKPACK_ID = "B30B"
+AGILITY_BACKPACK_ID_BASE = "Y000"
+AGILITY_BACKPACK_ID_END = "Y063"
+CURRENT_AGILITY_BACKPACK_BASE = AGILITY_BACKPACK_ID_BASE
 JASS_SCRIPT_NAMES = (
     "war3map.j",
     r"scripts\war3map.j",
@@ -55,6 +58,31 @@ DEFAULT_PANELS = ("inventory", "stats")
 BACKPACK_NAME = "背包"
 BACKPACK_TOOLTIP = "点击打开背包，可存放额外物品。"
 BACKPACK_DESCRIPTION = "背包"
+
+def agility_backpack_end_id(base_id: str) -> str:
+    if len(base_id) != 4 or not base_id[1:].isdigit():
+        raise ValueError(
+            "agility backpack base must be a letter plus three digits"
+        )
+    return base_id[0] + "%03d" % (int(base_id[1:]) + 63)
+
+
+def jass_runtime(agility_backpack_base_id: str | None = None) -> str:
+    base_id = (
+        agility_backpack_base_id
+        if agility_backpack_base_id is not None
+        else CURRENT_AGILITY_BACKPACK_BASE
+    )
+    if base_id == AGILITY_BACKPACK_ID_BASE:
+        return JASS_FUNCTIONS
+    return JASS_FUNCTIONS.replace(
+        AGILITY_BACKPACK_ID_BASE,
+        base_id,
+    ).replace(
+        AGILITY_BACKPACK_ID_END,
+        agility_backpack_end_id(base_id),
+    )
+
 
 JASS_GLOBALS = """group ALAS_B30B_SCAN_GROUP = null
 region ALAS_B30B_REGION = null
@@ -132,7 +160,7 @@ function ALAS_B30B_HasBackpack takes unit u returns boolean
         set it = UnitItemInSlot(u, i)
         if it != null then
             set itemId = GetItemTypeId(it)
-            if itemId == 'B30B' or (itemId >= 'Z000' and itemId <= 'Z063') then
+            if itemId == 'B30B' or (itemId >= 'Z000' and itemId <= 'Z063') or (itemId >= 'Y000' and itemId <= 'Y063') then
                 set it = null
                 return true
             endif
@@ -279,7 +307,7 @@ do
             local it = UnitItemInSlot(u, i)
             if it ~= nil then
                 local itemId = GetItemTypeId(it)
-                if itemId == FourCC("B30B") or (itemId >= FourCC("Z000") and itemId <= FourCC("Z063")) then
+                if itemId == FourCC("B30B") or (itemId >= FourCC("Z000") and itemId <= FourCC("Z063")) or (itemId >= FourCC("Y000") and itemId <= FourCC("Y063")) then
                     return true
                 end
             end
@@ -466,6 +494,7 @@ def patch_map_info(source: Path, work: Path) -> Path:
 def prepare_jass_module(
     work: Path,
     universal_talents: bool | None = None,
+    agility_backpack_base_id: str | None = None,
 ) -> Path:
     module = work / "jass-module"
     module.mkdir(parents=True, exist_ok=True)
@@ -483,19 +512,25 @@ def prepare_jass_module(
         "boolean ALAS_B30B_TALENT_FALLBACK = " + fallback_value,
     )
     (module / "g.j").write_text(globals_text, encoding="utf-8")
-    (module / "f.j").write_text(JASS_FUNCTIONS, encoding="utf-8")
+    (module / "f.j").write_text(
+        jass_runtime(agility_backpack_base_id),
+        encoding="utf-8",
+    )
     (module / "m.j").write_text(JASS_ENTRY, encoding="utf-8")
     return module
 
 
-def lua_runtime(universal_talents: bool | None = None) -> str:
+def lua_runtime(
+    universal_talents: bool | None = None,
+    agility_backpack_base_id: str | None = None,
+) -> str:
     talent_fallback = (
         CURRENT_UNIVERSAL_TALENTS
         if universal_talents is None
         else bool(universal_talents)
     )
     fallback_value = "true" if talent_fallback else "false"
-    return LUA_RUNTIME.replace(
+    runtime = LUA_RUNTIME.replace(
         "local grantGeneric = true",
         "local grantGeneric = true",
         1,
@@ -504,6 +539,32 @@ def lua_runtime(universal_talents: bool | None = None) -> str:
         "local talentFallback = " + fallback_value,
         1,
     )
+    base_id = (
+        agility_backpack_base_id
+        if agility_backpack_base_id is not None
+        else CURRENT_AGILITY_BACKPACK_BASE
+    )
+    if base_id != AGILITY_BACKPACK_ID_BASE:
+        end_id = agility_backpack_end_id(base_id)
+        runtime = (
+            runtime.replace(
+                'FourCC("' + AGILITY_BACKPACK_ID_BASE + '")',
+                'FourCC("' + base_id + '")',
+            )
+            .replace(
+                'FourCC("' + AGILITY_BACKPACK_ID_END + '")',
+                'FourCC("' + end_id + '")',
+            )
+            .replace(
+                str(fourcc_literal_id(AGILITY_BACKPACK_ID_BASE)),
+                str(fourcc_literal_id(base_id)),
+            )
+            .replace(
+                str(fourcc_literal_id(AGILITY_BACKPACK_ID_END)),
+                str(fourcc_literal_id(end_id)),
+            )
+        )
+    return runtime
 
 
 def talent_fallback_markers(universal_talents: bool) -> tuple[str, str]:
@@ -674,6 +735,7 @@ def verify_map(
     map_path: Path,
     panels: tuple[str, ...],
     universal_talents: bool = False,
+    agility_backpack_base_id: str | None = None,
 ) -> None:
     archive = W.MPQArchive(str(map_path))
     try:
@@ -741,12 +803,25 @@ def verify_map(
                 "new-backpack player-owned hero filter missing: "
                 + marker
             )
+    agility_base = (
+        agility_backpack_base_id
+        if agility_backpack_base_id is not None
+        else CURRENT_AGILITY_BACKPACK_BASE
+    )
+    agility_end = agility_backpack_end_id(agility_base)
     if script_is_lua:
         ownership_options = (
-            ('FourCC("Z000")', 'FourCC("Z063")'),
+            (
+                'FourCC("Z000")',
+                'FourCC("Z063")',
+                'FourCC("' + agility_base + '")',
+                'FourCC("' + agility_end + '")',
+            ),
             (
                 str(fourcc_literal_id("Z000")),
                 str(fourcc_literal_id("Z063")),
+                str(fourcc_literal_id(agility_base)),
+                str(fourcc_literal_id(agility_end)),
             ),
         )
         late_hero_options = (
@@ -754,7 +829,14 @@ def verify_map(
             ("ALAS_B30B_OnOrder", "ALAS_B30B_ORDER_TRIGGER"),
         )
     else:
-        ownership_options = (("'Z000'", "'Z063'"),)
+        ownership_options = (
+            (
+                "'Z000'",
+                "'Z063'",
+                "'" + agility_base + "'",
+                "'" + agility_end + "'",
+            ),
+        )
         late_hero_options = (
             ("ALAS_B30B_OnOrder", "ALAS_B30B_ORDER_TRIGGER"),
         )
@@ -801,9 +883,16 @@ def main() -> int:
         action="store_true",
         help="disable generic B30B grants and let Zxxx talent bags own grants",
     )
+    parser.add_argument(
+        "--agility-backpack-base",
+        default=AGILITY_BACKPACK_ID_BASE,
+        help="first Yxxx-style agility talent backpack item ID",
+    )
     args = parser.parse_args()
-    global CURRENT_UNIVERSAL_TALENTS
+    global CURRENT_UNIVERSAL_TALENTS, CURRENT_AGILITY_BACKPACK_BASE
     CURRENT_UNIVERSAL_TALENTS = bool(args.universal_talents)
+    CURRENT_AGILITY_BACKPACK_BASE = args.agility_backpack_base
+    agility_backpack_end_id(CURRENT_AGILITY_BACKPACK_BASE)
     source = Path(args.source).resolve()
     output = Path(args.output).resolve()
     work = Path(args.work).resolve()

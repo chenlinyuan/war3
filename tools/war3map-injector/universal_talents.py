@@ -50,6 +50,9 @@ class TalentBundle:
     breakthrough_buff_id: str
     melee_hero_talents: bool
     talent_tree: str
+    tree_switch_commands: bool
+    agility_talent_tree: bool
+    warglaive_talent_sync: bool
     item_synthesis: bool
     source_script_dir: Path
     chapter_levels: dict[str, int]
@@ -58,6 +61,7 @@ class TalentBundle:
     unit_object: Path | None = None
     workshop_id_map: dict[str, str] | None = None
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE
 
     def level_for(self, chapter: str | None = None) -> int:
         if chapter is None:
@@ -68,6 +72,11 @@ class TalentBundle:
         if chapter is not None and chapter in self.chapter_scripts:
             return self.chapter_scripts[chapter]
         return self.scripts[self.level_for(chapter)]
+
+
+def _is_lost_temple_map(source: Path) -> bool:
+    name = source.name.casefold()
+    return source.suffix.casefold() == ".w3x" and "losttemple" in name
 
 
 def _object_ids(
@@ -89,7 +98,7 @@ def _object_ids(
                 continue
             _version, entries, _consumed = DOBJ.read_objects_bytes(
                 data,
-                ext in ("w3a", "w3q", "w3d"),
+                DOBJ.uses_levels_for_data(data, name),
                 fname=name,
                 with_end=True,
             )
@@ -289,6 +298,8 @@ def _generated_ids(
     ),
     item_synthesis: bool = False,
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
+    agility_talent_tree: bool = False,
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE,
 ) -> tuple[set[str], set[str], set[str]]:
     abilities = {
         str(entry["new"])
@@ -299,6 +310,8 @@ def _generated_ids(
             inciting_aura_buff_id,
             excellent_inciting_aura_buff_id,
             item_synthesis,
+            False,
+            agility_talent_tree,
         )
     }
     items = {
@@ -307,6 +320,8 @@ def _generated_ids(
             artifact_contract,
             item_synthesis,
             backpack_base_id=backpack_base_id,
+            agility_backpack_base_id=agility_backpack_base_id,
+            agility_talent_tree=agility_talent_tree,
         )
     }
     items.update(
@@ -327,11 +342,16 @@ def _generated_ids(
                 excellent_inciting_aura_buff_id,
             )
         )
+    if agility_talent_tree:
+        buffs.update(
+            str(entry["new"])
+            for entry in TALENT.agility_finish_buff_entries()
+        )
     return abilities, items, buffs
 
 
 def _backpack_end_id(backpack_base_id: str) -> str:
-    return "Z%03d" % (
+    return backpack_base_id[0] + "%03d" % (
         int(backpack_base_id[1:]) + TALENT.HERO_POOL_SIZE - 1
     )
 
@@ -347,6 +367,28 @@ def _choose_backpack_base_id(existing: set[str]) -> str:
     raise ValueError(
         "universal talents require 64 free contiguous Zxxx backpack IDs"
     )
+
+
+def _choose_agility_backpack_base_id(existing: set[str]) -> str:
+    span = TALENT.HERO_POOL_SIZE
+    for prefix in "YXWVUTSRQPONMLKJIHGFEDCBA":
+        for start in range(0, 1000 - span + 1):
+            if all(
+                prefix + "%03d" % index not in existing
+                for index in range(start, start + span)
+            ):
+                return prefix + "%03d" % start
+    raise ValueError(
+        "universal talents require 64 free agile backpack IDs"
+    )
+
+
+def choose_agility_backpack_base_id(source: Path) -> str:
+    if source.suffix.lower() == ".w3n":
+        existing, _levels = _scan_campaign(source)
+    else:
+        existing, _level_cap = _read_chapter(source)
+    return _choose_agility_backpack_base_id(existing)
 
 
 def _patch_talent_script_id(target: Path, breakthrough_buff_id: str) -> None:
@@ -383,30 +425,54 @@ def _patch_talent_script_id(target: Path, breakthrough_buff_id: str) -> None:
 def _patch_backpack_script_base(
     target: Path,
     backpack_base_id: str,
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE,
 ) -> None:
-    if backpack_base_id == TALENT.BACKPACK_ID_BASE:
+    replacements = []
+    if backpack_base_id != TALENT.BACKPACK_ID_BASE:
+        replacements.extend([
+            (
+                "'" + TALENT.BACKPACK_ID_END + "'",
+                "'" + _backpack_end_id(backpack_base_id) + "'",
+            ),
+            (
+                "'" + TALENT.BACKPACK_ID_BASE + "'",
+                "'" + backpack_base_id + "'",
+            ),
+        ])
+    if (
+        agility_backpack_base_id
+        != TALENT.AGILITY_BACKPACK_ID_BASE
+    ):
+        replacements.extend([
+            (
+                "'" + TALENT.AGILITY_BACKPACK_ID_END + "'",
+                "'" + _backpack_end_id(agility_backpack_base_id) + "'",
+            ),
+            (
+                "'" + TALENT.AGILITY_BACKPACK_ID_BASE + "'",
+                "'" + agility_backpack_base_id + "'",
+            ),
+        ])
+    if not replacements:
         return
-    old_base = "'" + TALENT.BACKPACK_ID_BASE + "'"
-    old_end = "'" + TALENT.BACKPACK_ID_END + "'"
-    new_base = "'" + backpack_base_id + "'"
-    new_end = "'" + _backpack_end_id(backpack_base_id) + "'"
     patched = 0
     for path in sorted(target.glob("*.j")):
         text = path.read_text(encoding="utf-8")
-        if old_base not in text and old_end not in text:
+        if not any(old in text for old, _new in replacements):
             continue
-        updated = text.replace(old_end, new_end).replace(old_base, new_base)
+        updated = text
+        for old, new in replacements:
+            patched += updated.count(old)
+            updated = updated.replace(old, new)
         path.write_text(updated, encoding="utf-8", newline="\n")
-        patched += text.count(old_base) + text.count(old_end)
     if not patched:
         raise ValueError("talent script has no backpack ID anchor")
     runtime = (target / "f.j").read_text(encoding="utf-8")
-    if (
-        runtime.count(new_base) < 2
-        or runtime.count(new_end) < 1
-        or old_base in runtime
-    ):
-        raise ValueError("talent runtime backpack ID patch is incomplete")
+    for old, new in replacements:
+        if new not in runtime or old in runtime:
+            raise ValueError(
+                "talent runtime backpack ID patch is incomplete"
+            )
 
 
 def patch_hero_replacements(
@@ -828,27 +894,78 @@ def _render_script(
     standard_item_names: dict[str, str] | None = None,
     workshop_id_map: dict[str, str] | None = None,
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE,
+    tree_switch_commands: bool = False,
+    agility_talent_tree: bool | None = None,
+    warglaive_talent_sync: bool | None = None,
 ) -> Path:
+    if agility_talent_tree is None:
+        agility_talent_tree = tree_switch_commands
+    agility_talent_tree = bool(agility_talent_tree)
+    tree_switch_commands = bool(tree_switch_commands or agility_talent_tree)
+    if warglaive_talent_sync is None:
+        warglaive_talent_sync = agility_talent_tree
+    warglaive_talent_sync = bool(warglaive_talent_sync)
     backpack_suffix = (
         ""
         if backpack_base_id == TALENT.BACKPACK_ID_BASE
         else "-bag" + backpack_base_id
     )
+    agility_backpack_suffix = (
+        ""
+        if agility_backpack_base_id
+        == TALENT.AGILITY_BACKPACK_ID_BASE
+        else "-agbag" + agility_backpack_base_id
+    )
+    switch_suffix = "-tree-switch" if tree_switch_commands else ""
+    sync_suffix = "-wgl-sync" if warglaive_talent_sync else ""
+    agility_version_suffix = "-agility-v2"
     target = work / "scripts" / (
-        "level-%d-%s-syn%d-%s%s"
+        "level-%d-%s-syn%d-%s%s%s%s%s%s"
         % (
             level_cap,
             talent_tree,
             1 if item_synthesis else 0,
             _workshop_signature(workshop_id_map),
             backpack_suffix,
+            agility_backpack_suffix,
+            switch_suffix,
+            sync_suffix,
+            agility_version_suffix,
         )
     )
     if target.is_dir():
         return target
     shutil.copytree(TALENT.TALENT_SCRIPT, target)
     _patch_talent_script_id(target, breakthrough_buff_id)
-    _patch_backpack_script_base(target, backpack_base_id)
+    _patch_backpack_script_base(
+        target,
+        backpack_base_id,
+        agility_backpack_base_id,
+    )
+    functions_path = target / "f.j"
+    functions_text = functions_path.read_text(encoding="utf-8")
+    sync_stub = (
+        "function TT_NotifyWarglaiveTreeChanged takes unit u returns nothing\n"
+        "endfunction"
+    )
+    if functions_text.count(sync_stub) != 1:
+        raise ValueError(
+            "talent Warglaive sync hook anchor is not unique"
+        )
+    if warglaive_talent_sync:
+        functions_text = functions_text.replace(
+            sync_stub,
+            "function TT_NotifyWarglaiveTreeChanged takes unit u returns nothing\n"
+            "    call WGL_ScheduleSync(u)\n"
+            "endfunction",
+            1,
+        )
+    functions_path.write_text(
+        functions_text,
+        encoding="utf-8",
+        newline="\n",
+    )
     globals_path = target / "g.j"
     text = globals_path.read_text(encoding="utf-8")
     updated, count = re.subn(
@@ -881,6 +998,26 @@ def _render_script(
         raise ValueError(
             "talent global TT_ARTIFACT_CONTRACT anchor is not unique"
         )
+    updated, count = re.subn(
+        r"(?m)^boolean TT_TREE_SWITCH_COMMANDS = (?:true|false)$",
+        "boolean TT_TREE_SWITCH_COMMANDS = "
+        + ("true" if tree_switch_commands else "false"),
+        updated,
+    )
+    if count != 1:
+        raise ValueError(
+            "talent global TT_TREE_SWITCH_COMMANDS anchor is not unique"
+        )
+    updated, count = re.subn(
+        r"(?m)^boolean TT_AGILITY_TALENT_TREE = (?:true|false)$",
+        "boolean TT_AGILITY_TALENT_TREE = "
+        + ("true" if agility_talent_tree else "false"),
+        updated,
+    )
+    if count != 1:
+        raise ValueError(
+            "talent global TT_AGILITY_TALENT_TREE anchor is not unique"
+        )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
     SYNTHESIS.patch_talent_script(
         target,
@@ -905,20 +1042,44 @@ def _render_chapter_script(
     standard_item_names: dict[str, str] | None = None,
     workshop_id_map: dict[str, str] | None = None,
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE,
+    tree_switch_commands: bool = False,
+    agility_talent_tree: bool | None = None,
+    warglaive_talent_sync: bool | None = None,
 ) -> Path:
+    if agility_talent_tree is None:
+        agility_talent_tree = tree_switch_commands
+    agility_talent_tree = bool(agility_talent_tree)
+    tree_switch_commands = bool(tree_switch_commands or agility_talent_tree)
+    if warglaive_talent_sync is None:
+        warglaive_talent_sync = agility_talent_tree
+    warglaive_talent_sync = bool(warglaive_talent_sync)
     backpack_suffix = (
         ""
         if backpack_base_id == TALENT.BACKPACK_ID_BASE
         else "-bag" + backpack_base_id
     )
+    agility_backpack_suffix = (
+        ""
+        if agility_backpack_base_id
+        == TALENT.AGILITY_BACKPACK_ID_BASE
+        else "-agbag" + agility_backpack_base_id
+    )
+    switch_suffix = "-tree-switch" if tree_switch_commands else ""
+    sync_suffix = "-wgl-sync" if warglaive_talent_sync else ""
+    agility_version_suffix = "-agility-v2"
     target = work / "scripts" / (
-        "chapter-%02d-%s-syn%d-%s%s"
+        "chapter-%02d-%s-syn%d-%s%s%s%s%s%s"
         % (
             chapter_index,
             talent_tree,
             1 if item_synthesis else 0,
             _workshop_signature(workshop_id_map),
             backpack_suffix,
+            agility_backpack_suffix,
+            switch_suffix,
+            sync_suffix,
+            agility_version_suffix,
         )
     )
     if target.is_dir():
@@ -934,6 +1095,10 @@ def _render_chapter_script(
             standard_item_names,
             workshop_id_map,
             backpack_base_id,
+            agility_backpack_base_id,
+            tree_switch_commands,
+            agility_talent_tree,
+            warglaive_talent_sync,
         ),
         target,
     )
@@ -962,6 +1127,9 @@ def prepare_bundle(
     target_client: str = "reforged",
     workshop_id_preferences: dict[str, str] | None = None,
     lua_native_frost_nova: bool = False,
+    agility_talent_tree: bool | None = None,
+    warglaive_talent_sync: bool | None = None,
+    agility_backpack_base_id: str | None = None,
 ) -> TalentBundle:
     if talent_tree not in TALENT_TREE_CHOICES:
         raise ValueError(
@@ -970,6 +1138,15 @@ def prepare_bundle(
     artifact_contract = (
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
     )
+    if agility_talent_tree is None:
+        agility_talent_tree = _is_lost_temple_map(source)
+    agility_talent_tree = bool(agility_talent_tree)
+    tree_switch_commands = agility_talent_tree
+    if warglaive_talent_sync is None:
+        warglaive_talent_sync = (
+            agility_talent_tree and _is_lost_temple_map(source)
+        )
+    warglaive_talent_sync = bool(warglaive_talent_sync)
     if item_synthesis is None:
         item_synthesis = True
     standard_item_names = (
@@ -1006,6 +1183,26 @@ def prepare_bundle(
         levels = {chapter_name: level_cap}
 
     backpack_base_id = _choose_backpack_base_id(existing)
+    agility_occupied = set(existing) | {
+        TALENT.backpack_pool_id(index, backpack_base_id)
+        for index in range(TALENT.HERO_POOL_SIZE)
+    }
+    if agility_talent_tree:
+        if agility_backpack_base_id is None:
+            agility_backpack_base_id = (
+                _choose_agility_backpack_base_id(agility_occupied)
+            )
+        elif any(
+            TALENT.agility_backpack_pool_id(index, agility_backpack_base_id)
+            in agility_occupied
+            for index in range(TALENT.HERO_POOL_SIZE)
+        ):
+            raise ValueError(
+                "agility backpack ID range is already occupied: "
+                + agility_backpack_base_id
+            )
+    else:
+        agility_backpack_base_id = TALENT.AGILITY_BACKPACK_ID_BASE
     breakthrough_buff_id = _choose_breakthrough_buff_id(existing)
     inciting_aura_buff_id = TALENT.INCITING_AURA_BUFF_ID
     excellent_inciting_aura_buff_id = (
@@ -1038,6 +1235,8 @@ def prepare_bundle(
             excellent_inciting_aura_buff_id,
             item_synthesis,
             backpack_base_id,
+            agility_talent_tree,
+            agility_backpack_base_id,
         )
     )
     generated = (
@@ -1091,7 +1290,9 @@ def prepare_bundle(
         unit_path=unit_object,
         standard_item_names=standard_item_names,
         backpack_base_id=backpack_base_id,
+        agility_backpack_base_id=agility_backpack_base_id,
         native_frost_nova=lua_native_frost_nova,
+        agility_talent_tree=agility_talent_tree,
     )
     if item_synthesis:
         for path, ext in (
@@ -1117,6 +1318,10 @@ def prepare_bundle(
             standard_item_names,
             workshop_id_map,
             backpack_base_id,
+            agility_backpack_base_id,
+            tree_switch_commands,
+            agility_talent_tree,
+            warglaive_talent_sync,
         )
         for level_cap in unique_levels
     }
@@ -1134,6 +1339,10 @@ def prepare_bundle(
                 standard_item_names,
                 workshop_id_map,
                 backpack_base_id,
+                agility_backpack_base_id,
+                tree_switch_commands,
+                agility_talent_tree,
+                warglaive_talent_sync,
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
@@ -1144,6 +1353,9 @@ def prepare_bundle(
         breakthrough_buff_id=breakthrough_buff_id,
         melee_hero_talents=melee_hero_talents,
         talent_tree=talent_tree,
+        tree_switch_commands=tree_switch_commands,
+        agility_talent_tree=agility_talent_tree,
+        warglaive_talent_sync=warglaive_talent_sync,
         item_synthesis=item_synthesis,
         source_script_dir=TALENT.TALENT_SCRIPT,
         chapter_levels=levels,
@@ -1152,6 +1364,7 @@ def prepare_bundle(
         unit_object=unit_object,
         workshop_id_map=workshop_id_map,
         backpack_base_id=backpack_base_id,
+        agility_backpack_base_id=agility_backpack_base_id,
     )
 
 
@@ -1214,7 +1427,15 @@ def _verify_script(
     talent_tree: str = TALENT_TREE_CLASSIC,
     item_synthesis: bool = False,
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
+    tree_switch_commands: bool = False,
+    agility_talent_tree: bool | None = None,
+    warglaive_talent_sync: bool = False,
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE,
 ) -> None:
+    if agility_talent_tree is None:
+        agility_talent_tree = tree_switch_commands
+    agility_talent_tree = bool(agility_talent_tree)
+    tree_switch_commands = bool(tree_switch_commands or agility_talent_tree)
     text = script.decode("utf-8", "replace")
     backpack_end_id = _backpack_end_id(backpack_base_id)
     if script_type == "lua":
@@ -1235,6 +1456,24 @@ def _verify_script(
             "%s has the wrong universal talent backpack IDs (%s..%s)"
             % (label, backpack_base_id, backpack_end_id)
         )
+    if agility_talent_tree:
+        agility_backpack_end_id = _backpack_end_id(
+            agility_backpack_base_id
+        )
+        for ident in (
+            agility_backpack_base_id,
+            agility_backpack_end_id,
+        ):
+            token = (
+                str(int.from_bytes(ident.encode("ascii"), "big"))
+                if script_type == "lua"
+                else "'" + ident + "'"
+            )
+            if token not in text:
+                raise ValueError(
+                    "%s has the wrong agility talent backpack IDs"
+                    % label
+                )
     if not re.search(
         r"\bTT_MAX_LEVEL\s*=\s*%d\b" % level_cap,
         text,
@@ -1473,6 +1712,78 @@ def _verify_script(
         raise ValueError(
             "%s did not disable melee hero talents" % label
         )
+    switch_flag_true = (
+        "TT_TREE_SWITCH_COMMANDS = true"
+        if script_type == "lua"
+        else "boolean TT_TREE_SWITCH_COMMANDS = true"
+    )
+    switch_flag_false = (
+        "TT_TREE_SWITCH_COMMANDS = false"
+        if script_type == "lua"
+        else "boolean TT_TREE_SWITCH_COMMANDS = false"
+    )
+    if tree_switch_commands:
+        if switch_flag_true not in text:
+            raise ValueError(
+                "%s did not enable tree switch commands" % label
+            )
+        for marker in (
+            '"-talent use common"',
+            '"-talent use illidan"',
+            '"-talent use agility"',
+            '"-talent config"',
+            "function TT_SwitchTalentTree",
+            "function TT_SwitchSelectedTalentTree",
+            "function TT_ShowTalentSwitchDialog",
+            "function TT_OnTalentSwitchDialog",
+            "TT_AgilityTalentId",
+            "TT_UnitUsesDemonHunterTree",
+            "event=TALENT_TREE_SWITCH_START",
+            "event=TALENT_TREE_SWITCH_FINISH",
+        ):
+            if marker not in text:
+                raise ValueError(
+                    "%s is missing tree switch marker %s"
+                    % (label, marker)
+                )
+    elif switch_flag_false not in text:
+        raise ValueError(
+            "%s did not disable tree switch commands" % label
+        )
+    agility_flag_true = (
+        "TT_AGILITY_TALENT_TREE = true"
+        if script_type == "lua"
+        else "boolean TT_AGILITY_TALENT_TREE = true"
+    )
+    agility_flag_false = (
+        "TT_AGILITY_TALENT_TREE = false"
+        if script_type == "lua"
+        else "boolean TT_AGILITY_TALENT_TREE = false"
+    )
+    if agility_talent_tree:
+        if agility_flag_true not in text:
+            raise ValueError(
+                "%s did not enable the agility talent tree" % label
+            )
+        if warglaive_talent_sync and "call WGL_ScheduleSync(u)" not in text:
+            raise ValueError(
+                "%s did not wire Warglaive talent synchronization"
+                % label
+            )
+        for marker in (
+            "TT_TREE_KIND_AGILITY",
+            "TT_CAMPAIGN_SNAPSHOT_SECTION",
+            ":tree",
+        ):
+            if marker not in text:
+                raise ValueError(
+                    "%s is missing agility tree state marker %s"
+                    % (label, marker)
+                )
+    elif agility_flag_false not in text:
+        raise ValueError(
+            "%s did not disable the agility talent tree" % label
+        )
     artifact_flag_true = (
         "TT_ARTIFACT_CONTRACT = true"
         if script_type == "lua"
@@ -1580,7 +1891,15 @@ def _verify_archive(
     item_synthesis: bool = False,
     workshop_id_map: dict[str, str] | None = None,
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
+    tree_switch_commands: bool = False,
+    agility_talent_tree: bool | None = None,
+    warglaive_talent_sync: bool = False,
+    agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE,
 ) -> None:
+    if agility_talent_tree is None:
+        agility_talent_tree = tree_switch_commands
+    agility_talent_tree = bool(agility_talent_tree)
+    tree_switch_commands = bool(tree_switch_commands or agility_talent_tree)
     artifact_contract = (
         talent_tree == TALENT_TREE_SEALED_ARTIFACT_CONTRACT
     )
@@ -1889,6 +2208,74 @@ def _verify_archive(
             raise ValueError(
                 display_name + " is missing demon hunter attack speed"
             )
+    if agility_talent_tree:
+        if TALENT.AGILITY_FINISH_BUFF_ID not in buffs:
+            raise ValueError(
+                display_name
+                + " is missing agility finish buff "
+                + TALENT.AGILITY_FINISH_BUFF_ID
+            )
+        for index in range(TALENT.HERO_POOL_SIZE):
+            talent = TALENT.agility_talent_id(index)
+            if talent not in abilities:
+                raise ValueError(
+                    display_name
+                    + " is missing agility talent "
+                    + talent
+                )
+            master = _field_map(abilities[talent][1])
+            if master.get("alev") != TALENT.TIER_COUNT:
+                raise ValueError(
+                    display_name + ": " + talent
+                    + " has the wrong tier count"
+                )
+            for tier in range(TALENT.TIER_COUNT):
+                expected = ",".join(
+                    TALENT.agility_node_id(tier, choice)
+                    for choice in range(
+                        TALENT.CHOICES_PER_TIER
+                    )
+                )
+                if master.get(("aabi", tier + 1)) != expected:
+                    raise ValueError(
+                        display_name + ": " + talent
+                        + " has an invalid agility tier mapping"
+                    )
+        for tier in range(TALENT.TIER_COUNT):
+            for choice in range(TALENT.CHOICES_PER_TIER):
+                ident = TALENT.agility_node_id(tier, choice)
+                if ident not in abilities:
+                    raise ValueError(
+                        display_name
+                        + " is missing agility node "
+                        + ident
+                    )
+        for ident in (
+            TALENT.AGILITY_TREE_MARKER_ID,
+            TALENT.AGILITY_FINISH_SPEED_ID,
+            TALENT.AGILITY_FINISH_MAGIC_IMMUNITY_ID,
+            "T621",
+            "T622",
+            "T623",
+            "T624",
+            "T627",
+            "T628",
+            "T629",
+            "T630",
+            "T631",
+            "T632",
+            "T633",
+            "T634",
+            "T635",
+            "T636",
+            "T637",
+        ):
+            if ident not in abilities:
+                raise ValueError(
+                    display_name
+                    + " is missing agility helper "
+                    + ident
+                )
     breakthrough_buff = breakthrough_buff_id
     if (
         breakthrough_buff not in buffs
@@ -2130,11 +2517,56 @@ def _verify_archive(
                         + " has an invalid tier mapping"
                     )
             bag = _field_map(items[backpack][1])
-            if bag.get("iabi") != "AIni,AEqu,ASde," + talent:
+            expected_bag_abilities = "AIni,AEqu,ASde," + talent
+            if bag.get("iabi") != expected_bag_abilities:
                 raise ValueError(
                     display_name + ": " + backpack
                     + " is linked to the wrong talent tree"
                 )
+            if agility_talent_tree:
+                agility_talent = TALENT.agility_talent_id(index)
+                agility_backpack = TALENT.agility_backpack_pool_id(
+                    index,
+                    agility_backpack_base_id,
+                )
+                if (
+                    agility_talent not in abilities
+                    or agility_backpack not in items
+                ):
+                    raise ValueError(
+                        display_name
+                        + " is missing agility talent pair "
+                        + agility_talent
+                    )
+                agility_master = _field_map(
+                    abilities[agility_talent][1]
+                )
+                if agility_master.get("alev") != TALENT.TIER_COUNT:
+                    raise ValueError(
+                        display_name + ": " + agility_talent
+                        + " has the wrong tier count"
+                    )
+                for tier in range(TALENT.TIER_COUNT):
+                    expected = ",".join(
+                        TALENT.agility_node_id(tier, choice)
+                        for choice in range(TALENT.CHOICES_PER_TIER)
+                    )
+                    if agility_master.get(("aabi", tier + 1)) != expected:
+                        raise ValueError(
+                            display_name + ": " + agility_talent
+                            + " has an invalid tier mapping"
+                        )
+                agility_bag = _field_map(
+                    items[agility_backpack][1]
+                )
+                expected_agility_iabi = (
+                    "AIni,AEqu,ASde," + agility_talent
+                )
+                if agility_bag.get("iabi") != expected_agility_iabi:
+                    raise ValueError(
+                        display_name + ": " + agility_backpack
+                        + " is linked to the wrong agility talent tree"
+                    )
     _verify_script(
         script,
         level_cap,
@@ -2144,6 +2576,10 @@ def _verify_archive(
         talent_tree,
         item_synthesis,
         backpack_base_id,
+        tree_switch_commands,
+        agility_talent_tree,
+        warglaive_talent_sync,
+        agility_backpack_base_id,
     )
 
 
@@ -2183,6 +2619,10 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
                         bundle.item_synthesis,
                         bundle.workshop_id_map,
                         bundle.backpack_base_id,
+                        bundle.tree_switch_commands,
+                        bundle.agility_talent_tree,
+                        bundle.warglaive_talent_sync,
+                        bundle.agility_backpack_base_id,
                     )
                 finally:
                     temp.unlink(missing_ok=True)
@@ -2200,4 +2640,8 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
         bundle.item_synthesis,
         bundle.workshop_id_map,
         bundle.backpack_base_id,
+        bundle.tree_switch_commands,
+        bundle.agility_talent_tree,
+        bundle.warglaive_talent_sync,
+        bundle.agility_backpack_base_id,
     )

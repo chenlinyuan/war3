@@ -11,6 +11,18 @@
     string array WGL_ROUTE_LOG_LINES
     timer WGL_ROUTE_LOG_TIMER = null
     real WGL_ROUTE_LOG_FLUSH_DELAY = 0.75
+    string WGL_EXCEPTION_LOG_FILE = "ALAS-WarglaiveExceptionLog.txt"
+    integer WGL_EXCEPTION_LOG_SIZE = 64
+    integer WGL_EXCEPTION_LOG_COUNT = 0
+    integer WGL_EXCEPTION_LOG_SEQ = 0
+    string array WGL_EXCEPTION_LOG_LINES
+    string WGL_DAMAGE_LOG_FILE = "ALAS-WarglaiveDamageLog.txt"
+    integer WGL_DAMAGE_LOG_SIZE = 512
+    integer WGL_DAMAGE_LOG_COUNT = 0
+    integer WGL_DAMAGE_LOG_SEQ = 0
+    string array WGL_DAMAGE_LOG_LINES
+    timer WGL_DAMAGE_LOG_TIMER = null
+    real WGL_DAMAGE_LOG_FLUSH_DELAY = 0.75
     trigger WGL_CAST_TRIGGER = null
     trigger WGL_ORDER_TRIGGER = null
     trigger WGL_IMMEDIATE_ORDER_TRIGGER = null
@@ -33,6 +45,8 @@
     hashtable WGL_GROWTH_HT = null
     hashtable WGL_DEFERRED_HT = null
     hashtable WGL_PLAN_HT = null
+    hashtable WGL_AGILITY_BUFF_HT = null
+    hashtable WGL_ORDER_GUARD_HT = null
     hashtable WGL_JUDGMENT_HT = null
     hashtable WGL_JUDGMENT_CAST_HT = null
     hashtable WGL_CAST_REGISTER_HT = null
@@ -49,17 +63,33 @@
     real WGL_CHARGE_STEP = 50.0
     real WGL_CHARGE_INTERVAL = 0.05
     real WGL_CHARGE_RADIUS = 150.0
+    real WGL_HUNTING_MAX_RADIUS = 160.0
+    real WGL_HUNTING_MIN_RADIUS = 80.0
+    real WGL_HUNTING_RADIUS_STEP = 20.0
+    real WGL_HUNTING_CONTACT_SCAN_RADIUS = 320.0
+    real WGL_HUNTING_CONTACT_PADDING = 8.0
     integer WGL_CHARGE_MANA_COST = 70
     integer WGL_SEALED_CHARGE_MANA_COST = 60
-    real WGL_STRUCTURE_SCAN_RADIUS = 256.0
-    integer WGL_STRUCTURE_MAX_COUNT = 256
-    integer WGL_STRUCTURE_COUNT = 0
-    unit array WGL_STRUCTURE_UNITS
-    real array WGL_STRUCTURE_X
-    real array WGL_STRUCTURE_Y
-    real array WGL_STRUCTURE_RADIUS
+    real WGL_BUILDING_SCAN_RADIUS = 384.0
+    integer WGL_BUILDING_GRID_MAX_CELLS = 60000
+    integer WGL_BUILDING_FOOTPRINT_MAX_HEIGHT = 20
+    integer WGL_BUILDING_FOOTPRINT_PATTERN_COUNT = 0
+    integer array WGL_BUILDING_FOOTPRINT_WIDTH
+    integer array WGL_BUILDING_FOOTPRINT_HEIGHT
+    integer array WGL_BUILDING_FOOTPRINT_ROWS
+    integer array WGL_BUILDING_BIT_VALUES
+    hashtable WGL_BUILDING_FOOTPRINT_HT = null
+    boolean WGL_BUILDING_BLOCK_ACTIVE = false
+    integer WGL_BUILDING_GRID_STAMP = 0
+    integer WGL_BUILDING_GRID_MIN_X = 0
+    integer WGL_BUILDING_GRID_MIN_Y = 0
+    integer WGL_BUILDING_GRID_WIDTH = 0
+    integer WGL_BUILDING_GRID_HEIGHT = 0
+    integer array WGL_BUILDING_BLOCK_GRID
     real WGL_CHARGE_COOLDOWN = 16.0
     real WGL_CHARGE_PLAN_WATCHDOG_DELAY = 1.00
+    real WGL_CHARGE_PLAN_SOFT_DEADLINE = 0.45
+    real WGL_CHARGE_PLAN_MID_DEADLINE = 0.70
     real WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN = 1.0
     integer WGL_TERRAIN_MODE_STOP = 0
     integer WGL_TERRAIN_MODE_THROUGH = 1
@@ -109,6 +139,10 @@
     integer WGL_PATH_FALLBACK_EARLY_NODES = 384
     integer WGL_PATH_RETRY_FALLBACK_EARLY_NODES = 768
     real WGL_PATH_FALLBACK_EARLY_DISTANCE = 128.0
+    real WGL_PATH_PARTIAL_MIN_GAIN = 64.0
+    real WGL_PATH_PARTIAL_EXTEND_MIN_GAIN = 96.0
+    real WGL_PATH_PARTIAL_EXTEND_RATIO = 0.70
+    real WGL_PATH_PARTIAL_EXTEND_NEXT_GAIN = 64.0
     integer WGL_PATH_MAX_NODES = 1024
     integer WGL_PATH_RETRY_MAX_NODES = 2048
     integer WGL_PATH_RETRY2_MAX_NODES = 4096
@@ -124,18 +158,23 @@
     integer WGL_PERF_MODE_LOW = 1
     integer WGL_PERF_MODE_DEFAULT = 2
     integer WGL_PERF_MODE_HIGH = 3
+    integer WGL_PERF_MODE_ULTRA = 4
+    integer WGL_DEFAULT_PERF_MODE = WGL_PERF_MODE_HIGH
     integer WGL_PERF_LEVEL_LOW = 0
     integer WGL_PERF_LEVEL_DEFAULT = 1
     integer WGL_PERF_LEVEL_HIGH = 2
+    integer WGL_PERF_LEVEL_ULTRA = 3
     integer WGL_PERF_LOW_SLICE_NODES = 32
     integer WGL_PERF_LOW_INIT_CELLS = 128
     integer WGL_PERF_DEFAULT_SLICE_NODES = 48
     integer WGL_PERF_DEFAULT_INIT_CELLS = 256
     integer WGL_PERF_HIGH_SLICE_NODES = 54
+    integer WGL_PERF_ULTRA_SLICE_NODES = 72
     integer WGL_PERF_HIGH_INIT_CELLS = 256
     integer WGL_PERF_ACTIVE_SLICE_NODES = 32
     integer WGL_PERF_ACTIVE_INIT_CELLS = 128
     integer WGL_PERF_EFFECTIVE_LEVEL = 0
+    integer WGL_PERF_JOB_LEVEL = WGL_PERF_LEVEL_LOW
     integer WGL_PERF_JOB_SLOW_TICKS = 0
     integer WGL_PERF_JOB_SAMPLES = 0
     integer WGL_PERF_STABLE_JOBS = 0
@@ -158,8 +197,6 @@
     timer WGL_ROUTE_ACTIVE_JOB = null
     integer WGL_ROUTE_JOB_PHASE = 0
     integer WGL_ASTAR_STATUS = 0
-    integer WGL_ASTAR_INIT_INDEX = 0
-    integer WGL_ASTAR_INIT_COUNT = 0
     integer WGL_ASTAR_EXPLORED = 0
     integer WGL_ASTAR_MAX_NODES = 0
     integer WGL_ASTAR_START_NODE = -1
@@ -168,15 +205,30 @@
     integer WGL_ASTAR_START_GRID_Y = 0
     integer WGL_ASTAR_GOAL_GRID_X = 0
     integer WGL_ASTAR_GOAL_GRID_Y = 0
+    integer WGL_ASTAR_OUTER_MIN_X = 0
+    integer WGL_ASTAR_OUTER_MAX_X = 0
+    integer WGL_ASTAR_OUTER_MIN_Y = 0
+    integer WGL_ASTAR_OUTER_MAX_Y = 0
+    integer WGL_ASTAR_BOUND_MIN_X = 0
+    integer WGL_ASTAR_BOUND_MAX_X = 0
+    integer WGL_ASTAR_BOUND_MIN_Y = 0
+    integer WGL_ASTAR_BOUND_MAX_Y = 0
+    integer WGL_ASTAR_CURRENT_MARGIN = 0
+    integer WGL_ASTAR_OUTER_MARGIN = 0
+    integer WGL_ASTAR_EXPANSION_COUNT = 0
     integer WGL_ASTAR_SNAP_RADIUS = 0
     integer WGL_ASTAR_REQUEST_SNAP_RADIUS = 0
     integer WGL_ASTAR_CLICK_GRID_X = 0
     integer WGL_ASTAR_CLICK_GRID_Y = 0
     integer WGL_ASTAR_CLICK_LAYER = 0
     integer WGL_ASTAR_FALLBACK_NODE = -1
+    integer WGL_ASTAR_PARTIAL_NODE = -1
     real WGL_ASTAR_CLICK_X = 0.0
     real WGL_ASTAR_CLICK_Y = 0.0
     real WGL_ASTAR_FALLBACK_DISTANCE = 999999999.0
+    real WGL_ASTAR_PARTIAL_DISTANCE_SQ = 999999999.0
+    real WGL_ASTAR_START_CLICK_DISTANCE = 0.0
+    real WGL_PLAN_BEST_PARTIAL_GAIN = 0.0
     boolean WGL_ASTAR_TARGET_BLOCKED = false
     real WGL_ASTAR_START_X = 0.0
     real WGL_ASTAR_START_Y = 0.0
@@ -222,6 +274,8 @@
     integer array WGL_PATH_PARENT
     integer array WGL_PATH_STATE
     integer array WGL_PATH_PASSABLE
+    integer array WGL_PATH_STAMP
+    integer WGL_PATH_SEARCH_STAMP = 0
     integer array WGL_PATH_HEAP_NODE
     integer array WGL_PATH_HEAP_F
     integer array WGL_PATH_RESULT_X
@@ -246,8 +300,9 @@
     integer WGL_ROUTE_STAGE1_MIN_Y = 0
     integer WGL_ROUTE_STAGE1_WIDTH = 0
     integer WGL_ROUTE_STAGE1_HEIGHT = 0
-    integer WGL_ROUTE_STAGE1_RETRY = 0
+    integer WGL_ROUTE_STAGE1_EXPANSIONS = 0
     integer WGL_ROUTE_CONTINUATION_MODE = 0
+    integer WGL_ROUTE_CONTINUATION_PARTIAL = 8
     real WGL_ROUTE_REMAINING_AFTER_B = 0.0
     integer WGL_SEALED_CHARGE_ABILITY = 'A190'
     integer WGL_SEALED_STUN_ABILITY = 'A192'

@@ -38,6 +38,13 @@ from doctor.data import objects as DOBJ  # noqa: E402
 PY = sys.executable
 FROST_DIR = ROOT / "scripts" / "frostmourne"
 WGL_DIR = ROOT / "scripts" / "warglaive"
+WARGLAIVE_PERF_MODES = {
+    "auto": b"WGL_PERF_MODE_AUTO",
+    "low": b"WGL_PERF_MODE_LOW",
+    "default": b"WGL_PERF_MODE_DEFAULT",
+    "high": b"WGL_PERF_MODE_HIGH",
+    "ultra": b"WGL_PERF_MODE_ULTRA",
+}
 DEFAULT_OBJECT_SOURCE = (
     ROOT / "maps" / "port" / "lost_temple_30"
     / "LostTempleLV_BladeMaster30.w3x"
@@ -390,13 +397,35 @@ def build_warglaive_module(
     item_id: str,
     *,
     debug_logging: bool = False,
+    perf_mode: str | None = None,
 ) -> Path:
     output = work / "warglaive"
     output.mkdir(parents=True, exist_ok=True)
     old = b"'I106'"
     new = ("'%s'" % item_id).encode("ascii")
+    selected_perf_mode = (
+        os.environ.get("ALAS_WARGLAIVE_PERF_MODE", "")
+        if perf_mode is None
+        else str(perf_mode)
+    ).strip().lower()
+    if selected_perf_mode and selected_perf_mode not in WARGLAIVE_PERF_MODES:
+        raise SystemExit(
+            "unknown warglaive performance mode: " + selected_perf_mode
+        )
     for filename in ("f.j", "g.j", "m.j"):
         data = (WGL_DIR / filename).read_bytes()
+        if filename == "g.j" and selected_perf_mode:
+            marker = b"integer WGL_DEFAULT_PERF_MODE = WGL_PERF_MODE_HIGH"
+            replacement = (
+                b"integer WGL_DEFAULT_PERF_MODE = "
+                + WARGLAIVE_PERF_MODES[selected_perf_mode]
+            )
+            if data.count(marker) != 1:
+                raise SystemExit(
+                    "warglaive default performance mode marker is missing "
+                    "or duplicated"
+                )
+            data = data.replace(marker, replacement, 1)
         if filename == "g.j" and debug_logging:
             disabled = b"boolean WGL_ROUTE_DEBUG = false"
             enabled = b"boolean WGL_ROUTE_DEBUG = true"
@@ -600,7 +629,8 @@ def patch_browser(
         ])
         data = data.replace(marker, block, 1)
 
-    if b"abilId == 'A105'" not in data:
+    weapon_marker = b"    // ALAS_WEAPON_ITEM_ABILITIES"
+    if weapon_marker not in data:
         marker = (
             b"function IB_IsItemAbility takes integer abilId returns boolean"
             + newline
@@ -608,10 +638,14 @@ def patch_browser(
         if data.count(marker) != 1:
             raise SystemExit("item browser ability anchor not found")
         conditions = " or ".join(
-            "abilId == '%s'" % ident for ident in WEAPON_ABILITIES
+            "abilId == '%s'" % ident
+            for ident in WEAPON_ABILITIES
+            if ident not in ITEM.REMOVABLE_ARTIFACT_ACTIVE_IDS
         )
         block = (
             marker
+            + weapon_marker
+            + newline
             + b"    if " + conditions.encode("ascii") + b" then" + newline
             + b"        return true" + newline
             + b"    endif" + newline

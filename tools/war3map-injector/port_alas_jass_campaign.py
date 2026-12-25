@@ -356,6 +356,7 @@ def prepare_new_backpack_bundle(
     work: Path,
     panels: tuple[str, ...],
     universal_talents: bool,
+    agility_backpack_base_id: str | None = None,
 ) -> tuple[Path, Path, Path]:
     root = work / "new-backpack"
     root.mkdir(parents=True, exist_ok=True)
@@ -364,6 +365,7 @@ def prepare_new_backpack_bundle(
     module = BACKPACK.prepare_jass_module(
         root,
         universal_talents,
+        agility_backpack_base_id,
     )
     campaign_source = base / "war3campaign.w3t"
     merged = BACKPACK.merge_item_data(
@@ -1332,6 +1334,7 @@ def build(args: argparse.Namespace) -> int:
             work,
             backpack_panels,
             args.universal_talents,
+            args.agility_backpack_base,
         )
         extra_objects.setdefault("w3t", []).append(backpack_item)
 
@@ -1774,6 +1777,7 @@ def build(args: argparse.Namespace) -> int:
                 chapter,
                 backpack_panels,
                 args.universal_talents,
+                args.agility_backpack_base,
             )
         if args.deep_compact:
             compacted = work / "release-compaction" / (
@@ -1898,6 +1902,10 @@ def main() -> int:
     parser.add_argument(
         "--new-backpack-panels",
         default="inventory,equipment,stats,talents",
+    )
+    parser.add_argument(
+        "--agility-backpack-base",
+        default=None,
     )
     parser.add_argument("--universal-talents", action="store_true")
     parser.add_argument("--deep-compact", action="store_true")

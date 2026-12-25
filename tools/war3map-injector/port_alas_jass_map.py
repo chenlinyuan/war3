@@ -125,12 +125,17 @@ def prepare_backpack_bundle(
     work: Path,
     panels: tuple[str, ...],
     universal_talents: bool,
+    agility_backpack_base_id: str | None = None,
 ) -> tuple[Path, Path]:
     root = work / "new-backpack"
     root.mkdir(parents=True, exist_ok=True)
     item_path = root / "B30B.w3t"
     item_path.write_bytes(BACKPACK.backpack_entry(panels))
-    module = BACKPACK.prepare_jass_module(root, universal_talents)
+    module = BACKPACK.prepare_jass_module(
+        root,
+        universal_talents,
+        agility_backpack_base_id,
+    )
     return item_path, module
 
 
@@ -315,6 +320,7 @@ def build_lua_map(
     backpack_panels: tuple[str, ...],
     universal_talents: bool,
     reforged_data: bool,
+    agility_backpack_base_id: str | None = None,
 ) -> int:
     if output.suffix.lower() != source.suffix.lower():
         raise SystemExit("output extension must match the source map")
@@ -336,6 +342,7 @@ def build_lua_map(
             work,
             backpack_panels,
             universal_talents,
+            agility_backpack_base_id,
         )
         extra_objects = list(extra_objects) + [
             "w3t=" + str(backpack_item)
@@ -490,6 +497,7 @@ def build_lua_map(
             output,
             backpack_panels,
             universal_talents,
+            agility_backpack_base_id,
         )
     title = output_display_title(output)
     run([PY, HERE / "_patch_hm3w_name.py", output, title])
@@ -546,6 +554,7 @@ def build(args: argparse.Namespace) -> int:
             backpack_panels,
             args.universal_talents,
             args.reforged_data,
+            args.agility_backpack_base,
         )
     if not jass:
         raise SystemExit("map has no war3map.j")
@@ -560,6 +569,7 @@ def build(args: argparse.Namespace) -> int:
             work,
             backpack_panels,
             args.universal_talents,
+            args.agility_backpack_base,
         )
     info_path = prepare_reforged_info(
         source,
@@ -720,6 +730,10 @@ def build(args: argparse.Namespace) -> int:
     )
     if SYNTHESIS.is_lost_temple_source(source):
         ITEM.patch_losttemple_lich_attack_range(work / "_obj_final")
+        if args.universal_talents:
+            ITEM.patch_losttemple_agility_charge_description(
+                work / "_obj_final"
+            )
         SYNTHESIS.patch_shop_item_stock(
             work / "_obj_final" / "merged.w3t"
         )
@@ -774,6 +788,7 @@ def build(args: argparse.Namespace) -> int:
             output,
             backpack_panels,
             args.universal_talents,
+            args.agility_backpack_base,
         )
 
     title = output_display_title(output)
@@ -806,6 +821,10 @@ def main() -> int:
     parser.add_argument(
         "--new-backpack-panels",
         default="inventory,equipment,stats,talents",
+    )
+    parser.add_argument(
+        "--agility-backpack-base",
+        default=None,
     )
     parser.add_argument("--universal-talents", action="store_true")
     parser.add_argument("--backpack-talent", action="store_true")

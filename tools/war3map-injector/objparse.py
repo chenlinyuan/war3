@@ -4,7 +4,7 @@
 格式（1.24~1.27）：
   头部：version(int32) + origCount(int32) + [条目...] + customCount(int32) + [条目...]
   条目：oldId(4) + newId(4) + modCount(int32) + [修改...]
-  修改（w3a/w3q）：modId(4) + type(int32) + level(int32) + column(int32) + value + end(int32)
+  修改（w3a/w3q/w3d v2+）：modId(4) + type(int32) + level(int32) + column(int32) + value + end(int32)
   修改（其他）：    modId(4) + type(int32) + value + end(int32)
   value：type0=int32, type1/2=float32, type3=以 0 结尾的字符串（无对齐填充）
 """
@@ -25,9 +25,12 @@ def _read_string(d, off):
 
 def read_bytes(d, ext):
     ext = ext.lower().lstrip(".")
-    has_lc = ext in HAS_LEVEL_COLUMN
     off = 0
     version = struct.unpack_from("<i", d, off)[0]
+    has_lc = (
+        version >= 2 if ext == "w3d"
+        else ext in HAS_LEVEL_COLUMN
+    )
     off += 4
     if version not in (1, 2):
         raise ObjError("bad version %d" % version)
@@ -86,7 +89,11 @@ def _write_string(s):
 
 
 def build_bytes(version, orig, cust, ext):
-    has_lc = ext.lower().lstrip(".") in HAS_LEVEL_COLUMN
+    ext = ext.lower().lstrip(".")
+    has_lc = (
+        version >= 2 if ext == "w3d"
+        else ext in HAS_LEVEL_COLUMN
+    )
     out = struct.pack("<ii", version, len(orig))
     for e in orig:
         out += e["old"].encode("latin-1")

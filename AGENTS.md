@@ -58,6 +58,10 @@
 - When the user requests original short copy, keep the native title and
   explicitly set `utub` to an empty string. Removing the override alone
   inherits the base object's description and is not equivalent to clearing it.
+- Talent descriptions state only the capabilities and benefits the talent
+  grants. Do not mention that the talent cannot do something, does not stack,
+  or otherwise emphasize an absent capability unless the user explicitly asks
+  for that negative statement.
 - Do not rely on memory: run the relevant generator layout tests before
   packaging. A generator without a UI-copy guard must gain one instead of
   releasing unvalidated text.

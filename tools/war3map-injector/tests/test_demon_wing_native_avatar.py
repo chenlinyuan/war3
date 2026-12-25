@@ -36,6 +36,7 @@ class DemonWingNativeAvatarTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             ability_path = work / "wing.w3a"
+            item_path = work / "wing.w3t"
             buff_path = work / "wing.w3h"
             env = os.environ.copy()
             env["WINGS_CONFIG"] = "wings_config_offline_template"
@@ -45,6 +46,16 @@ class DemonWingNativeAvatarTests(unittest.TestCase):
                     sys.executable,
                     str(INJECTOR / "gen_wing.py"),
                     str(ability_path),
+                ],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(INJECTOR / "gen_wing_item.py"),
+                    str(item_path),
                 ],
                 check=True,
                 capture_output=True,
@@ -85,6 +96,15 @@ class DemonWingNativeAvatarTests(unittest.TestCase):
             for field in ("Ncl1", "Ncl2", "Ncl6", "aord", "aani"):
                 self.assertNotIn(field, fields)
 
+            _version, _orig, items = objparse.read_file(str(item_path))
+            demon = next(
+                entry for entry in items if entry["new"] == "I102"
+            )
+            self.assertIn(
+                "W021",
+                str(entry_fields(demon)["iabi"]),
+            )
+
             _version, _orig, buffs = objparse.read_file(str(buff_path))
             self.assertFalse(
                 any(entry["new"] == "B64C" for entry in buffs)
@@ -101,6 +121,15 @@ class DemonWingNativeAvatarTests(unittest.TestCase):
         expiry = function_body(
             script_path,
             "WG_AvatarSimpleExpires",
+        )
+        apply_simple = function_body(
+            script_path,
+            "WG_AvatarApplySimple",
+        )
+        restore = function_body(script_path, "WG_AvatarRestore")
+        native_expiry = function_body(
+            script_path,
+            "WG_AvatarNativeExpires",
         )
 
         self.assertIn("GetUnitAbilityLevel(u, WG_AVATAR_BUFF)", expiry)
@@ -121,11 +150,30 @@ class DemonWingNativeAvatarTests(unittest.TestCase):
             self.assertNotIn("WG_AVATAR_MODEL_SCALE_MULT", body)
             self.assertNotIn("WG_AVATAR_MAGIC_IMMUNITY", body)
             self.assertNotIn("Amim", body)
+        for body in (
+            cast,
+            expiry,
+            apply_simple,
+            restore,
+            native_expiry,
+        ):
+            self.assertNotIn(
+                "WG_AVATAR_WING_MODEL_ABILITY",
+                body,
+            )
 
         self.assertIn("integer WG_AVATAR_BUFF = 'BHav'", globals_text)
         self.assertNotIn("WG_AVATAR_MAGIC_IMMUNITY", globals_text)
         self.assertNotIn("WG_AVATAR_MODEL_SCALE_MULT", globals_text)
+        self.assertNotIn(
+            "WG_AVATAR_WING_MODEL_ABILITY",
+            globals_text,
+        )
         script_text = script_path.read_text(encoding="utf-8")
+        self.assertNotIn(
+            "WG_AVATAR_WING_MODEL_ABILITY",
+            script_text,
+        )
         for marker in (
             "GetUnitAbilityLevel(u, WG_AVATAR_BUFF)",
         ):

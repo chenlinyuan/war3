@@ -28,8 +28,11 @@ MARKER_ID = "T405"
 ARTIFACT_MARKER_ID = "T480"
 HERO_POOL_SIZE = 64
 TALENT_ID_BASE = "Q000"
+AGILITY_TALENT_PREFIX = "QX"
 BACKPACK_ID_BASE = "Z000"
 BACKPACK_ID_END = "Z063"
+AGILITY_BACKPACK_ID_BASE = "Y000"
+AGILITY_BACKPACK_ID_END = "Y063"
 EQUIPMENT_IDS = (
     "I100", "I101", "I102", "I103", "I104", "I105", "I106",
 )
@@ -42,6 +45,12 @@ DEMON_HUNTER_TIER_COUNT = 4
 DEMON_HUNTER_NODE_BASE = "DH00"
 DEMON_HUNTER_TALENT_PREFIX = "QD"
 DEMON_HUNTER_SPEED_ID = "DHS0"
+AGILITY_NODE_START = 600
+AGILITY_TREE_MARKER_ID = "T618"
+AGILITY_FINISH_SPEED_ID = "T619"
+AGILITY_FINISH_MAGIC_IMMUNITY_ID = "T625"
+AGILITY_FINISH_SPEED_DURATION = 3.0
+AGILITY_FINISH_BUFF_ID = "B660"
 CHOICE_START = 100
 CHILD_START = 200
 BREAKTHROUGH_SPEED_ID = "T118"
@@ -223,6 +232,9 @@ ICON_ARMOR = (
 ICON_CRIT = (
     r"ReplaceableTextures\CommandButtons\BTNCriticalStrike.blp"
 )
+ICON_CRIT_ALTERNATE = (
+    r"ReplaceableTextures\CommandButtons\BTNVorpalBlades.blp"
+)
 ICON_COOLDOWN = (
     r"ReplaceableTextures\CommandButtons\BTNStaffOfTeleportation.blp"
 )
@@ -232,6 +244,9 @@ ICON_SPELL_CRIT = (
 ICON_GLAIVE = (
     r"ReplaceableTextures\CommandButtons"
     r"\BTNDemonicWarglaives.blp"
+)
+ICON_GLAIVE_ALTERNATE = (
+    r"ReplaceableTextures\CommandButtons\BTNNagaWeaponUp3.blp"
 )
 ICON_GLAIVE_CHARGE = (
     r"ReplaceableTextures\CommandButtons\BTNGarrekCharge.blp"
@@ -334,6 +349,14 @@ def demon_hunter_talent_id(index: int) -> str:
     return "QD%02d" % index
 
 
+def agility_node_id(tier: int, choice: int) -> str:
+    return "T%03d" % (AGILITY_NODE_START + tier * CHOICES_PER_TIER + choice)
+
+
+def agility_talent_id(index: int) -> str:
+    return AGILITY_TALENT_PREFIX + "%02d" % index
+
+
 def child_id(index: int) -> str:
     return "T%03d" % (CHILD_START + index)
 
@@ -353,6 +376,19 @@ def backpack_pool_id(
     ):
         raise ValueError("invalid backpack ID base: " + str(base_id))
     return "Z%03d" % (int(base_id[1:]) + index)
+
+
+def agility_backpack_pool_id(
+    index: int,
+    base_id: str = AGILITY_BACKPACK_ID_BASE,
+) -> str:
+    if (
+        len(base_id) != 4
+        or base_id[0] != "Y"
+        or not base_id[1:].isdigit()
+    ):
+        raise ValueError("invalid agility backpack ID base: " + str(base_id))
+    return "Y%03d" % (int(base_id[1:]) + index)
 
 
 def ability_entry(
@@ -586,7 +622,309 @@ def demon_hunter_speed_entry() -> dict[str, object]:
     )
 
 
+def agility_talent_entry(index: int) -> dict[str, object]:
+    ident = agility_talent_id(index)
+    mods = [
+        mod("anam", "敏捷天赋"),
+        mod("aart", r"ReplaceableTextures\CommandButtons\BTNThunderClap.blp"),
+        mod("arar", r"ReplaceableTextures\CommandButtons\BTNThunderClap.blp"),
+        mod("atp1", "雷霆猎手", level=1),
+        mod("aub1", "六层敏捷天赋。切换时重置并从当前等级重新发放天赋点。", level=1),
+        mod("alev", TIER_COUNT),
+        mod("aite", 0),
+        mod("aher", 0),
+        mod("abpx", 0),
+        mod("abpy", -11),
+    ]
+    for tier in range(TIER_COUNT):
+        mods.append(mod(
+            "aabi",
+            ",".join(
+                agility_node_id(tier, choice)
+                for choice in range(CHOICES_PER_TIER)
+            ),
+            level=tier + 1,
+        ))
+    return {"old": OPENER_ID, "new": ident, "mods": mods}
+
+
+def agility_stun_entry(
+    ident: str,
+    duration: float,
+    radius: float = 10.0,
+) -> dict[str, object]:
+    return ability_entry(
+        ident,
+        "AOws",
+        "敏捷天赋·冲锋眩晕",
+        "供敏捷天赋雷霆冲锋使用的眩晕。",
+        icon="",
+        item_ability=0,
+        hero_ability=0,
+        extra=[
+            mod("atar", "ground,air,enemy,neutral,vulnerable", O.T_STRING),
+            mod("aare", radius, O.T_UNREAL, level=1),
+            mod("Wrs1", 0.0, O.T_UNREAL, level=1, column=1),
+            mod("adur", duration, O.T_UNREAL, level=1),
+            mod("ahdu", duration, O.T_UNREAL, level=1),
+            mod("acdn", 0.0, O.T_UNREAL, level=1),
+            mod("amcs", 0, O.T_INT, level=1),
+            mod("acat", "", O.T_STRING),
+            mod("aeat", "", O.T_STRING),
+            mod("amat", "", O.T_STRING),
+            mod("ahky", "", O.T_STRING),
+            mod("arhk", "", O.T_STRING),
+        ],
+    )
+
+
+def agility_node_entries() -> list[dict[str, object]]:
+    icon_clap = r"ReplaceableTextures\CommandButtons\BTNThunderClap.blp"
+    icon_frenzy = r"ReplaceableTextures\CommandButtons\BTNGhoulFrenzy.blp"
+    icon_health = r"ReplaceableTextures\CommandButtons\BTNHealthStone.blp"
+    icon_stormbolt = r"ReplaceableTextures\CommandButtons\BTNStormBolt.blp"
+    icon_boots = r"ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp"
+    icon_mastery = r"ReplaceableTextures\CommandButtons\BTNManaRecharge.blp"
+    icon_area_stun = (
+        r"ReplaceableTextures\CommandButtons\BTNGolemThunderClap.blp"
+    )
+    icon_windwalk = (
+        r"ReplaceableTextures\CommandButtons\BTNWindWalkOn.blp"
+    )
+    icon_spell_power = (
+        r"ReplaceableTextures\CommandButtons\BTNOrbOfLightning.blp"
+    )
+    icon_mana_return = (
+        r"ReplaceableTextures\CommandButtons\BTNReplenishManaOn.blp"
+    )
+    icon_unbroken = r"ReplaceableTextures\CommandButtons\BTNUnbroken.blp"
+    icon_manaflare = r"ReplaceableTextures\CommandButtons\BTNManaFlare.blp"
+    icon_hammer = r"ReplaceableTextures\CommandButtons\BTNStormHammer.blp"
+    icon_blades = ICON_CRIT
+    icon_vampire = (
+        r"ReplaceableTextures\CommandButtons\BTNPotionOfVampirism.blp"
+    )
+    icon_burst = (
+        r"ReplaceableTextures\CommandButtons\BTNUnholyFrenzy.blp"
+    )
+    icon_hunting = (
+        r"ReplaceableTextures\CommandButtons\BTNSylvanusWindRunner.blp"
+    )
+    icon_weapon_upgrade = ICON_GLAIVE
+    return [
+        marker_talent_entry(
+            agility_node_id(0, 0),
+            "雷行",
+            icon_clap,
+            "雷霆冲锋冷却时间-4秒。",
+        ),
+        book_entry(
+            agility_node_id(0, 1),
+            "疾风骤雨",
+            "攻击速度+20%，移动速度+40。",
+            ["T621", "T622"],
+            icon=icon_frenzy,
+        ),
+        book_entry(
+            agility_node_id(0, 2),
+            "韧体",
+            "最大生命+200，生命恢复+8/秒。",
+            ["T623", "T624"],
+            icon=icon_health,
+        ),
+        marker_talent_entry(
+            agility_node_id(1, 0),
+            "奔雷",
+            icon_stormbolt,
+            "雷霆冲锋距离基础值+200，敏捷系数+2，距离上限+300。",
+        ),
+        ability_entry(
+            agility_node_id(1, 1),
+            "AIst",
+            "轻灵之躯",
+            "敏捷+12。",
+            icon=icon_boots,
+            extra=[mod("Iagi", 12, O.T_INT, level=1, column=1)],
+        ),
+        ability_entry(
+            agility_node_id(1, 2),
+            "ATcr",
+            "迅捷施法",
+            "所有主动技能冷却时间-15%。",
+            icon=icon_mastery,
+            extra=[mod("Icr1", 0.15, O.T_UNREAL, level=1, column=1)],
+        ),
+        marker_talent_entry(
+            agility_node_id(2, 0),
+            "雷幕",
+            icon_area_stun,
+            "雷霆冲锋命中半径+60，眩晕时间+1秒。",
+        ),
+        ability_entry(
+            agility_node_id(2, 1),
+            "AEev",
+            "雷影闪身",
+            "闪避率+15%。",
+            icon=icon_windwalk,
+            extra=[mod("Eev1", 0.15, O.T_UNREAL, level=1, column=1)],
+        ),
+        ability_entry(
+            agility_node_id(2, 2),
+            "AAPp",
+            "奥术奔流",
+            "所有主动技能伤害+15%。",
+            icon=icon_spell_power,
+            extra=[mod("Isa1", 0.15, O.T_UNREAL, level=1, column=1)],
+        ),
+        marker_talent_entry(
+            agility_node_id(3, 0),
+            "雷契回流",
+            icon_mana_return,
+            "每命中一个不同目标返还10点魔法并缩短1秒冷却。",
+        ),
+        marker_talent_entry(
+            agility_node_id(3, 1),
+            "狩猎",
+            icon_hunting,
+            (
+                "雷霆冲锋到达目标点后，使用剩余距离环绕目标，"
+                "并至少完成一圈。|n"
+                "环绕半径最高160，会根据目标点周围障碍自动缩小，最低80。|n"
+                "环绕沿用冲锋伤害、伤害半径和雷幕加成，"
+                "范围内敌人每次接触都会受伤。|n"
+                "每次命中刷新眩晕。"
+            ),
+        ),
+        ability_entry(
+            agility_node_id(3, 2),
+            "ATme",
+            "灵能节约",
+            "所有主动技能魔法消耗-25%。",
+            icon=icon_manaflare,
+            extra=[mod("Ime1", 0.25, O.T_UNREAL, level=1, column=1)],
+        ),
+        marker_talent_entry(
+            agility_node_id(4, 0),
+            "雷鸣重压",
+            icon_hammer,
+            "雷霆冲锋的敏捷伤害系数+2。",
+        ),
+        ability_entry(
+            agility_node_id(4, 1),
+            "AOcr",
+            "致命锋芒",
+            "普通攻击有20%概率造成2倍伤害。",
+            icon=icon_blades,
+            extra=[
+                mod("Ocr1", 20.0, O.T_UNREAL, level=1, column=1),
+                mod("Ocr2", 2.0, O.T_UNREAL, level=1, column=2),
+            ],
+        ),
+        ability_entry(
+            agility_node_id(4, 2),
+            "AIvx",
+            "血契回响",
+            "普通攻击吸血+15%。",
+            icon=icon_vampire,
+            extra=[mod("Ivam", 0.15, O.T_UNREAL, level=1, column=1)],
+        ),
+        marker_talent_entry(
+            agility_node_id(5, 0),
+            "雷霆万钧",
+            icon_burst,
+            "雷霆冲锋结束后3秒内攻击速度+200%并法术免疫。",
+        ),
+        marker_talent_entry(
+            agility_node_id(5, 1),
+            "锐不可当",
+            icon_unbroken,
+            (
+                "雷霆冲锋距离上限提升至3000。|n"
+                "雷霆冲锋及其后续动作可以撞断沿途树木，"
+                "并使狩猎环绕额外增加2圈。"
+            ),
+        ),
+        marker_talent_entry(
+            agility_node_id(5, 2),
+            "埃辛诺斯契约",
+            icon_weapon_upgrade,
+            "获得完整埃辛诺斯战刃。",
+        ),
+        marker_talent_entry(
+            AGILITY_TREE_MARKER_ID,
+            "敏捷天赋树标记",
+            icon_clap,
+            "当前激活敏捷天赋树。",
+        ),
+        ability_entry(
+            AGILITY_FINISH_SPEED_ID,
+            "AOae",
+            "雷霆万钧·真男人",
+            "攻击速度+200%，法术免疫。",
+            icon=icon_burst,
+            extra=[
+                mod("aare", 1.0, O.T_UNREAL, level=1),
+                mod("atar", "self", O.T_STRING, level=1),
+                mod("Oae1", 0.0, O.T_UNREAL, level=1, column=1),
+                mod("Oae2", 2.0, O.T_UNREAL, level=1, column=2),
+                mod("abuf", AGILITY_FINISH_BUFF_ID, O.T_STRING, level=1),
+            ],
+        ),
+        ability_entry(
+            AGILITY_FINISH_MAGIC_IMMUNITY_ID,
+            "Amim",
+            "雷霆万钧·法术免疫",
+            "法术免疫。",
+            item_ability=0,
+        ),
+        ability_entry(
+            "T621",
+            "AIsx",
+            "疾风攻击速度",
+            "攻击速度+20%。",
+            item_ability=0,
+            extra=[mod("Isx1", 0.20, O.T_UNREAL, level=1, column=1)],
+        ),
+        ability_entry(
+            "T622",
+            "AIms",
+            "疾风移动速度",
+            "移动速度+40。",
+            item_ability=0,
+            extra=[mod("Imvb", 40, O.T_INT, level=1, column=1)],
+        ),
+        ability_entry(
+            "T623",
+            "AIl3",
+            "韧体·生命",
+            "最大生命+200。",
+            item_ability=0,
+            extra=[mod("Ilif", 200, O.T_INT, level=1, column=1)],
+        ),
+        ability_entry(
+            "T624",
+            "Arel",
+            "韧体·恢复",
+            "生命恢复+8/秒。",
+            item_ability=0,
+            extra=[mod("Ihpr", 8, O.T_INT, level=1, column=1)],
+        ),
+        agility_stun_entry("T627", 1.5),
+        agility_stun_entry("T628", 2.5),
+        agility_stun_entry("T629", 6.0),
+        agility_stun_entry("T630", 1.5, 150.0),
+        agility_stun_entry("T631", 2.5, 150.0),
+        agility_stun_entry("T632", 5.0, 150.0),
+        agility_stun_entry("T633", 6.0, 150.0),
+        agility_stun_entry("T634", 1.5),
+        agility_stun_entry("T635", 2.5),
+        agility_stun_entry("T636", 5.0),
+        agility_stun_entry("T637", 6.0),
+    ]
+
+
 def backpack_entry(ident: str, talent: str) -> dict[str, object]:
+    ability_list = "AIni,AEqu,ASde," + talent
     return {
         "old": "ebac",
         "new": ident,
@@ -595,7 +933,7 @@ def backpack_entry(ident: str, talent: str) -> dict[str, object]:
             mod("utip", "\u80cc\u5305"),
             mod("utub", BACKPACK_TOOLTIP),
             mod("ides", BACKPACK_DESCRIPTION),
-            mod("iabi", "AIni,AEqu,ASde," + talent),
+            mod("iabi", ability_list),
             mod("icid", "AIni"),
             mod("iico", ICON_BACKPACK),
             mod("icla", "Campaign"),
@@ -717,6 +1055,24 @@ def breakthrough_buff_entries(
                     "满 5 层后的下一次攻击触发战争践踏并眩晕 1 秒。",
                 ),
                 mod("fart", ICON_BREAKTHROUGH),
+            ],
+        }
+    ]
+
+
+def agility_finish_buff_entries() -> list[dict[str, object]]:
+    return [
+        {
+            "old": "BOae",
+            "new": AGILITY_FINISH_BUFF_ID,
+            "mods": [
+                mod("fnam", "真男人"),
+                mod("ftip", "真男人"),
+                mod("fube", "攻击速度+200%，法术免疫。"),
+                mod(
+                    "fart",
+                    r"ReplaceableTextures\CommandButtons\BTNUnholyFrenzy.blp",
+                ),
             ],
         }
     ]
@@ -1799,6 +2155,7 @@ def build_entries(
     excellent_inciting_aura_buff_id: str = EXCELLENT_INCITING_AURA_BUFF_ID,
     item_synthesis: bool = False,
     native_frost_nova: bool = False,
+    agility_talent_tree: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         *[
@@ -1954,7 +2311,7 @@ def build_entries(
         marker_talent_entry(
             node_id(4, 1),
             "致命锋芒",
-            ICON_CRIT,
+            ICON_CRIT_ALTERNATE,
             "普通攻击有 25% 概率造成 2 倍伤害。",
         ),
         attribute_entry(
@@ -1974,7 +2331,7 @@ def build_entries(
         attribute_entry(
             node_id(5, 1),
             "邪刃契约",
-            ICON_GLAIVE,
+            ICON_GLAIVE_ALTERNATE,
             (0, 0, 0),
             tip="获得神器：埃辛诺斯战刃。",
         ),
@@ -2131,6 +2488,14 @@ def build_entries(
             *demon_hunter_node_entries(),
             demon_hunter_speed_entry(),
         ])
+    if agility_talent_tree:
+        entries.extend([
+            *[
+                agility_talent_entry(index)
+                for index in range(HERO_POOL_SIZE)
+            ],
+            *agility_node_entries(),
+        ])
     if item_synthesis:
         entries.extend([
             synthesis_ability_entry(),
@@ -2272,7 +2637,9 @@ def build_item_entries(
     item_synthesis: bool = False,
     standard_item_names: dict[str, str] | None = None,
     backpack_base_id: str = BACKPACK_ID_BASE,
+    agility_backpack_base_id: str = AGILITY_BACKPACK_ID_BASE,
     native_frost_nova: bool = False,
+    agility_talent_tree: bool = False,
 ) -> list[dict[str, object]]:
     entries = [
         backpack_entry(
@@ -2281,6 +2648,14 @@ def build_item_entries(
         )
         for index in range(HERO_POOL_SIZE)
     ]
+    if agility_talent_tree:
+        entries.extend(
+            backpack_entry(
+                agility_backpack_pool_id(index, agility_backpack_base_id),
+                agility_talent_id(index),
+            )
+            for index in range(HERO_POOL_SIZE)
+        )
     if artifact_contract:
         entries.extend(
             sealed_artifact_item_entries(native_frost_nova)
@@ -2327,7 +2702,9 @@ def write_talent_objects(
     unit_path: Path | None = None,
     standard_item_names: dict[str, str] | None = None,
     backpack_base_id: str = BACKPACK_ID_BASE,
+    agility_backpack_base_id: str = AGILITY_BACKPACK_ID_BASE,
     native_frost_nova: bool = False,
+    agility_talent_tree: bool = False,
 ) -> None:
     data = DOBJ.write_objects_bytes(
         3,
@@ -2341,6 +2718,7 @@ def write_talent_objects(
                 excellent_inciting_aura_buff_id,
                 item_synthesis,
                 native_frost_nova,
+                agility_talent_tree,
             )
         ],
         True,
@@ -2355,7 +2733,9 @@ def write_talent_objects(
                 item_synthesis,
                 standard_item_names,
                 backpack_base_id,
+                agility_backpack_base_id,
                 native_frost_nova,
+                agility_talent_tree,
             )
         ],
         False,
@@ -2369,6 +2749,8 @@ def write_talent_objects(
                 excellent_inciting_aura_buff_id,
             )
         )
+    if agility_talent_tree:
+        buff_entries.extend(agility_finish_buff_entries())
     buff_data = DOBJ.write_objects_bytes(
         2,
         [doctor_object(entry) for entry in buff_entries],
@@ -2405,6 +2787,19 @@ def prepare_artifact_contract_script(
         raise ValueError(
             "talent global TT_ARTIFACT_CONTRACT anchor is not unique"
         )
+    for global_name in (
+        "TT_MELEE_HERO_TALENTS",
+        "TT_TREE_SWITCH_COMMANDS",
+    ):
+        updated, count = re.subn(
+            r"(?m)^boolean %s = (?:true|false)$" % global_name,
+            "boolean %s = true" % global_name,
+            updated,
+        )
+        if count != 1:
+            raise ValueError(
+                "talent global %s anchor is not unique" % global_name
+            )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
     SYNTHESIS.patch_talent_script(
         target,
@@ -3131,12 +3526,17 @@ def verify(output: Path) -> None:
     expected_aura_buffs = {
         "W070": "BUau",
         "W071": "BUav",
-        "W073": "BHab",
+        "W098": "BHab",
         "W076": "BOac",
         "W077": "BOae",
         "A101": "B641",
         INCITING_AURA_ID: INCITING_AURA_BUFF_ID,
     }
+    brilliance = abilities.get("W073")
+    if brilliance is None or brilliance[1] != "AIrm":
+        raise SystemExit("brilliance aura must remain the AIrm recovery skill")
+    if any(m[0] == "abuf" for m in brilliance[2]):
+        raise SystemExit("brilliance aura must not carry the visual buff")
     for ident, expected_buff in expected_aura_buffs.items():
         entry = abilities.get(ident)
         if entry is None:
@@ -3460,6 +3860,8 @@ def main() -> int:
         talent_ability,
         talent_item,
         talent_buff,
+        melee_hero_talents=True,
+        agility_talent_tree=True,
         artifact_contract=True,
         item_synthesis=True,
         unit_path=talent_unit,

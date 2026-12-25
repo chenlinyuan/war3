@@ -52,6 +52,16 @@ WING_MODELS = [
     ("fwind.mdx", "FWIND.MDX"),
     ("fwing.blp", "FWING.blp"),
     ("doomgguardwings.mdx", "DoomgGuardWings.mdx"),
+    ("Wings (6).mdx", "Wings (6).mdx"),
+    ("Wings (6)_1.blp", "Wings (6)_1.blp"),
+    ("Wings (6)_2.blp", "Wings (6)_2.blp"),
+    ("Wings (6)_3.blp", "Wings (6)_3.blp"),
+    ("Wings (6)_4.blp", "Wings (6)_4.blp"),
+    ("Wings (6)_5.blp", "Wings (6)_5.blp"),
+    ("Wings (6)_6.blp", "Wings (6)_6.blp"),
+    ("Wings (6)_7.blp", "Wings (6)_7.blp"),
+    ("Wings (12).mdx", "Wings (12).mdx"),
+    ("Wings (12).blp", "Wings (12).blp"),
     # 星魂之力（燃烧之怒 194213 的神器挂件，挂 chest）：模型 + 它引用的 4 张贴图。
     #   贴图在模型里是**裸文件名**，所以都写到地图根目录（同名即可被找到）。
     ("anchibang0100.mdx", "anchibang0100.mdx"),

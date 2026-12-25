@@ -5,7 +5,7 @@
 
 自动探测格式:
   w3a/w3q: modId(4)+type(4)+level(4)+column(4)+value+endMarker(4)
-  w3d:     同 w3a/w3q（Reforged 实测）
+  w3d:     v1 无等级列；v2/v3 同 w3a/w3q
   w3t/w3u/w3h/w3b: modId(4)+type(4)+value+endMarker(4)
 
 对象文件版本 3（Reforged）在每个对象的 IDs 后增加“套装”层：
@@ -17,13 +17,22 @@ import re
 import struct
 import sys
 
-HAS_LEVEL_COLUMN = {"w3a", "w3q", "w3d"}
+HAS_LEVEL_COLUMN = {"w3a", "w3q"}
+
+
+def uses_levels(data: bytes, extension: str) -> bool:
+    ext = extension.lower().lstrip(".")
+    if ext == "w3d":
+        if len(data) < 4:
+            raise ValueError("short w3d object data")
+        return struct.unpack_from("<i", data, 0)[0] >= 2
+    return ext in HAS_LEVEL_COLUMN
 
 
 def resolve_trigstr(data: bytes, extension: str, strings: dict[int, str]) -> bytes:
     """Resolve string-field ``TRIGSTR_nnn`` references inside object data."""
-    has_lc = extension.lower() in HAS_LEVEL_COLUMN
     version = struct.unpack_from("<i", data, 0)[0]
+    has_lc = uses_levels(data, extension)
     if version not in (1, 2, 3):
         raise ValueError("bad version %d" % version)
     output = bytearray()
@@ -107,9 +116,9 @@ def resolve_trigstr(data: bytes, extension: str, strings: dict[int, str]) -> byt
 def read_all(path):
     d = open(path, "rb").read()
     ext = path.rsplit(".", 1)[-1].lower()
-    has_lc = ext in HAS_LEVEL_COLUMN
     off = 0
     ver = struct.unpack_from("<i", d, off)[0]; off += 4
+    has_lc = uses_levels(d, ext)
     if ver not in (1, 2, 3):
         raise ValueError("bad version %d" % ver)
     orig_n = struct.unpack_from("<i", d, off)[0]; off += 4
@@ -175,6 +184,82 @@ def _legacy_entry_to_v3(entry):
     return entry[:8] + struct.pack("<III", 1, 0, count) + entry[12:]
 
 
+def _doctor_objects():
+    try:
+        from doctor.data import objects
+    except ImportError:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)
+        )))
+        doctor = os.path.join(
+            root, "tools", "_devos-map-doctor",
+            "devos-map-doctor-main",
+        )
+        if doctor not in sys.path:
+            sys.path.insert(0, doctor)
+        from doctor.data import objects
+    return objects
+
+
+def _merge_w3d_files(out, inputs, override_ids):
+    objects = _doctor_objects()
+    all_orig = []
+    all_cust = []
+    seen_orig = set()
+    seen_cust = set()
+    overrides = {}
+    override_ids = set(override_ids or ())
+    out_version = 1
+    for path in inputs:
+        if not os.path.exists(path):
+            continue
+        with open(path, "rb") as stream:
+            data = stream.read()
+        version, entries_in, _consumed = objects.read_objects_bytes(
+            data,
+            None,
+            fname=path,
+            with_end=False,
+        )
+        out_version = max(out_version, version)
+        for table, old_id, new_id, mods in entries_in:
+            is_original = table == 0
+            ident = new_id.replace("\0", "")
+            if ident in override_ids:
+                overrides[ident] = (
+                    is_original,
+                    version,
+                    (table, old_id, new_id, mods),
+                )
+                continue
+            key = (old_id, new_id) if is_original else new_id
+            seen = seen_orig if is_original else seen_cust
+            target = all_orig if is_original else all_cust
+            if key in seen:
+                continue
+            seen.add(key)
+            target.append((version, (table, old_id, new_id, mods)))
+    for _ident, (is_original, version, entry) in overrides.items():
+        if is_original:
+            all_orig.append((version, entry))
+        else:
+            all_cust.append((version, entry))
+    entries = []
+    for version, entry in all_orig + all_cust:
+        table, old_id, new_id, mods = entry
+        if out_version >= 3 and version < 3:
+            mods = objects.Mods(mods)
+            mods.item_sets = [(0, len(mods))]
+        entries.append((table, old_id, new_id, mods))
+    with open(out, "wb") as stream:
+        stream.write(objects.write_objects_bytes(
+            out_version,
+            entries,
+            out_version >= 2,
+        ))
+    return len(all_orig), len(all_cust)
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -194,6 +279,9 @@ def merge_files(out, inputs, override_ids=None):
     "修改原版对象" 的条目变成 "自定义对象"，等于把它的数值改动弄坏 ——
     往别的图移植时必须保留分段。去重键：orig 段用 oldId+newId，custom 段用 newId。
     """
+    out_ext = os.path.splitext(out)[1].lower().lstrip(".")
+    if out_ext == "w3d":
+        return _merge_w3d_files(out, inputs, override_ids)
     all_orig, all_cust = [], []
     seen_orig, seen_cust = set(), set()
     overrides = {}

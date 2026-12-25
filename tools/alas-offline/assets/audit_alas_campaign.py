@@ -57,11 +57,22 @@ ABILITIES = {
 }
 ASSETS = (
     "war3campImported\\Frostmourne.mdx",
+    "war3campImported\\FrostmourneAuraBuiltInBlue.mdx",
     "war3campImported\\DemonBoltImpactSilent.mdx",
     "war3campImported\\IceStompRaised.mdx",
     "WingOfTheLucifer.MDX",
     "FWIND.MDX",
     "DoomgGuardWings.mdx",
+    "Wings (6).mdx",
+    "Wings (6)_1.blp",
+    "Wings (6)_2.blp",
+    "Wings (6)_3.blp",
+    "Wings (6)_4.blp",
+    "Wings (6)_5.blp",
+    "Wings (6)_6.blp",
+    "Wings (6)_7.blp",
+    "Wings (12).mdx",
+    "Wings (12).blp",
     "anchibang0100.mdx",
     "Chest_Legendary.mdx",
     "ReplaceableTextures\\CommandButtons\\BTNDemonicWarglaives.blp",
@@ -1034,12 +1045,6 @@ def audit(
                         "GetUnitAbilityLevel(u, WG_AVATAR_BUFF)",
                         "call WG_AvatarApplySimple(u, key)",
                         "AvatarActive=",
-                        "UnitRemoveAbility(u, "
-                        "WG_AVATAR_WING_MODEL_ABILITY)",
-                        "UnitAddAbility(u, "
-                        "WG_AVATAR_WING_MODEL_ABILITY)",
-                        "BlzUnitDisableAbility(u, "
-                        "WG_AVATAR_WING_MODEL_ABILITY, true, true)",
                         "SaveItemHandle(wg_avatarTable, key, 10, it)",
                         "SetItemDroppable(it, false)",
                         "SetItemDroppable(it, true)",
@@ -1085,6 +1090,7 @@ def audit(
                     for marker in (
                         "WG_AVATAR_MAGIC_IMMUNITY",
                         "WG_AVATAR_MODEL_SCALE_MULT",
+                        "WG_AVATAR_WING_MODEL_ABILITY",
                         "SetUnitScale(u, targetScale, targetScale, targetScale)",
                     ):
                         if marker in script:
@@ -1233,7 +1239,7 @@ def audit(
                         "call SetUnitPathing(caster, true)",
                         "call PauseUnit(caster, true)",
                         "call PauseUnit(caster, false)",
-                        "ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL",
+                        "ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL",
                     )):
                         if token not in script:
                             failures.append(

@@ -719,13 +719,10 @@ function FR_CanAffect takes unit caster, unit target returns boolean
     if FR_IsInvulnerable(target) then
         return false
     endif
+    set ownerId = GetPlayerId(GetOwningPlayer(target))
     if IsUnitEnemy(target, GetOwningPlayer(caster)) then
         return true
     endif
-    if not IsUnitType(target, UNIT_TYPE_STRUCTURE) then
-        return false
-    endif
-    set ownerId = GetPlayerId(GetOwningPlayer(target))
     return ownerId == PLAYER_NEUTRAL_PASSIVE or ownerId == PLAYER_NEUTRAL_AGGRESSIVE
 endfunction
 

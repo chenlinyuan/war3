@@ -82,6 +82,10 @@ SOURCE_WEAPON_ABILITY_IDS = {
 WEAPON_ABILITY_IDS = SOURCE_WEAPON_ABILITY_IDS | {
     "A112", "A114", "A117", "A118", "A171", "A193",
 }
+# These artifact actives are granted as visible command-card skills.  They
+# must stay removable through addskill/removeskill, while item-carried copies
+# are still rejected at runtime by the ability's ``aite`` field.
+REMOVABLE_ARTIFACT_ACTIVE_IDS = frozenset(("A100", "A105", "A113"))
 ITEM_NAMES = {
     "I103": "魔神之握",
     "I105": "霜之哀伤",
@@ -91,6 +95,10 @@ FR_ASSETS = (
     ("Frostmourne.mdx", r"war3campImported\Frostmourne.mdx"),
     ("Frostmourne10.blp", "Frostmourne10.blp"),
     ("Frostmourne100.blp", "Frostmourne100.blp"),
+    (
+        "FrostmourneAuraBuiltInBlue.mdx",
+        r"war3campImported\FrostmourneAuraBuiltInBlue.mdx",
+    ),
     ("IceStompRaised.mdx", r"war3campImported\IceStompRaised.mdx"),
     (
         "DemonBoltImpactSilent.mdx",
@@ -136,9 +144,17 @@ GARREK_CHARGE_SOURCE = (
 WARGLAIVE_ITEM_TOOLTIP = WGL.ITEM_TOOLTIP
 WARGLAIVE_ITEM_DESCRIPTION = WGL.ITEM_DESCRIPTION
 WARGLAIVE_CHARGE_DESCRIPTION = WGL.CHARGE_DESCRIPTION
+LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION = (
+    "向目标方向雷霆冲锋，对沿途命中的敌人造成伤害并眩晕。|n"
+    "天赋版基础伤害为40+1.5×敏捷，距离为200+6×敏捷，"
+    "最低450、最高1800，冷却20秒、眩晕1.5秒。"
+)
 
 FROSTMOURNE_ACTIVE_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNBreathOfFrost.blp"
+)
+FROSTMOURNE_GROUND_MODEL = (
+    r"war3campImported\FrostmourneAuraBuiltInBlue.mdx"
 )
 FROSTMOURNE_SLOW_ABILITY = "A171"
 FROSTMOURNE_NOVA_TRIGGER_ID = "A193"
@@ -1049,6 +1065,7 @@ def prepare_browser(
     )
     text = text[:match.start()] + alias + text[match.end():]
 
+    protect_ids = set(protect_ids) - REMOVABLE_ARTIFACT_ACTIVE_IDS
     protect_marker = "function IB_IsItemAbility takes integer abilId returns boolean\n"
     if text.count(protect_marker) != 1:
         raise SystemExit("item ability protection anchor not found")
@@ -1443,6 +1460,19 @@ def patch_losttemple_lich_attack_range(object_dir: Path) -> None:
     path.write_bytes(OBJ.write_objects_bytes(version, output, False))
 
 
+def patch_losttemple_agility_charge_description(object_dir: Path) -> None:
+    """Use the talent-aware shared charge description on Lost Temple."""
+    set_object_mod_value(
+        object_dir / "merged.w3a",
+        "w3a",
+        "A113",
+        "aub1",
+        1,
+        0,
+        LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION,
+    )
+
+
 def ability_mod(
     field_id: str,
     value_type: int,
@@ -1737,6 +1767,10 @@ def patch_frostmourne_source(
     set_object_mod_value(
         sources["w3t"], "w3t", "I105", "ihot",
         level=0, column=0, value="",
+    )
+    set_object_mod_value(
+        sources["w3t"], "w3t", "I105", "ifil",
+        level=0, column=0, value=FROSTMOURNE_GROUND_MODEL,
     )
     add_custom_ability(
         sources["w3a"],
@@ -3184,6 +3218,7 @@ def prepare_integrated_backpack(
     work: Path,
     panels: tuple[str, ...],
     universal_talents: bool,
+    agility_backpack_base_id: str | None = None,
 ) -> tuple[Path, bytes, Path]:
     import apply_new_backpack as BACKPACK
 
@@ -3191,7 +3226,10 @@ def prepare_integrated_backpack(
     root.mkdir(parents=True, exist_ok=True)
     item_path = root / "B30B.w3t"
     item_path.write_bytes(BACKPACK.backpack_entry(panels))
-    runtime = BACKPACK.lua_runtime(universal_talents)
+    runtime = BACKPACK.lua_runtime(
+        universal_talents,
+        agility_backpack_base_id,
+    )
     campaign_item = base / "war3campaign.w3t"
     campaign_output = BACKPACK.merge_item_data(
         campaign_item if campaign_item.is_file() else None,
@@ -3376,6 +3414,10 @@ def main() -> int:
         "--new-backpack-panels",
         default="inventory,equipment,stats,talents",
     )
+    parser.add_argument(
+        "--agility-backpack-base",
+        default=None,
+    )
     parser.add_argument("--universal-talents", action="store_true")
     parser.add_argument("--deep-compact", action="store_true")
     parser.add_argument(
@@ -3470,6 +3512,7 @@ def main() -> int:
             work,
             backpack_panels,
             args.universal_talents,
+            args.agility_backpack_base,
         )
     sources = {
         "w3a": [
@@ -3724,6 +3767,7 @@ def main() -> int:
                 target,
                 backpack_panels,
                 args.universal_talents,
+                args.agility_backpack_base,
             )
         if args.deep_compact:
             compact_staged_chapter(target, work)

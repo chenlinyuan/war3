@@ -76,6 +76,14 @@ ARTIFACT_HOTKEY_DEFAULTS = dict(
     ARTIFACT_HOTKEYS.DEFAULT_HOTKEYS
 )
 normalize_artifact_hotkeys = ARTIFACT_HOTKEYS.normalize_hotkeys
+WARGLAIVE_PERF_MODE_DEFAULT = "high"
+WARGLAIVE_PERF_MODE_CHOICES = (
+    "auto",
+    "low",
+    "default",
+    "high",
+    "ultra",
+)
 RESOURCE_MODE_DEFAULT = ENGINEERING_TERMINAL.RESOURCE_MODE_AUTO
 RESOURCE_MODE_CHOICES = ENGINEERING_TERMINAL.RESOURCE_MODE_CHOICES
 TALENT_TREE_DEFAULT = (
@@ -572,6 +580,7 @@ class BuildResult:
     reforged_migrate: bool
     equipment_mode: str
     artifact_hotkeys: dict[str, str]
+    warglaive_perf_mode: str
     resource_mode: str
     game_dir: str
     remove_source_backpack_switch: bool
@@ -580,6 +589,7 @@ class BuildResult:
     universal_talents: bool
     melee_hero_talents: bool
     talent_tree: str
+    agility_talent_tree: bool
     wild_equipment_drops: bool
     campaign_equipment_drops: bool
     runtime_debug_logs: bool
@@ -1395,6 +1405,7 @@ class OfflineBuilder:
         reforged_migrate: bool = False,
         equipment_mode: str = EQUIPMENT_MODE_DEFAULT,
         artifact_hotkeys: Mapping[str, object] | None = None,
+        warglaive_perf_mode: str = WARGLAIVE_PERF_MODE_DEFAULT,
         resource_mode: str = RESOURCE_MODE_DEFAULT,
         game_dir: Path | None = None,
         remove_source_backpack_switch: bool = False,
@@ -1403,6 +1414,7 @@ class OfflineBuilder:
         universal_talents: bool = False,
         melee_hero_talents: bool = False,
         talent_tree: str = TALENT_TREE_DEFAULT,
+        agility_talent_tree: bool = False,
         wild_equipment_drops: bool = False,
         campaign_equipment_drops: bool = False,
         runtime_debug_logs: bool = False,
@@ -1458,6 +1470,13 @@ class OfflineBuilder:
             )
         except ValueError as exc:
             raise OfflineToolError(str(exc)) from exc
+        selected_perf_mode = str(warglaive_perf_mode).strip().lower()
+        if selected_perf_mode not in WARGLAIVE_PERF_MODE_CHOICES:
+            raise OfflineToolError(
+                "unknown warglaive perf mode: "
+                + str(warglaive_perf_mode)
+            )
+        self.warglaive_perf_mode = selected_perf_mode
         if resource_mode not in RESOURCE_MODE_CHOICES:
             raise OfflineToolError(
                 "resource_mode must be auto, gold_lumber or gold_only"
@@ -1480,6 +1499,7 @@ class OfflineBuilder:
                 "unknown universal talent tree: " + str(talent_tree)
             )
         self.talent_tree = talent_tree
+        self.agility_talent_tree = bool(agility_talent_tree)
         self.talent_engineering = bool(
             self.universal_talents
             and self.talent_tree
@@ -1502,6 +1522,10 @@ class OfflineBuilder:
         if self.melee_hero_talents and not self.universal_talents:
             raise OfflineToolError(
                 "英雄独立天赋必须与通用天赋树一起启用"
+            )
+        if self.agility_talent_tree and not self.universal_talents:
+            raise OfflineToolError(
+                "敏捷天赋树必须与通用天赋树一起启用"
             )
         if self.wild_equipment_drops and not self.new_backpack:
             raise OfflineToolError(
@@ -1635,6 +1659,7 @@ class OfflineBuilder:
         source: Path,
         output: Path,
         work: Path,
+        agility_backpack_base_id: str | None = None,
     ) -> list[object]:
         command: list[object] = [
             self.python_executable,
@@ -1649,6 +1674,11 @@ class OfflineBuilder:
         ]
         if self.universal_talents:
             command.append("--universal-talents")
+        if agility_backpack_base_id:
+            command.extend([
+                "--agility-backpack-base",
+                agility_backpack_base_id,
+            ])
         return command
 
     def _prepared_cache_key(
@@ -1807,6 +1837,7 @@ class OfflineBuilder:
             env,
             self.artifact_hotkeys,
         )
+        env["ALAS_WARGLAIVE_PERF_MODE"] = self.warglaive_perf_mode
         if self.game_dir is not None:
             env["WC3_GAME"] = str(self.game_dir)
         env["ALAS_NEW_BACKPACK"] = "1" if self.new_backpack else "0"
@@ -1820,6 +1851,9 @@ class OfflineBuilder:
             "1" if self.melee_hero_talents else "0"
         )
         env["ALAS_TALENT_TREE"] = self.talent_tree
+        env["ALAS_AGILITY_TALENT_TREE"] = (
+            "1" if self.agility_talent_tree else "0"
+        )
         env["ALAS_WILD_EQUIPMENT_DROPS"] = (
             "1" if self.wild_equipment_drops else "0"
         )
@@ -2370,12 +2404,6 @@ class OfflineBuilder:
                             b"GetUnitAbilityLevel(u, WG_AVATAR_BUFF)",
                             b"call WG_AvatarApplySimple(u, key)",
                             b"AvatarActive=",
-                            b"UnitRemoveAbility(u, "
-                            b"WG_AVATAR_WING_MODEL_ABILITY)",
-                            b"UnitAddAbility(u, "
-                            b"WG_AVATAR_WING_MODEL_ABILITY)",
-                            b"BlzUnitDisableAbility(u, "
-                            b"WG_AVATAR_WING_MODEL_ABILITY, true, true)",
                             b"SaveItemHandle(wg_avatarTable, key, 10, it)",
                             b"SetItemDroppable(it, false)",
                             b"SetItemDroppable(it, true)",
@@ -2424,6 +2452,7 @@ class OfflineBuilder:
                         for forbidden_marker in (
                             b"WG_AVATAR_MAGIC_IMMUNITY",
                             b"WG_AVATAR_MODEL_SCALE_MULT",
+                            b"WG_AVATAR_WING_MODEL_ABILITY",
                             b"SetUnitScale(u, targetScale, targetScale, "
                             b"targetScale)",
                         ):
@@ -3016,11 +3045,22 @@ class OfflineBuilder:
                 )
             assets = (
                 "war3campImported\\Frostmourne.mdx",
+                "war3campImported\\FrostmourneAuraBuiltInBlue.mdx",
                 "war3campImported\\DemonBoltImpactSilent.mdx",
                 "war3campImported\\IceStompRaised.mdx",
                 "WingOfTheLucifer.MDX",
                 "FWIND.MDX",
                 "DoomgGuardWings.mdx",
+                "Wings (6).mdx",
+                "Wings (6)_1.blp",
+                "Wings (6)_2.blp",
+                "Wings (6)_3.blp",
+                "Wings (6)_4.blp",
+                "Wings (6)_5.blp",
+                "Wings (6)_6.blp",
+                "Wings (6)_7.blp",
+                "Wings (12).mdx",
+                "Wings (12).blp",
                 "anchibang0100.mdx",
                 "Chest_Legendary.mdx",
                 "ReplaceableTextures\\CommandButtons"
@@ -3574,9 +3614,10 @@ class OfflineBuilder:
                             + " 缺少 B30B 天赋背包延迟兜底"
                         )
                     talent_backpacks = []
+                    agility_backpacks = []
                     for _table, _old, new, mods in entries:
                         ident = new.replace("\0", "")
-                        if not ident.startswith("Z"):
+                        if not ident.startswith(("Z", "Y")):
                             continue
                         fields = {
                             mod[0]: (
@@ -3591,7 +3632,14 @@ class OfflineBuilder:
                             isinstance(iabi, str)
                             and iabi.startswith("AIni,AEqu,ASde,Q")
                         ):
-                            talent_backpacks.append(ident)
+                            if ident.startswith("Y"):
+                                agility_backpacks.append(ident)
+                            else:
+                                talent_backpacks.append(ident)
+                    if self.agility_talent_tree and not agility_backpacks:
+                        raise OfflineToolError(
+                            name + " missing agile Yxxx talent backpack"
+                        )
                     if not talent_backpacks:
                         raise OfflineToolError(
                             name + " 缺少通用天赋 Zxxx 背包物品"
@@ -4163,6 +4211,7 @@ class OfflineBuilder:
             reforged_migrate=False,
             equipment_mode="item-browser",
             artifact_hotkeys={},
+            warglaive_perf_mode=self.warglaive_perf_mode,
             resource_mode="not_applicable",
             game_dir=(
                 str(self.game_dir)
@@ -4175,6 +4224,7 @@ class OfflineBuilder:
             universal_talents=False,
             melee_hero_talents=False,
             talent_tree=TALENT_TREE_DEFAULT,
+            agility_talent_tree=False,
             wild_equipment_drops=False,
             campaign_equipment_drops=False,
             runtime_debug_logs=False,
@@ -4661,6 +4711,13 @@ class OfflineBuilder:
             if code:
                 raise OfflineToolError("单图画面模式转换失败。")
             build_source = graphics_source
+        agility_backpack_base_id = None
+        if self.universal_talents and self.agility_talent_tree:
+            agility_backpack_base_id = (
+                TALENT_BUNDLE.choose_agility_backpack_base_id(
+                    build_source
+                )
+            )
         if (
             self._requires_generic_backpack()
             and not integrated_main
@@ -4672,6 +4729,7 @@ class OfflineBuilder:
                 build_source,
                 backpack_source,
                 work / "new-backpack",
+                agility_backpack_base_id,
             )
             backpack_source, code = self._run_cached_stage(
                 "new-backpack",
@@ -4681,6 +4739,10 @@ class OfflineBuilder:
                 {
                     "panels": list(self.new_backpack_panels),
                     "universal_talents": self.universal_talents,
+                    "agility_talent_tree": self.agility_talent_tree,
+                    "agility_backpack_base_id": (
+                        agility_backpack_base_id
+                    ),
                     "compact_archive": self.compact_archive,
                 },
                 [
@@ -4727,6 +4789,9 @@ class OfflineBuilder:
                 target_client=self.target_client,
                 workshop_id_preferences=workshop_id_preferences,
                 lua_native_frost_nova=(info.script_type == "lua"),
+                agility_talent_tree=self.agility_talent_tree,
+                warglaive_talent_sync=self.agility_talent_tree,
+                agility_backpack_base_id=agility_backpack_base_id,
             )
             self._record_timing(
                 "universal_talent_bundle",
@@ -4743,6 +4808,10 @@ class OfflineBuilder:
                 )
             )
             self.log("Talent tree: " + self.talent_tree)
+            self.log(
+                "Agility talent tree: "
+                + ("enabled" if self.agility_talent_tree else "disabled")
+            )
         talent_script_manifest = None
         if talent_bundle is not None and info.source_kind == "campaign":
             talent_script_manifest = (
@@ -4916,6 +4985,11 @@ class OfflineBuilder:
                 ])
                 if self.universal_talents:
                     port_args.append("--universal-talents")
+                if agility_backpack_base_id:
+                    port_args.extend([
+                        "--agility-backpack-base",
+                        agility_backpack_base_id,
+                    ])
             if talent_bundle is not None:
                 port_args.extend([
                     "--extra-script", talent_bundle.script_for(),
@@ -4983,6 +5057,11 @@ class OfflineBuilder:
                 ])
                 if self.universal_talents:
                     campaign_args.append("--universal-talents")
+                if agility_backpack_base_id:
+                    campaign_args.extend([
+                        "--agility-backpack-base",
+                        agility_backpack_base_id,
+                    ])
             if self.compact_archive and self.deep_compact:
                 campaign_args.append("--deep-compact")
             if self.include_cinematic_chapters:
@@ -5068,6 +5147,11 @@ class OfflineBuilder:
                     ])
                     if self.universal_talents:
                         lua_args.append("--universal-talents")
+                    if agility_backpack_base_id:
+                        lua_args.extend([
+                            "--agility-backpack-base",
+                            agility_backpack_base_id,
+                        ])
                 if self.compact_archive and self.deep_compact:
                     lua_args.append("--deep-compact")
                 if self.include_cinematic_chapters:
@@ -5248,6 +5332,7 @@ class OfflineBuilder:
             reforged_migrate=self.reforged_migrate,
             equipment_mode=self.equipment_mode,
             artifact_hotkeys=dict(self.artifact_hotkeys),
+            warglaive_perf_mode=self.warglaive_perf_mode,
             resource_mode=self.resource_mode,
             game_dir=(
                 str(self.game_dir)
@@ -5262,6 +5347,7 @@ class OfflineBuilder:
             universal_talents=self.universal_talents,
             melee_hero_talents=self.melee_hero_talents,
             talent_tree=self.talent_tree,
+            agility_talent_tree=self.agility_talent_tree,
             wild_equipment_drops=self.wild_equipment_drops,
             campaign_equipment_drops=self.campaign_equipment_drops,
             runtime_debug_logs=self.runtime_debug_logs,

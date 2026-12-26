@@ -173,6 +173,68 @@ function AC_WarglaiveSyncUnit takes unit u returns nothing
     endif
 endfunction
 
+function AC_WarglaiveClearTrueMan takes unit u returns nothing
+    local integer unitId
+    local timer t
+    if u == null or AC_WGL_TRUE_MAN_TABLE == null then
+        return
+    endif
+    set unitId = GetHandleId(u)
+    set t = LoadTimerHandle(AC_WGL_TRUE_MAN_TABLE, unitId, 0)
+    if t != null then
+        call PauseTimer(t)
+        call FlushChildHashtable(AC_WGL_TRUE_MAN_TIMER_TABLE, GetHandleId(t))
+        call DestroyTimer(t)
+    endif
+    call FlushChildHashtable(AC_WGL_TRUE_MAN_TABLE, unitId)
+    if GetUnitTypeId(u) != 0 then
+        if GetUnitAbilityLevel(u, AC_WARGLAIVE_TRUE_MAN_BOOK) > 0 then
+            call UnitMakeAbilityPermanent(u, false, AC_WARGLAIVE_TRUE_MAN_BOOK)
+            call UnitRemoveAbility(u, AC_WARGLAIVE_TRUE_MAN_BOOK)
+        endif
+        call UnitRemoveAbility(u, AC_WARGLAIVE_TRUE_MAN_BUFF)
+    endif
+    set t = null
+endfunction
+
+function AC_WarglaiveTrueManExpire takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit u = LoadUnitHandle(AC_WGL_TRUE_MAN_TIMER_TABLE, timerId, 0)
+    if u != null and GetUnitTypeId(u) != 0 then
+        call AC_WarglaiveClearTrueMan(u)
+    else
+        call FlushChildHashtable(AC_WGL_TRUE_MAN_TIMER_TABLE, timerId)
+        call DestroyTimer(t)
+    endif
+    set u = null
+    set t = null
+endfunction
+
+function AC_WarglaiveApplyTrueMan takes unit u returns nothing
+    local integer unitId
+    local integer timerId
+    local timer t
+    if u == null or GetUnitTypeId(u) == 0 or AC_WGL_TRUE_MAN_TABLE == null then
+        return
+    endif
+    if GetUnitAbilityLevel(u, AC_WARGLAIVE_TRUE_MAN_BOOK) == 0 then
+        call UnitAddAbility(u, AC_WARGLAIVE_TRUE_MAN_BOOK)
+        call UnitMakeAbilityPermanent(u, true, AC_WARGLAIVE_TRUE_MAN_BOOK)
+    endif
+    call SetPlayerAbilityAvailable(GetOwningPlayer(u), AC_WARGLAIVE_TRUE_MAN_BOOK, false)
+    set unitId = GetHandleId(u)
+    set t = LoadTimerHandle(AC_WGL_TRUE_MAN_TABLE, unitId, 0)
+    if t == null then
+        set t = CreateTimer()
+        call SaveTimerHandle(AC_WGL_TRUE_MAN_TABLE, unitId, 0, t)
+        set timerId = GetHandleId(t)
+        call SaveUnitHandle(AC_WGL_TRUE_MAN_TIMER_TABLE, timerId, 0, u)
+    endif
+    call TimerStart(t, AC_WGL_TRUE_MAN_DURATION, false, function AC_WarglaiveTrueManExpire)
+    set t = null
+endfunction
+
 function AC_TrackUnit takes unit u returns nothing
     if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
         return
@@ -485,7 +547,12 @@ function AC_WarglaiveAddStack takes unit u returns nothing
     local integer unitId
     local integer stacks
     local timer t
-    if u == null or GetUnitTypeId(u) == 0 or not AC_HasItem(u, AC_WARGLAIVE_ITEM) then
+    local boolean standaloneSkill
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    set standaloneSkill = GetUnitAbilityLevel(u, AC_WARGLAIVE_CHARGE) > 0
+    if not AC_HasItem(u, AC_WARGLAIVE_ITEM) and not standaloneSkill then
         return
     endif
     set unitId = GetHandleId(u)
@@ -494,7 +561,15 @@ function AC_WarglaiveAddStack takes unit u returns nothing
         set stacks = AC_WGL_STACK_MAX
     endif
     if GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) == 0 then
-        call AC_WarglaiveSyncUnit(u)
+        if standaloneSkill then
+            if GetUnitAbilityLevel(u, AC_WARGLAIVE_BOOK) == 0 then
+                call UnitAddAbility(u, AC_WARGLAIVE_BOOK)
+                call UnitMakeAbilityPermanent(u, true, AC_WARGLAIVE_BOOK)
+            endif
+            call SetPlayerAbilityAvailable(GetOwningPlayer(u), AC_WARGLAIVE_BOOK, false)
+        else
+            call AC_WarglaiveSyncUnit(u)
+        endif
     endif
     if GetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK) > 0 then
         call SetUnitAbilityLevel(u, AC_WARGLAIVE_STACK_ATTACK, stacks + 1)
@@ -512,6 +587,967 @@ function AC_WarglaiveAddStack takes unit u returns nothing
     set t = null
 endfunction
 
+function AC_WGL_InitTreeTypes takes nothing returns nothing
+    set AC_WGL_TREE_TYPE_COUNT = 0
+endfunction
+
+function AC_WGL_IsTreeType takes integer typeId returns boolean
+    local integer i = 0
+    loop
+        exitwhen i >= AC_WGL_TREE_TYPE_COUNT
+        if AC_WGL_TREE_TYPES[i] == typeId then
+            return true
+        endif
+        set i = i + 1
+    endloop
+    return false
+endfunction
+
+function AC_WGL_UsesTreeBreaking takes unit u returns boolean
+    local integer playerId
+    if u == null or GetUnitTypeId(u) == 0 then
+        return true
+    endif
+    set playerId = GetPlayerId(GetOwningPlayer(u))
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS then
+        return true
+    endif
+    return AC_WGL_TREE_BREAKING[playerId]
+endfunction
+
+function AC_WGL_EnumFilter takes nothing returns boolean
+    return true
+endfunction
+
+function AC_WarglaiveBreakTreeCallback takes nothing returns nothing
+    local destructable d = GetEnumDestructable()
+    local real x
+    local real y
+    local real dx
+    local real dy
+    local real lengthSquared
+    local real along
+    local real nearestX
+    local real nearestY
+    if d == null or GetDestructableTypeId(d) == 0 then
+        set d = null
+        return
+    endif
+    if not AC_WGL_IsTreeType(GetDestructableTypeId(d)) then
+        set d = null
+        return
+    endif
+    if GetDestructableLife(d) <= 0.405 or IsDestructableInvulnerable(d) then
+        set d = null
+        return
+    endif
+    set x = GetDestructableX(d)
+    set y = GetDestructableY(d)
+    set dx = AC_WGL_SEG_X2 - AC_WGL_SEG_X1
+    set dy = AC_WGL_SEG_Y2 - AC_WGL_SEG_Y1
+    set lengthSquared = dx * dx + dy * dy
+    if lengthSquared <= 0.001 then
+        set along = 0.0
+    else
+        set along = ((x - AC_WGL_SEG_X1) * dx + (y - AC_WGL_SEG_Y1) * dy) / lengthSquared
+        if along < 0.0 then
+            set along = 0.0
+        elseif along > 1.0 then
+            set along = 1.0
+        endif
+    endif
+    set nearestX = AC_WGL_SEG_X1 + dx * along
+    set nearestY = AC_WGL_SEG_Y1 + dy * along
+    if SquareRoot((x - nearestX) * (x - nearestX) + (y - nearestY) * (y - nearestY)) <= AC_WGL_TREE_CLEAR_RADIUS then
+        call KillDestructable(d)
+    endif
+    set d = null
+endfunction
+
+function AC_WarglaiveBreakTreesOnPath takes real x1, real y1, real x2, real y2 returns nothing
+    local real minX
+    local real maxX
+    local real minY
+    local real maxY
+    if AC_WGL_TREE_TYPE_COUNT <= 0 then
+        return
+    endif
+    set AC_WGL_SEG_X1 = x1
+    set AC_WGL_SEG_Y1 = y1
+    set AC_WGL_SEG_X2 = x2
+    set AC_WGL_SEG_Y2 = y2
+    set minX = RMinBJ(x1, x2) - AC_WGL_TREE_CLEAR_RADIUS
+    set maxX = RMaxBJ(x1, x2) + AC_WGL_TREE_CLEAR_RADIUS
+    set minY = RMinBJ(y1, y2) - AC_WGL_TREE_CLEAR_RADIUS
+    set maxY = RMaxBJ(y1, y2) + AC_WGL_TREE_CLEAR_RADIUS
+    if AC_WGL_TREE_AREA == null then
+        set AC_WGL_TREE_AREA = Rect(minX, minY, maxX, maxY)
+    else
+        call SetRect(AC_WGL_TREE_AREA, minX, minY, maxX, maxY)
+    endif
+    if AC_WGL_TREE_FILTER == null then
+        set AC_WGL_TREE_FILTER = Filter(function AC_WGL_EnumFilter)
+    endif
+    call EnumDestructablesInRect(AC_WGL_TREE_AREA, AC_WGL_TREE_FILTER, function AC_WarglaiveBreakTreeCallback)
+endfunction
+
+function AC_WGL_PathFloor takes real value returns integer
+    local integer result = R2I(value)
+    if I2R(result) > value then
+        set result = result - 1
+    endif
+    return result
+endfunction
+
+function AC_WGL_PathIndex takes integer gridX, integer gridY returns integer
+    return (gridY - AC_WGL_PATH_MIN_Y) * AC_WGL_PATH_WIDTH + (gridX - AC_WGL_PATH_MIN_X)
+endfunction
+
+function AC_WGL_TreeBlockCallback takes nothing returns nothing
+    local destructable d = GetEnumDestructable()
+    local real x
+    local real y
+    local integer minGridX
+    local integer maxGridX
+    local integer minGridY
+    local integer maxGridY
+    local integer gridX
+    local integer gridY
+    local real cellX
+    local real cellY
+    local real dx
+    local real dy
+    if d == null or GetDestructableTypeId(d) == 0 then
+        set d = null
+        return
+    endif
+    if not AC_WGL_IsTreeType(GetDestructableTypeId(d)) then
+        set d = null
+        return
+    endif
+    if GetDestructableLife(d) <= 0.405 or IsDestructableInvulnerable(d) then
+        set d = null
+        return
+    endif
+    set x = GetDestructableX(d)
+    set y = GetDestructableY(d)
+    set minGridX = AC_WGL_PathFloor((x - AC_WGL_TREE_PATH_RADIUS) / I2R(AC_WGL_PATH_CELL_SIZE))
+    set maxGridX = AC_WGL_PathFloor((x + AC_WGL_TREE_PATH_RADIUS) / I2R(AC_WGL_PATH_CELL_SIZE))
+    set minGridY = AC_WGL_PathFloor((y - AC_WGL_TREE_PATH_RADIUS) / I2R(AC_WGL_PATH_CELL_SIZE))
+    set maxGridY = AC_WGL_PathFloor((y + AC_WGL_TREE_PATH_RADIUS) / I2R(AC_WGL_PATH_CELL_SIZE))
+    if minGridX < AC_WGL_PATH_MIN_X then
+        set minGridX = AC_WGL_PATH_MIN_X
+    endif
+    if maxGridX >= AC_WGL_PATH_MIN_X + AC_WGL_PATH_WIDTH then
+        set maxGridX = AC_WGL_PATH_MIN_X + AC_WGL_PATH_WIDTH - 1
+    endif
+    if minGridY < AC_WGL_PATH_MIN_Y then
+        set minGridY = AC_WGL_PATH_MIN_Y
+    endif
+    if maxGridY >= AC_WGL_PATH_MIN_Y + AC_WGL_PATH_HEIGHT then
+        set maxGridY = AC_WGL_PATH_MIN_Y + AC_WGL_PATH_HEIGHT - 1
+    endif
+    set gridY = minGridY
+    loop
+        exitwhen gridY > maxGridY
+        set gridX = minGridX
+        loop
+            exitwhen gridX > maxGridX
+            set cellX = I2R(gridX * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+            set cellY = I2R(gridY * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+            set dx = cellX - x
+            set dy = cellY - y
+            if dx * dx + dy * dy <= AC_WGL_TREE_PATH_RADIUS * AC_WGL_TREE_PATH_RADIUS then
+                set AC_WGL_PATH_BLOCK[AC_WGL_PathIndex(gridX, gridY)] = AC_WGL_BUILD_STAMP
+            endif
+            set gridX = gridX + 1
+        endloop
+        set gridY = gridY + 1
+    endloop
+    set d = null
+endfunction
+
+function AC_WGL_LoadTreeBlocks takes integer minX, integer minY, integer width, integer height returns nothing
+    local rect area
+    if AC_WGL_TREE_TYPE_COUNT <= 0 then
+        return
+    endif
+    if AC_WGL_TREE_FILTER == null then
+        set AC_WGL_TREE_FILTER = Filter(function AC_WGL_EnumFilter)
+    endif
+    set area = Rect(I2R(minX * AC_WGL_PATH_CELL_SIZE), I2R(minY * AC_WGL_PATH_CELL_SIZE), I2R((minX + width) * AC_WGL_PATH_CELL_SIZE), I2R((minY + height) * AC_WGL_PATH_CELL_SIZE))
+    call EnumDestructablesInRect(area, AC_WGL_TREE_FILTER, function AC_WGL_TreeBlockCallback)
+    call RemoveRect(area)
+    set area = null
+endfunction
+
+function AC_WarglaiveTreeSegmentBlockCallback takes nothing returns nothing
+    local destructable d = GetEnumDestructable()
+    local real x
+    local real y
+    local real dx
+    local real dy
+    local real lengthSquared
+    local real along
+    local real nearestX
+    local real nearestY
+    if AC_WGL_SEGMENT_BLOCKED or d == null or GetDestructableTypeId(d) == 0 then
+        set d = null
+        return
+    endif
+    if not AC_WGL_IsTreeType(GetDestructableTypeId(d)) then
+        set d = null
+        return
+    endif
+    if GetDestructableLife(d) <= 0.405 or IsDestructableInvulnerable(d) then
+        set d = null
+        return
+    endif
+    set x = GetDestructableX(d)
+    set y = GetDestructableY(d)
+    set dx = AC_WGL_SEG_X2 - AC_WGL_SEG_X1
+    set dy = AC_WGL_SEG_Y2 - AC_WGL_SEG_Y1
+    set lengthSquared = dx * dx + dy * dy
+    if lengthSquared <= 0.001 then
+        set along = 0.0
+    else
+        set along = ((x - AC_WGL_SEG_X1) * dx + (y - AC_WGL_SEG_Y1) * dy) / lengthSquared
+        if along < 0.0 then
+            set along = 0.0
+        elseif along > 1.0 then
+            set along = 1.0
+        endif
+    endif
+    set nearestX = AC_WGL_SEG_X1 + dx * along
+    set nearestY = AC_WGL_SEG_Y1 + dy * along
+    if SquareRoot((x - nearestX) * (x - nearestX) + (y - nearestY) * (y - nearestY)) <= AC_WGL_TREE_PATH_RADIUS then
+        set AC_WGL_SEGMENT_BLOCKED = true
+    endif
+    set d = null
+endfunction
+
+function AC_WarglaiveTreeSegmentBlocked takes real x1, real y1, real x2, real y2 returns boolean
+    local real minX
+    local real maxX
+    local real minY
+    local real maxY
+    if AC_WGL_TREE_TYPE_COUNT <= 0 then
+        return false
+    endif
+    set AC_WGL_SEG_X1 = x1
+    set AC_WGL_SEG_Y1 = y1
+    set AC_WGL_SEG_X2 = x2
+    set AC_WGL_SEG_Y2 = y2
+    set AC_WGL_SEGMENT_BLOCKED = false
+    set minX = RMinBJ(x1, x2) - AC_WGL_TREE_PATH_RADIUS
+    set maxX = RMaxBJ(x1, x2) + AC_WGL_TREE_PATH_RADIUS
+    set minY = RMinBJ(y1, y2) - AC_WGL_TREE_PATH_RADIUS
+    set maxY = RMaxBJ(y1, y2) + AC_WGL_TREE_PATH_RADIUS
+    if AC_WGL_TREE_AREA == null then
+        set AC_WGL_TREE_AREA = Rect(minX, minY, maxX, maxY)
+    else
+        call SetRect(AC_WGL_TREE_AREA, minX, minY, maxX, maxY)
+    endif
+    if AC_WGL_TREE_FILTER == null then
+        set AC_WGL_TREE_FILTER = Filter(function AC_WGL_EnumFilter)
+    endif
+    call EnumDestructablesInRect(AC_WGL_TREE_AREA, AC_WGL_TREE_FILTER, function AC_WarglaiveTreeSegmentBlockCallback)
+    return AC_WGL_SEGMENT_BLOCKED
+endfunction
+
+function AC_WGL_InitBuildingTypes takes nothing returns nothing
+    set AC_WGL_BUILDING_TYPE_COUNT = 0
+endfunction
+
+function AC_WGL_BuildingSize takes integer typeId returns integer
+    local integer i = 0
+    loop
+        exitwhen i >= AC_WGL_BUILDING_TYPE_COUNT
+        if AC_WGL_BUILDING_TYPES[i] == typeId then
+            return AC_WGL_BUILDING_WIDTHS[i] * 100 + AC_WGL_BUILDING_HEIGHTS[i]
+        endif
+        set i = i + 1
+    endloop
+    return 404
+endfunction
+
+function AC_WGL_PathAbs takes integer value returns integer
+    if value < 0 then
+        return -value
+    endif
+    return value
+endfunction
+
+function AC_WGL_PathEnsureCell takes integer index returns nothing
+    if AC_WGL_PATH_STAMP_DATA[index] != AC_WGL_PATH_SEARCH_STAMP then
+        set AC_WGL_PATH_STAMP_DATA[index] = AC_WGL_PATH_SEARCH_STAMP
+        set AC_WGL_PATH_G[index] = 999999
+        set AC_WGL_PATH_PARENT[index] = -1
+        set AC_WGL_PATH_STATE[index] = 0
+        set AC_WGL_PATH_PASSABLE[index] = -1
+    endif
+endfunction
+
+function AC_WGL_TerrainPointClear takes real x, real y returns boolean
+    return not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY)
+endfunction
+
+function AC_WGL_PathPointClear takes real x, real y returns boolean
+    local integer gridX
+    local integer gridY
+    local integer index
+    if not AC_WGL_TerrainPointClear(x, y) then
+        return false
+    endif
+    set gridX = AC_WGL_PathFloor(x / I2R(AC_WGL_PATH_CELL_SIZE))
+    set gridY = AC_WGL_PathFloor(y / I2R(AC_WGL_PATH_CELL_SIZE))
+    if gridX < AC_WGL_PATH_MIN_X or gridX >= AC_WGL_PATH_MIN_X + AC_WGL_PATH_WIDTH then
+        return false
+    endif
+    if gridY < AC_WGL_PATH_MIN_Y or gridY >= AC_WGL_PATH_MIN_Y + AC_WGL_PATH_HEIGHT then
+        return false
+    endif
+    set index = AC_WGL_PathIndex(gridX, gridY)
+    return AC_WGL_PATH_BLOCK[index] != AC_WGL_BUILD_STAMP
+endfunction
+
+function AC_WGL_PlanSegmentClear takes real x1, real y1, real x2, real y2 returns boolean
+    local real dx = x2 - x1
+    local real dy = y2 - y1
+    local real distance = SquareRoot(dx * dx + dy * dy)
+    local integer steps
+    local integer i = 1
+    local real ratio
+    if distance <= 0.5 then
+        return AC_WGL_PathPointClear(x1, y1)
+    endif
+    if not AC_WGL_PathPointClear(x2, y2) then
+        return false
+    endif
+    set steps = R2I(distance / 24.0) + 1
+    loop
+        exitwhen i > steps
+        set ratio = I2R(i) / I2R(steps)
+        if not AC_WGL_PathPointClear(x1 + dx * ratio, y1 + dy * ratio) then
+            return false
+        endif
+        set i = i + 1
+    endloop
+    return true
+endfunction
+
+function AC_WGL_LoadBuildingBlocks takes integer minX, integer minY, integer width, integer height returns nothing
+    local integer i
+    local unit u
+    local group candidates
+    local rect area
+    local integer typeId
+    local integer packed
+    local integer buildingWidth
+    local integer buildingHeight
+    local real centerX
+    local real centerY
+    local real halfWidth
+    local real halfHeight
+    local integer minGridX
+    local integer maxGridX
+    local integer minGridY
+    local integer maxGridY
+    set AC_WGL_BUILD_STAMP = AC_WGL_BUILD_STAMP + 1
+    if AC_WGL_BUILD_STAMP <= 0 then
+        set AC_WGL_BUILD_STAMP = 1
+    endif
+    set candidates = CreateGroup()
+    set area = Rect(I2R(minX * AC_WGL_PATH_CELL_SIZE), I2R(minY * AC_WGL_PATH_CELL_SIZE), I2R((minX + width) * AC_WGL_PATH_CELL_SIZE), I2R((minY + height) * AC_WGL_PATH_CELL_SIZE))
+    call GroupEnumUnitsInRect(candidates, area, null)
+    loop
+        set u = FirstOfGroup(candidates)
+        exitwhen u == null
+        call GroupRemoveUnit(candidates, u)
+        if GetUnitTypeId(u) != 0 and IsUnitType(u, UNIT_TYPE_STRUCTURE) and GetWidgetLife(u) > 0.405 and not IsUnitHidden(u) then
+            set typeId = GetUnitTypeId(u)
+            set packed = AC_WGL_BuildingSize(typeId)
+            set buildingWidth = packed / 100
+            set buildingHeight = packed - buildingWidth * 100
+            set centerX = GetUnitX(u)
+            set centerY = GetUnitY(u)
+            set halfWidth = I2R(buildingWidth) * 16.0
+            set halfHeight = I2R(buildingHeight) * 16.0
+            set minGridX = AC_WGL_PathFloor((centerX - halfWidth) / I2R(AC_WGL_PATH_CELL_SIZE))
+            set maxGridX = AC_WGL_PathFloor((centerX + halfWidth) / I2R(AC_WGL_PATH_CELL_SIZE))
+            set minGridY = AC_WGL_PathFloor((centerY - halfHeight) / I2R(AC_WGL_PATH_CELL_SIZE))
+            set maxGridY = AC_WGL_PathFloor((centerY + halfHeight) / I2R(AC_WGL_PATH_CELL_SIZE))
+            if minGridX < minX then
+                set minGridX = minX
+            endif
+            if maxGridX >= minX + width then
+                set maxGridX = minX + width - 1
+            endif
+            if minGridY < minY then
+                set minGridY = minY
+            endif
+            if maxGridY >= minY + height then
+                set maxGridY = minY + height - 1
+            endif
+            loop
+                exitwhen minGridY > maxGridY
+                set i = minGridX
+                loop
+                    exitwhen i > maxGridX
+                    set AC_WGL_PATH_BLOCK[AC_WGL_PathIndex(i, minGridY)] = AC_WGL_BUILD_STAMP
+                    set i = i + 1
+                endloop
+                set minGridY = minGridY + 1
+            endloop
+        endif
+    endloop
+    call DestroyGroup(candidates)
+    call RemoveRect(area)
+    set candidates = null
+    set area = null
+    set u = null
+endfunction
+
+function AC_WGL_InitPathDirections takes nothing returns nothing
+    set AC_WGL_PATH_DIR_X[0] = 1
+    set AC_WGL_PATH_DIR_Y[0] = 0
+    set AC_WGL_PATH_DIR_COST[0] = 10
+    set AC_WGL_PATH_DIR_X[1] = 1
+    set AC_WGL_PATH_DIR_Y[1] = 1
+    set AC_WGL_PATH_DIR_COST[1] = 14
+    set AC_WGL_PATH_DIR_X[2] = 0
+    set AC_WGL_PATH_DIR_Y[2] = 1
+    set AC_WGL_PATH_DIR_COST[2] = 10
+    set AC_WGL_PATH_DIR_X[3] = -1
+    set AC_WGL_PATH_DIR_Y[3] = 1
+    set AC_WGL_PATH_DIR_COST[3] = 14
+    set AC_WGL_PATH_DIR_X[4] = -1
+    set AC_WGL_PATH_DIR_Y[4] = 0
+    set AC_WGL_PATH_DIR_COST[4] = 10
+    set AC_WGL_PATH_DIR_X[5] = -1
+    set AC_WGL_PATH_DIR_Y[5] = -1
+    set AC_WGL_PATH_DIR_COST[5] = 14
+    set AC_WGL_PATH_DIR_X[6] = 0
+    set AC_WGL_PATH_DIR_Y[6] = -1
+    set AC_WGL_PATH_DIR_COST[6] = 10
+    set AC_WGL_PATH_DIR_X[7] = 1
+    set AC_WGL_PATH_DIR_Y[7] = -1
+    set AC_WGL_PATH_DIR_COST[7] = 14
+endfunction
+
+function AC_WGL_PathHeuristic takes integer gridX, integer gridY returns integer
+    local integer dx = AC_WGL_PathAbs(AC_WGL_PATH_GOAL_X - gridX)
+    local integer dy = AC_WGL_PathAbs(AC_WGL_PATH_GOAL_Y - gridY)
+    if dx < dy then
+        return 14 * dx + 10 * (dy - dx)
+    endif
+    return 14 * dy + 10 * (dx - dy)
+endfunction
+
+function AC_WGL_PathHeapPush takes integer nodeId, integer score returns nothing
+    local integer index
+    local integer parent
+    if AC_WGL_PATH_HEAP_SIZE >= AC_WGL_PATH_HEAP_CAP then
+        return
+    endif
+    set AC_WGL_PATH_HEAP_SIZE = AC_WGL_PATH_HEAP_SIZE + 1
+    set index = AC_WGL_PATH_HEAP_SIZE
+    loop
+        exitwhen index <= 1
+        set parent = index / 2
+        exitwhen AC_WGL_PATH_HEAP_F[parent] <= score
+        set AC_WGL_PATH_HEAP_NODE[index] = AC_WGL_PATH_HEAP_NODE[parent]
+        set AC_WGL_PATH_HEAP_F[index] = AC_WGL_PATH_HEAP_F[parent]
+        set index = parent
+    endloop
+    set AC_WGL_PATH_HEAP_NODE[index] = nodeId
+    set AC_WGL_PATH_HEAP_F[index] = score
+endfunction
+
+function AC_WGL_PathHeapPop takes nothing returns integer
+    local integer result = AC_WGL_PATH_HEAP_NODE[1]
+    local integer lastNode = AC_WGL_PATH_HEAP_NODE[AC_WGL_PATH_HEAP_SIZE]
+    local integer lastScore = AC_WGL_PATH_HEAP_F[AC_WGL_PATH_HEAP_SIZE]
+    local integer index = 1
+    local integer child
+    set AC_WGL_PATH_HEAP_SIZE = AC_WGL_PATH_HEAP_SIZE - 1
+    if AC_WGL_PATH_HEAP_SIZE <= 0 then
+        return result
+    endif
+    loop
+        set child = index * 2
+        exitwhen child > AC_WGL_PATH_HEAP_SIZE
+        if child + 1 <= AC_WGL_PATH_HEAP_SIZE and AC_WGL_PATH_HEAP_F[child + 1] < AC_WGL_PATH_HEAP_F[child] then
+            set child = child + 1
+        endif
+        exitwhen AC_WGL_PATH_HEAP_F[child] >= lastScore
+        set AC_WGL_PATH_HEAP_NODE[index] = AC_WGL_PATH_HEAP_NODE[child]
+        set AC_WGL_PATH_HEAP_F[index] = AC_WGL_PATH_HEAP_F[child]
+        set index = child
+    endloop
+    set AC_WGL_PATH_HEAP_NODE[index] = lastNode
+    set AC_WGL_PATH_HEAP_F[index] = lastScore
+    return result
+endfunction
+
+function AC_WGL_PathCellPassable takes integer gridX, integer gridY returns boolean
+    local integer index
+    local real worldX
+    local real worldY
+    if gridX < AC_WGL_PATH_MIN_X or gridX >= AC_WGL_PATH_MIN_X + AC_WGL_PATH_WIDTH then
+        return false
+    endif
+    if gridY < AC_WGL_PATH_MIN_Y or gridY >= AC_WGL_PATH_MIN_Y + AC_WGL_PATH_HEIGHT then
+        return false
+    endif
+    set index = AC_WGL_PathIndex(gridX, gridY)
+    call AC_WGL_PathEnsureCell(index)
+    if AC_WGL_PATH_PASSABLE[index] >= 0 then
+        return AC_WGL_PATH_PASSABLE[index] == 1
+    endif
+    set worldX = I2R(gridX * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+    set worldY = I2R(gridY * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+    if AC_WGL_PathPointClear(worldX, worldY) then
+        set AC_WGL_PATH_PASSABLE[index] = 1
+        return true
+    endif
+    set AC_WGL_PATH_PASSABLE[index] = 0
+    return false
+endfunction
+
+function AC_WGL_FindPathStart takes integer startGridX, integer startGridY returns integer
+    local integer radius = 0
+    local integer x
+    local integer y
+    if AC_WGL_PathCellPassable(startGridX, startGridY) then
+        return AC_WGL_PathIndex(startGridX, startGridY)
+    endif
+    set radius = 1
+    loop
+        exitwhen radius > 4
+        set x = startGridX - radius
+        loop
+            exitwhen x > startGridX + radius
+            set y = startGridY - radius
+            loop
+                exitwhen y > startGridY + radius
+                if AC_WGL_PathAbs(x - startGridX) == radius or AC_WGL_PathAbs(y - startGridY) == radius then
+                    if AC_WGL_PathCellPassable(x, y) then
+                        return AC_WGL_PathIndex(x, y)
+                    endif
+                endif
+                set y = y + 1
+            endloop
+            set x = x + 1
+        endloop
+        set radius = radius + 1
+    endloop
+    return -1
+endfunction
+
+function AC_WGL_FindPathGoal takes integer goalGridX, integer goalGridY, real targetX, real targetY returns integer
+    local integer radius = 0
+    local integer x
+    local integer y
+    local integer bestNode = -1
+    local integer targetLayer = GetTerrainCliffLevel(targetX, targetY)
+    local real worldX
+    local real worldY
+    local real distanceSq
+    local real bestDistanceSq = 999999999.0
+    loop
+        exitwhen radius > 16
+        set x = goalGridX - radius
+        loop
+            exitwhen x > goalGridX + radius
+            set y = goalGridY - radius
+            loop
+                exitwhen y > goalGridY + radius
+                if AC_WGL_PathAbs(x - goalGridX) == radius or AC_WGL_PathAbs(y - goalGridY) == radius then
+                    if AC_WGL_PathCellPassable(x, y) then
+                        set worldX = I2R(x * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+                        set worldY = I2R(y * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+                        if GetTerrainCliffLevel(worldX, worldY) == targetLayer then
+                            set distanceSq = (worldX - targetX) * (worldX - targetX) + (worldY - targetY) * (worldY - targetY)
+                            if distanceSq < bestDistanceSq then
+                                set bestDistanceSq = distanceSq
+                                set bestNode = AC_WGL_PathIndex(x, y)
+                            endif
+                        endif
+                    endif
+                endif
+                set y = y + 1
+            endloop
+            set x = x + 1
+        endloop
+        set radius = radius + 1
+    endloop
+    return bestNode
+endfunction
+
+function AC_WGL_PathDebugBool takes boolean value returns string
+    if value then
+        return "1"
+    endif
+    return "0"
+endfunction
+
+function AC_WGL_WritePathLog takes real startX, real startY, real targetX, real targetY, real budget, boolean breakTrees, integer waypointCount returns nothing
+    local string line
+    set line = "start=" + R2S(startX) + "," + R2S(startY) + " click=" + R2S(targetX) + "," + R2S(targetY) + " goal=" + R2S(AC_WGL_DEBUG_GOAL_X) + "," + R2S(AC_WGL_DEBUG_GOAL_Y) + " budget=" + R2S(budget) + " trees=" + AC_WGL_PathDebugBool(breakTrees) + " waypoints=" + I2S(waypointCount) + " reason=" + I2S(AC_WGL_DEBUG_REASON) + " explored=" + I2S(AC_WGL_DEBUG_EXPLORED) + " nodes=" + I2S(AC_WGL_PATH_MAX_NODES) + " cells=" + I2S(AC_WGL_DEBUG_CELLS)
+    call PreloadGenClear()
+    call PreloadGenStart()
+    call Preload(line)
+    call PreloadGenEnd("ALAS-ClassicWarglaiveLog.txt")
+endfunction
+
+function AC_WGL_PlanChargePathWorker takes real startX, real startY, real targetX, real targetY, real directionX, real directionY, real budget, boolean breakTrees returns integer
+    local real mapMinX = GetRectMinX(bj_mapInitialPlayableArea) + 32.0
+    local real mapMaxX = GetRectMaxX(bj_mapInitialPlayableArea) - 32.0
+    local real mapMinY = GetRectMinY(bj_mapInitialPlayableArea) + 32.0
+    local real mapMaxY = GetRectMaxY(bj_mapInitialPlayableArea) - 32.0
+    local real goalX = targetX
+    local real goalY = targetY
+    local real clickDistance = SquareRoot((targetX - startX) * (targetX - startX) + (targetY - startY) * (targetY - startY))
+    local real goalDistance
+    local integer startGridX
+    local integer startGridY
+    local integer goalGridX
+    local integer goalGridY
+    local integer minX
+    local integer maxX
+    local integer minY
+    local integer maxY
+    local integer startNode
+    local integer goalNode
+    local integer current
+    local integer currentX
+    local integer currentY
+    local integer nextX
+    local integer nextY
+    local integer nextIndex
+    local integer direction
+    local integer explored = 0
+    local integer maxCost
+    local integer bestNode = -1
+    local integer score
+    local integer count
+    local integer index
+    local integer candidate
+    local integer farthest
+    local integer waypointCount
+    local integer swapX
+    local integer swapY
+    local real worldX
+    local real worldY
+    local real centerX
+    local real centerY
+    local real forward
+    local real lateral
+    local real anchorX
+    local real anchorY
+    local boolean passEast
+    local boolean passWest
+    local boolean passNorth
+    local boolean passSouth
+    local boolean neighborPassable
+    local boolean cornerBlocked
+    local boolean found
+    set AC_WGL_DEBUG_REASON = 0
+    set AC_WGL_DEBUG_EXPLORED = 0
+    set AC_WGL_DEBUG_CELLS = 0
+    set AC_WGL_DEBUG_GOAL_X = targetX
+    set AC_WGL_DEBUG_GOAL_Y = targetY
+    if budget <= 0.5 then
+        set AC_WGL_DEBUG_REASON = 1
+        return 0
+    endif
+    if clickDistance > budget then
+        set goalX = startX + directionX * budget
+        set goalY = startY + directionY * budget
+    endif
+    set goalX = RMaxBJ(mapMinX, RMinBJ(mapMaxX, goalX))
+    set goalY = RMaxBJ(mapMinY, RMinBJ(mapMaxY, goalY))
+    set goalDistance = SquareRoot((goalX - startX) * (goalX - startX) + (goalY - startY) * (goalY - startY))
+    set AC_WGL_DEBUG_GOAL_X = goalX
+    set AC_WGL_DEBUG_GOAL_Y = goalY
+    if goalDistance <= 0.5 then
+        set AC_WGL_DEBUG_REASON = 2
+        return 0
+    endif
+    set startGridX = AC_WGL_PathFloor(startX / I2R(AC_WGL_PATH_CELL_SIZE))
+    set startGridY = AC_WGL_PathFloor(startY / I2R(AC_WGL_PATH_CELL_SIZE))
+    set goalGridX = AC_WGL_PathFloor(goalX / I2R(AC_WGL_PATH_CELL_SIZE))
+    set goalGridY = AC_WGL_PathFloor(goalY / I2R(AC_WGL_PATH_CELL_SIZE))
+    if startGridX < goalGridX then
+        set minX = startGridX - AC_WGL_PATH_BOUND_MARGIN
+        set maxX = goalGridX + AC_WGL_PATH_BOUND_MARGIN
+    else
+        set minX = goalGridX - AC_WGL_PATH_BOUND_MARGIN
+        set maxX = startGridX + AC_WGL_PATH_BOUND_MARGIN
+    endif
+    if startGridY < goalGridY then
+        set minY = startGridY - AC_WGL_PATH_BOUND_MARGIN
+        set maxY = goalGridY + AC_WGL_PATH_BOUND_MARGIN
+    else
+        set minY = goalGridY - AC_WGL_PATH_BOUND_MARGIN
+        set maxY = startGridY + AC_WGL_PATH_BOUND_MARGIN
+    endif
+    set AC_WGL_PATH_MIN_X = minX
+    set AC_WGL_PATH_MIN_Y = minY
+    set AC_WGL_PATH_WIDTH = maxX - minX + 1
+    set AC_WGL_PATH_HEIGHT = maxY - minY + 1
+    set AC_WGL_DEBUG_CELLS = AC_WGL_PATH_WIDTH * AC_WGL_PATH_HEIGHT
+    if AC_WGL_PATH_WIDTH * AC_WGL_PATH_HEIGHT > AC_WGL_PATH_MAX_CELLS then
+        set AC_WGL_DEBUG_REASON = 3
+        return 0
+    endif
+    set AC_WGL_PATH_SEARCH_STAMP = AC_WGL_PATH_SEARCH_STAMP + 1
+    if AC_WGL_PATH_SEARCH_STAMP <= 0 then
+        set AC_WGL_PATH_SEARCH_STAMP = 1
+    endif
+    call AC_WGL_LoadBuildingBlocks(minX, minY, AC_WGL_PATH_WIDTH, AC_WGL_PATH_HEIGHT)
+    if not breakTrees then
+        call AC_WGL_LoadTreeBlocks(minX, minY, AC_WGL_PATH_WIDTH, AC_WGL_PATH_HEIGHT)
+    endif
+    if AC_WGL_PlanSegmentClear(startX, startY, goalX, goalY) then
+        set AC_WGL_PATH_WP_X[0] = startX
+        set AC_WGL_PATH_WP_Y[0] = startY
+        set AC_WGL_PATH_WP_X[1] = goalX
+        set AC_WGL_PATH_WP_Y[1] = goalY
+        return 2
+    endif
+    call AC_WGL_InitPathDirections()
+    set AC_WGL_PATH_GOAL_X = AC_WGL_PathFloor(goalX / I2R(AC_WGL_PATH_CELL_SIZE))
+    set AC_WGL_PATH_GOAL_Y = AC_WGL_PathFloor(goalY / I2R(AC_WGL_PATH_CELL_SIZE))
+    set startNode = AC_WGL_FindPathStart(startGridX, startGridY)
+    if startNode < 0 then
+        set AC_WGL_DEBUG_REASON = 4
+        return 0
+    endif
+    set goalNode = AC_WGL_FindPathGoal(AC_WGL_PATH_GOAL_X, AC_WGL_PATH_GOAL_Y, goalX, goalY)
+    if goalNode < 0 then
+        set AC_WGL_DEBUG_REASON = 5
+        return 0
+    endif
+    set AC_WGL_PATH_GOAL_X = ModuloInteger(goalNode, AC_WGL_PATH_WIDTH) + AC_WGL_PATH_MIN_X
+    set AC_WGL_PATH_GOAL_Y = goalNode / AC_WGL_PATH_WIDTH + AC_WGL_PATH_MIN_Y
+    call AC_WGL_PathEnsureCell(startNode)
+    call AC_WGL_PathEnsureCell(goalNode)
+    set AC_WGL_PATH_G[startNode] = 0
+    set AC_WGL_PATH_PARENT[startNode] = -1
+    set AC_WGL_PATH_STATE[startNode] = 1
+    set AC_WGL_PATH_HEAP_SIZE = 0
+    call AC_WGL_PathHeapPush(startNode, AC_WGL_PathHeuristic(startGridX, startGridY))
+    set maxCost = R2I(budget * 10.0 / I2R(AC_WGL_PATH_CELL_SIZE) + 0.5)
+    set found = false
+    loop
+        exitwhen AC_WGL_PATH_HEAP_SIZE <= 0 or explored >= AC_WGL_PATH_MAX_NODES or found
+        set current = AC_WGL_PathHeapPop()
+        call AC_WGL_PathEnsureCell(current)
+        if AC_WGL_PATH_STATE[current] != 2 then
+            set explored = explored + 1
+            if ModuloInteger(explored, 160) == 0 then
+                call TriggerSleepAction(0.0)
+            endif
+            if AC_WGL_PATH_G[current] > maxCost then
+                exitwhen true
+            endif
+            set AC_WGL_PATH_STATE[current] = 2
+            set currentX = ModuloInteger(current, AC_WGL_PATH_WIDTH) + AC_WGL_PATH_MIN_X
+            set currentY = current / AC_WGL_PATH_WIDTH + AC_WGL_PATH_MIN_Y
+            set worldX = I2R(currentX * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+            set worldY = I2R(currentY * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+            set forward = (worldX - startX) * directionX + (worldY - startY) * directionY
+            set lateral = RAbsBJ((worldX - startX) * directionY - (worldY - startY) * directionX)
+            if current == goalNode then
+                set bestNode = current
+                set found = true
+            endif
+            if not found then
+                set passEast = AC_WGL_PathCellPassable(currentX + 1, currentY)
+                set passWest = AC_WGL_PathCellPassable(currentX - 1, currentY)
+                set passNorth = AC_WGL_PathCellPassable(currentX, currentY + 1)
+                set passSouth = AC_WGL_PathCellPassable(currentX, currentY - 1)
+                set direction = 0
+                loop
+                    exitwhen direction >= 8
+                    set nextX = currentX + AC_WGL_PATH_DIR_X[direction]
+                    set nextY = currentY + AC_WGL_PATH_DIR_Y[direction]
+                    if direction == 0 then
+                        set neighborPassable = passEast
+                    elseif direction == 2 then
+                        set neighborPassable = passNorth
+                    elseif direction == 4 then
+                        set neighborPassable = passWest
+                    elseif direction == 6 then
+                        set neighborPassable = passSouth
+                    else
+                        set neighborPassable = AC_WGL_PathCellPassable(nextX, nextY)
+                    endif
+                    if neighborPassable then
+                        set cornerBlocked = false
+                        if AC_WGL_PATH_DIR_COST[direction] == 14 then
+                            if direction == 1 then
+                                set cornerBlocked = not passEast or not passNorth
+                            elseif direction == 3 then
+                                set cornerBlocked = not passWest or not passNorth
+                            elseif direction == 5 then
+                                set cornerBlocked = not passWest or not passSouth
+                            else
+                                set cornerBlocked = not passEast or not passSouth
+                            endif
+                        endif
+                        if not cornerBlocked then
+                            set nextIndex = AC_WGL_PathIndex(nextX, nextY)
+                            call AC_WGL_PathEnsureCell(nextIndex)
+                            set score = AC_WGL_PATH_G[current] + AC_WGL_PATH_DIR_COST[direction]
+                            if score <= maxCost and AC_WGL_PATH_STATE[nextIndex] != 2 and score < AC_WGL_PATH_G[nextIndex] then
+                                set AC_WGL_PATH_G[nextIndex] = score
+                                set AC_WGL_PATH_PARENT[nextIndex] = current
+                                set AC_WGL_PATH_STATE[nextIndex] = 1
+                                call AC_WGL_PathHeapPush(nextIndex, score + AC_WGL_PathHeuristic(nextX, nextY))
+                            endif
+                        endif
+                    endif
+                    set direction = direction + 1
+                endloop
+            endif
+        endif
+    endloop
+    set AC_WGL_DEBUG_EXPLORED = explored
+    if bestNode < 0 or bestNode != goalNode then
+        set AC_WGL_DEBUG_REASON = 6
+        return 0
+    endif
+    set count = 0
+    set current = bestNode
+    loop
+        exitwhen current < 0 or count >= 512
+        set AC_WGL_PATH_RESULT_X[count] = ModuloInteger(current, AC_WGL_PATH_WIDTH) + AC_WGL_PATH_MIN_X
+        set AC_WGL_PATH_RESULT_Y[count] = current / AC_WGL_PATH_WIDTH + AC_WGL_PATH_MIN_Y
+        set current = AC_WGL_PATH_PARENT[current]
+        set count = count + 1
+    endloop
+    if count <= 0 then
+        return 0
+    endif
+    set index = 0
+    set current = count - 1
+    loop
+        exitwhen index >= current
+        set swapX = AC_WGL_PATH_RESULT_X[index]
+        set swapY = AC_WGL_PATH_RESULT_Y[index]
+        set AC_WGL_PATH_RESULT_X[index] = AC_WGL_PATH_RESULT_X[current]
+        set AC_WGL_PATH_RESULT_Y[index] = AC_WGL_PATH_RESULT_Y[current]
+        set AC_WGL_PATH_RESULT_X[current] = swapX
+        set AC_WGL_PATH_RESULT_Y[current] = swapY
+        set index = index + 1
+        set current = current - 1
+    endloop
+    set AC_WGL_PATH_WP_X[0] = startX
+    set AC_WGL_PATH_WP_Y[0] = startY
+    set waypointCount = 1
+    set index = 0
+    set anchorX = startX
+    set anchorY = startY
+    loop
+        exitwhen index >= count or waypointCount >= 256
+        set farthest = -1
+        set candidate = index
+        loop
+            exitwhen candidate >= count or candidate > index + 48
+            set centerX = I2R(AC_WGL_PATH_RESULT_X[candidate] * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+            set centerY = I2R(AC_WGL_PATH_RESULT_Y[candidate] * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+            if AC_WGL_PlanSegmentClear(anchorX, anchorY, centerX, centerY) then
+                set farthest = candidate
+            endif
+            set candidate = candidate + 1
+        endloop
+        if farthest < 0 then
+            set AC_WGL_DEBUG_REASON = 7
+            return 0
+        endif
+        set centerX = I2R(AC_WGL_PATH_RESULT_X[farthest] * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+        set centerY = I2R(AC_WGL_PATH_RESULT_Y[farthest] * AC_WGL_PATH_CELL_SIZE) + I2R(AC_WGL_PATH_CELL_SIZE) * 0.5
+        set AC_WGL_PATH_WP_X[waypointCount] = centerX
+        set AC_WGL_PATH_WP_Y[waypointCount] = centerY
+        set waypointCount = waypointCount + 1
+        set anchorX = centerX
+        set anchorY = centerY
+        set index = farthest + 1
+    endloop
+    if RAbsBJ(goalX - anchorX) > 1.0 or RAbsBJ(goalY - anchorY) > 1.0 then
+        if AC_WGL_PlanSegmentClear(anchorX, anchorY, goalX, goalY) then
+            set AC_WGL_PATH_WP_X[waypointCount] = goalX
+            set AC_WGL_PATH_WP_Y[waypointCount] = goalY
+            set waypointCount = waypointCount + 1
+        endif
+    endif
+    return waypointCount
+endfunction
+
+function AC_WGL_PlanChargePath takes real startX, real startY, real targetX, real targetY, real directionX, real directionY, real budget, boolean breakTrees returns integer
+    local integer waitCount = 0
+    local integer waypointCount
+    loop
+        exitwhen not AC_WGL_PLAN_BUSY or waitCount >= 20
+        call TriggerSleepAction(0.05)
+        set waitCount = waitCount + 1
+    endloop
+    if AC_WGL_PLAN_BUSY then
+        set AC_WGL_DEBUG_REASON = 8
+        call AC_WGL_WritePathLog(startX, startY, targetX, targetY, budget, breakTrees, 0)
+        return 0
+    endif
+    set AC_WGL_PLAN_BUSY = true
+    set waypointCount = AC_WGL_PlanChargePathWorker(startX, startY, targetX, targetY, directionX, directionY, budget, breakTrees)
+    set AC_WGL_PLAN_BUSY = false
+    call AC_WGL_WritePathLog(startX, startY, targetX, targetY, budget, breakTrees, waypointCount)
+    return waypointCount
+endfunction
+
+function AC_WGL_StoreChargePath takes integer timerId, integer waypointCount, real budget returns boolean
+    local integer inputIndex = 1
+    local integer outputIndex = 1
+    local real lastX = AC_WGL_PATH_WP_X[0]
+    local real lastY = AC_WGL_PATH_WP_Y[0]
+    local real nextX
+    local real nextY
+    local real dx
+    local real dy
+    local real distance
+    local real ratio
+    local real remaining = budget
+    local real pathLength = 0.0
+    loop
+        exitwhen inputIndex >= waypointCount or remaining <= 0.5
+        set nextX = AC_WGL_PATH_WP_X[inputIndex]
+        set nextY = AC_WGL_PATH_WP_Y[inputIndex]
+        set dx = nextX - lastX
+        set dy = nextY - lastY
+        set distance = SquareRoot(dx * dx + dy * dy)
+        if distance > 0.5 then
+            if distance > remaining then
+                return false
+            endif
+            set lastX = nextX
+            set lastY = nextY
+            set remaining = remaining - distance
+            set pathLength = pathLength + distance
+            call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 100 + outputIndex, lastX)
+            call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 200 + outputIndex, lastY)
+            set outputIndex = outputIndex + 1
+        endif
+        set inputIndex = inputIndex + 1
+    endloop
+    set outputIndex = outputIndex - 1
+    call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 8, outputIndex)
+    call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 9, 1)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 10, pathLength)
+    return outputIndex > 0
+endfunction
+
 function AC_WarglaiveIsChargeTarget takes unit caster, unit target returns boolean
     if target == null or GetUnitTypeId(target) == 0 then
         return false
@@ -525,11 +1561,5465 @@ function AC_WarglaiveIsChargeTarget takes unit caster, unit target returns boole
     return not IsUnitType(target, UNIT_TYPE_STRUCTURE)
 endfunction
 
-function AC_WarglaiveFinishCharge takes timer t returns nothing
+function AC_WarglaiveStunVictim takes unit caster, unit victim returns nothing
+    local unit dummy
+    if caster == null or victim == null then
+        return
+    endif
+    if GetUnitTypeId(victim) == 0 or GetWidgetLife(victim) <= 0.405 then
+        return
+    endif
+    set dummy = CreateUnit(GetOwningPlayer(caster), AC_ASH_THUNDER_DUMMY, GetUnitX(victim), GetUnitY(victim), 0.0)
+    if dummy == null then
+        return
+    endif
+    call ShowUnit(dummy, false)
+    call UnitAddAbility(dummy, AC_WARGLAIVE_STUN_ABILITY)
+    call SetUnitAbilityLevel(dummy, AC_WARGLAIVE_STUN_ABILITY, 1)
+    call IssueImmediateOrder(dummy, "stomp")
+    call UnitApplyTimedLife(dummy, 'BTLF', 0.50)
+    set dummy = null
+endfunction
+
+// BEGIN PORTED REFORGED ROUTE TASKS
+
+function AC_RT_InitBuildingFootprints takes nothing returns nothing
+    set AC_RT_BUILDING_FOOTPRINT_PATTERN_COUNT = 29
+    set AC_RT_BUILDING_BIT_VALUES[0] = 1
+    set AC_RT_BUILDING_BIT_VALUES[1] = 2
+    set AC_RT_BUILDING_BIT_VALUES[2] = 4
+    set AC_RT_BUILDING_BIT_VALUES[3] = 8
+    set AC_RT_BUILDING_BIT_VALUES[4] = 16
+    set AC_RT_BUILDING_BIT_VALUES[5] = 32
+    set AC_RT_BUILDING_BIT_VALUES[6] = 64
+    set AC_RT_BUILDING_BIT_VALUES[7] = 128
+    set AC_RT_BUILDING_BIT_VALUES[8] = 256
+    set AC_RT_BUILDING_BIT_VALUES[9] = 512
+    set AC_RT_BUILDING_BIT_VALUES[10] = 1024
+    set AC_RT_BUILDING_BIT_VALUES[11] = 2048
+    set AC_RT_BUILDING_BIT_VALUES[12] = 4096
+    set AC_RT_BUILDING_BIT_VALUES[13] = 8192
+    set AC_RT_BUILDING_BIT_VALUES[14] = 16384
+    set AC_RT_BUILDING_BIT_VALUES[15] = 32768
+    set AC_RT_BUILDING_BIT_VALUES[16] = 65536
+    set AC_RT_BUILDING_BIT_VALUES[17] = 131072
+    set AC_RT_BUILDING_BIT_VALUES[18] = 262144
+    set AC_RT_BUILDING_BIT_VALUES[19] = 524288
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[1] = 10
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[1] = 10
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[20] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[21] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[22] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[23] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[24] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[25] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[26] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[27] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[28] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[29] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[2] = 10
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[2] = 10
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[40] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[41] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[42] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[43] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[44] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[45] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[46] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[47] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[48] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[49] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[3] = 12
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[3] = 12
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[60] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[61] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[62] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[63] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[64] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[65] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[66] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[67] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[68] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[69] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[70] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[71] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[4] = 12
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[4] = 12
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[80] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[81] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[82] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[83] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[84] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[85] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[86] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[87] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[88] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[89] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[90] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[91] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[5] = 16
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[5] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[100] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[101] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[102] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[103] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[104] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[105] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[106] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[107] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[108] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[109] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[110] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[111] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[112] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[113] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[114] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[115] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[6] = 16
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[6] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[120] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[121] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[122] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[123] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[124] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[125] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[126] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[127] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[128] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[129] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[130] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[131] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[132] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[133] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[134] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[135] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[7] = 2
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[7] = 2
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[140] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[141] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[8] = 4
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[8] = 4
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[160] = 15
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[161] = 15
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[162] = 15
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[163] = 15
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[9] = 4
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[9] = 4
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[180] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[181] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[182] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[183] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[10] = 6
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[10] = 6
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[200] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[201] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[202] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[203] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[204] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[205] = 63
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[11] = 6
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[11] = 6
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[220] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[221] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[222] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[223] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[224] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[225] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[12] = 8
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[12] = 8
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[240] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[241] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[242] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[243] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[244] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[245] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[246] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[247] = 255
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[13] = 8
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[13] = 8
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[260] = 60
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[261] = 60
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[262] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[263] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[264] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[265] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[266] = 60
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[267] = 60
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[14] = 8
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[14] = 8
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[280] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[281] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[282] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[283] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[284] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[285] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[286] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[287] = 255
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[15] = 8
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[15] = 8
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[300] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[301] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[302] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[303] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[304] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[305] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[306] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[307] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[16] = 16
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[16] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[320] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[321] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[322] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[323] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[324] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[325] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[326] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[327] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[328] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[329] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[330] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[331] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[332] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[333] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[334] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[335] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[17] = 10
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[17] = 10
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[340] = 240
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[341] = 240
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[342] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[343] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[344] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[345] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[346] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[347] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[348] = 60
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[349] = 60
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[18] = 10
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[18] = 6
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[360] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[361] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[362] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[363] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[364] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[365] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[19] = 10
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[19] = 10
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[380] = 60
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[381] = 60
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[382] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[383] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[384] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[385] = 1023
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[386] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[387] = 1020
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[388] = 240
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[389] = 240
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[20] = 6
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[20] = 10
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[400] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[401] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[402] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[403] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[404] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[405] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[406] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[407] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[408] = 63
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[409] = 63
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[21] = 14
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[21] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[420] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[421] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[422] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[423] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[424] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[425] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[426] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[427] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[428] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[429] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[430] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[431] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[432] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[433] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[434] = 255
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[435] = 255
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[22] = 20
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[22] = 18
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[440] = 3584
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[441] = 3584
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[442] = 16256
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[443] = 16256
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[444] = 65504
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[445] = 65504
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[446] = 262136
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[447] = 262136
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[448] = 1048574
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[449] = 1048574
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[450] = 246783
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[451] = 246783
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[452] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[453] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[454] = 48
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[455] = 48
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[456] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[457] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[23] = 18
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[23] = 20
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[460] = 192
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[461] = 960
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[462] = 1008
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[463] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[464] = 4092
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[465] = 16380
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[466] = 16368
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[467] = 65520
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[468] = 65472
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[469] = 262080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[470] = 261888
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[471] = 261888
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[472] = 65280
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[473] = 65280
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[474] = 16320
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[475] = 16320
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[476] = 4032
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[477] = 4032
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[478] = 768
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[479] = 768
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[24] = 16
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[24] = 14
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[480] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[481] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[482] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[483] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[484] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[485] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[486] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[487] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[488] = 64512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[489] = 64512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[490] = 64512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[491] = 64512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[492] = 64512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[493] = 64512
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[25] = 20
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[25] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[500] = 258048
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[501] = 258048
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[502] = 1048320
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[503] = 1048320
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[504] = 1048512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[505] = 1048512
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[506] = 262128
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[507] = 262128
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[508] = 65532
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[509] = 65532
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[510] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[511] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[512] = 262143
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[513] = 262143
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[514] = 64572
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[515] = 64572
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[26] = 20
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[26] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[520] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[521] = 252
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[522] = 4095
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[523] = 4095
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[524] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[525] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[526] = 65532
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[527] = 65532
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[528] = 262128
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[529] = 262128
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[530] = 1048560
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[531] = 1048560
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[532] = 1048572
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[533] = 1048572
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[534] = 246768
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[535] = 246768
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[27] = 20
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[27] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[540] = 4092
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[541] = 4092
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[542] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[543] = 16383
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[544] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[545] = 65535
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[546] = 258108
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[547] = 258108
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[548] = 258048
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[549] = 258048
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[550] = 258048
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[551] = 258048
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[552] = 261120
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[553] = 261120
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[554] = 63488
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[555] = 63488
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[28] = 16
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[28] = 16
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[560] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[561] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[562] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[563] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[564] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[565] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[566] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[567] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[568] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[569] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[570] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[571] = 4080
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[572] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[573] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[574] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[575] = 0
+    set AC_RT_BUILDING_FOOTPRINT_WIDTH[29] = 20
+    set AC_RT_BUILDING_FOOTPRINT_HEIGHT[29] = 20
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[580] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[581] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[582] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[583] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[584] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[585] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[586] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[587] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[588] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[589] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[590] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[591] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[592] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[593] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[594] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[595] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[596] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[597] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[598] = 0
+    set AC_RT_BUILDING_FOOTPRINT_ROWS[599] = 0
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'eaoe', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'eaom', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'eaow', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'eate', 0, 1)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'eden', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'edob', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'edos', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'egol', 0, 5)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'emow', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'eshy', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'etoa', 0, 4)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'etoe', 0, 4)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'etol', 0, 4)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'etrp', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'halt', 0, 1)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'harm', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'haro', 0, 16)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hars', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hatw', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hbar', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hbla', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hcas', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hctw', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hgra', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hgtw', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hhou', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hkee', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hlum', 0, 2)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hshy', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'htow', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hvlt', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'hwtw', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbfl', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbse', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbsm', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbsw', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbt1', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbt2', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nbwd', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncap', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncaw', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb0', 0, 17)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb1', 0, 17)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb2', 0, 17)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb3', 0, 18)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb4', 0, 18)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb5', 0, 18)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb6', 0, 19)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb7', 0, 19)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb8', 0, 19)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncb9', 0, 20)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncba', 0, 20)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncbb', 0, 20)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncbc', 0, 21)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncbd', 0, 22)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncbe', 0, 24)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncbf', 0, 23)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncmw', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncnt', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncop', 0, 9)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncp2', 0, 11)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncp3', 0, 15)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nct1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nct2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncta', 0, 4)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ncte', 0, 4)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nctl', 0, 4)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndch', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndfl', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndgt', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndh0', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndh1', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndh2', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndh3', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndh4', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndke', 0, 25)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndkw', 0, 26)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndmg', 0, 27)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndrb', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndrg', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndrk', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndro', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndrr', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndru', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndrz', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndt1', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ndt2', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef0', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef3', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef4', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef5', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef6', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nef7', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nefm', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'negf', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'negm', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'negt', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'net1', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'net2', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfgo', 0, 12)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfh0', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfh1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfnp', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfoh', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfr1', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfr2', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfrm', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfrt', 0, 13)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nft1', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nft2', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfv0', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfv1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfv2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfv3', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nfv4', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngad', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngme', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngnh', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngni', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngob', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngol', 0, 5)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngt2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ngwr', 0, 19)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nhcn', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nheb', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nhns', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nico', 0, 13)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nitb', 0, 13)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmer', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmg0', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmg1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmgv', 0, 13)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmh0', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmh1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmoo', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr0', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr2', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr3', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr4', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr5', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr6', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr7', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr8', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmr9', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmra', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmrb', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmrc', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmrd', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmre', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmrf', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nmrk', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nnad', 0, 1)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nnfm', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nnsa', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nnsg', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nntg', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nntt', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nnzg', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'npgf', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'npgr', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nshp', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nshr', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ntav', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nten', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nth0', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nth1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ntn2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ntnt', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ntt1', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ntt2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ntx2', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nvr0', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nvr1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nvr2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nwc1', 0, 13)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nwc2', 0, 13)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nwgt', 0, 29)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'nzin', 0, 7)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'oalt', 0, 1)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'obar', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'obea', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ocbw', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ofor', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ofrt', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ogre', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'oshy', 0, 14)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'osld', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ostr', 0, 6)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'otrb', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'otto', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ovln', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'owtw', 0, 8)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'uaod', 0, 1)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ubon', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ugol', 0, 5)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ugrv', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'unp1', 0, 28)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'unp2', 0, 28)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'unpl', 0, 28)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'usap', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'usep', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'ushp', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'uslh', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'utod', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'utom', 0, 3)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'uzg1', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'uzg2', 0, 10)
+    call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'uzig', 0, 10)
+endfunction
+
+function AC_RT_ClockNoop takes nothing returns nothing
+endfunction
+
+function AC_RT_Init takes nothing returns nothing
+    local integer i = 0
+    set AC_RT_FX_HT = InitHashtable()
+    set AC_RT_CHARGE_HT = InitHashtable()
+    set AC_RT_CASTER_HT = InitHashtable()
+    set AC_RT_DUMMY_HT = InitHashtable()
+    set AC_RT_STACK_HT = InitHashtable()
+    set AC_RT_STACK_TIMER_HT = InitHashtable()
+    set AC_RT_COOLDOWN_HT = InitHashtable()
+    set AC_RT_SKILL_GRANT_HT = InitHashtable()
+    set AC_RT_GROWTH_HT = InitHashtable()
+    set AC_RT_DEFERRED_HT = InitHashtable()
+    set AC_RT_PLAN_HT = InitHashtable()
+    set AC_RT_AGILITY_BUFF_HT = InitHashtable()
+    set AC_RT_ORDER_GUARD_HT = InitHashtable()
+    set AC_RT_JUDGMENT_HT = InitHashtable()
+    set AC_RT_JUDGMENT_CAST_HT = InitHashtable()
+    set AC_RT_CAST_REGISTER_HT = InitHashtable()
+    set AC_RT_BUILDING_FOOTPRINT_HT = InitHashtable()
+    set AC_RT_CHARGE_CANDIDATE_GROUP = CreateGroup()
+    set AC_RT_COOLDOWN_CLOCK = CreateTimer()
+    call TimerStart(AC_RT_COOLDOWN_CLOCK, 1000000.0, false, function AC_RT_ClockNoop)
+    set AC_RT_PERF_EFFECTIVE_LEVEL = AC_RT_PERF_LEVEL_HIGH
+    set AC_RT_PERF_ACTIVE_SLICE_NODES = AC_RT_PERF_HIGH_SLICE_NODES
+    set AC_RT_PERF_ACTIVE_INIT_CELLS = AC_RT_PERF_HIGH_INIT_CELLS
+    set AC_RT_PERF_STABLE_JOBS = 0
+    set AC_RT_PERF_JOB_AUTO = false
+    set AC_RT_PERF_PREVIOUS_TICK_WORKED = false
+    loop
+        exitwhen i >= AC_RT_MAX_PLAYERS
+        set AC_RT_TERRAIN_MODES[i] = AC_RT_TERRAIN_MODE_ROUTE
+        set AC_RT_TREE_BREAKING[i] = false
+        set AC_RT_STOP_AT_TARGET[i] = true
+        set AC_RT_PERF_MODES[i] = AC_RT_PERF_MODE_HIGH
+        set i = i + 1
+    endloop
+    set AC_RT_ROUTE_LOG_FILE = "ALAS-ClassicWarglaiveRouteLog.txt"
+    set AC_RT_ROUTE_DEBUG = true
+    call AC_RT_InitBuildingFootprints()
+endfunction
+
+function AC_RT_HasEquippedItem takes unit u, integer itemId returns boolean
+    return false
+endfunction
+
+function AC_RT_UnitHasItem takes unit u, integer itemId returns boolean
+    return AC_HasItem(u, itemId)
+endfunction
+
+function AC_RT_HasFullWarglaive takes unit u returns boolean
+    return u != null and AC_HasItem(u, AC_WARGLAIVE_ITEM)
+endfunction
+
+function AC_RT_HasSealedWarglaive takes unit u returns boolean
+    return false
+endfunction
+
+function AC_RT_HasAgilityTalent takes unit u returns boolean
+    return false
+endfunction
+
+function AC_RT_AgilityNode takes unit u, integer abilityId returns boolean
+    return false
+endfunction
+
+function AC_RT_GetChargeCooldown takes unit caster, integer abilityId, boolean sealedCharge returns real
+    return AC_RT_CHARGE_COOLDOWN
+endfunction
+
+function AC_RT_ExpireAgilityFinish takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit u = LoadUnitHandle(AC_RT_AGILITY_BUFF_HT, timerId, 0)
+    local integer unitId = GetHandleId(u)
+    if u != null and GetUnitTypeId(u) != 0 then
+        if GetUnitAbilityLevel(u, 'T619') > 0 then
+            call UnitMakeAbilityPermanent(u, false, 'T619')
+            call UnitRemoveAbility(u, 'T619')
+        endif
+        call UnitRemoveAbility(u, 'B660')
+        if GetUnitAbilityLevel(u, 'T625') > 0 then
+            call UnitMakeAbilityPermanent(u, false, 'T625')
+            call UnitRemoveAbility(u, 'T625')
+        endif
+    endif
+    if u != null then
+        call RemoveSavedHandle(AC_RT_AGILITY_BUFF_HT, unitId, 1)
+    endif
+    call FlushChildHashtable(AC_RT_AGILITY_BUFF_HT, timerId)
+    call DestroyTimer(t)
+    set u = null
+    set t = null
+endfunction
+
+function AC_RT_ApplyAgilityFinish takes unit u returns nothing
+    return
+endfunction
+
+function AC_RT_DestroyTimedEffect takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer id = GetHandleId(t)
+    local effect fx = LoadEffectHandle(AC_RT_FX_HT, id, 0)
+    if fx != null then
+        call DestroyEffect(fx)
+    endif
+    call FlushChildHashtable(AC_RT_FX_HT, id)
+    call DestroyTimer(t)
+    set fx = null
+    set t = null
+endfunction
+
+function AC_RT_ShowTimedEffect takes string path, real x, real y, real duration returns nothing
+    call AC_ShowTimedEffect(path, x, y, duration)
+endfunction
+
+function AC_RT_IsChargeTarget takes unit caster, unit target returns boolean
+    if target == null or GetUnitTypeId(target) == 0 then
+        return false
+    endif
+    if target == caster or GetWidgetLife(target) <= 0.405 then
+        return false
+    endif
+    if not IsUnitEnemy(target, GetOwningPlayer(caster)) and GetPlayerId(GetOwningPlayer(target)) != PLAYER_NEUTRAL_PASSIVE then
+        return false
+    endif
+    if IsUnitType(target, UNIT_TYPE_STRUCTURE) then
+        return false
+    endif
+    return true
+endfunction
+
+function AC_RT_StunChargeVictim takes unit caster, unit victim, boolean sealedCharge returns nothing
+    call AC_WarglaiveStunVictim(caster, victim)
+endfunction
+
+function AC_RT_HuntingStunAbility takes unit caster returns integer
+    if AC_RT_HasFullWarglaive(caster) then
+        if AC_RT_AgilityNode(caster, 'T606') then
+            return 'T637'
+        endif
+        return 'T636'
+    endif
+    if AC_RT_AgilityNode(caster, 'T606') then
+        return 'T635'
+    endif
+    return 'T634'
+endfunction
+
+function AC_RT_HuntingRequiredLaps takes unit caster returns integer
+    if AC_RT_AgilityNode(caster, 'T616') then
+        return 3
+    endif
+    return 1
+endfunction
+
+function AC_RT_RefreshHuntingStun takes unit caster, unit victim returns nothing
+    local unit dummy
+    local integer abilityId
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    if victim == null or GetUnitTypeId(victim) == 0 or GetWidgetLife(victim) <= 0.405 then
+        return
+    endif
+    set dummy = CreateUnit(GetOwningPlayer(caster), AC_RT_STUN_DUMMY_TYPE, GetUnitX(victim), GetUnitY(victim), 0.0)
+    if dummy == null then
+        return
+    endif
+    set abilityId = AC_RT_HuntingStunAbility(caster)
+    call ShowUnit(dummy, false)
+    call UnitAddAbility(dummy, abilityId)
+    call SetUnitAbilityLevel(dummy, abilityId, 1)
+    call IssueImmediateOrder(dummy, "stomp")
+    call UnitApplyTimedLife(dummy, 'BTLF', 0.50)
+    set dummy = null
+endfunction
+
+function AC_RT_RemoveStackAbilities takes unit u returns nothing
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    if GetUnitAbilityLevel(u, 'A117') > 0 then
+        call UnitMakeAbilityPermanent(u, false, 'A117')
+        call UnitRemoveAbility(u, 'A117')
+    endif
+    if GetUnitAbilityLevel(u, 'A118') > 0 then
+        call UnitMakeAbilityPermanent(u, false, 'A118')
+        call UnitRemoveAbility(u, 'A118')
+    endif
+endfunction
+
+function AC_RT_StackTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local integer unitId = LoadInteger(AC_RT_STACK_TIMER_HT, timerId, 0)
+    local unit u = LoadUnitHandle(AC_RT_STACK_HT, unitId, 0)
+    local real remaining
+    if u == null or GetUnitTypeId(u) == 0 or GetWidgetLife(u) <= 0.405 then
+        call AC_RT_RemoveStackAbilities(u)
+        call FlushChildHashtable(AC_RT_STACK_TIMER_HT, timerId)
+        call FlushChildHashtable(AC_RT_STACK_HT, unitId)
+        call DestroyTimer(t)
+    else
+        set remaining = LoadReal(AC_RT_STACK_HT, unitId, 3) - 0.10
+        if remaining <= 0.0 then
+            call AC_RT_RemoveStackAbilities(u)
+            call FlushChildHashtable(AC_RT_STACK_TIMER_HT, timerId)
+            call FlushChildHashtable(AC_RT_STACK_HT, unitId)
+            call DestroyTimer(t)
+        else
+            call SaveReal(AC_RT_STACK_HT, unitId, 3, remaining)
+        endif
+    endif
+    set u = null
+    set t = null
+endfunction
+
+function AC_RT_AddChargeStack takes unit u returns nothing
+    call AC_WarglaiveAddStack(u)
+endfunction
+
+function AC_RT_IsTreeType takes integer typeId returns boolean
+    return AC_WGL_IsTreeType(typeId)
+endfunction
+
+function AC_RT_IsTreeDestructable takes destructable d returns boolean
+    if d == null or GetDestructableTypeId(d) == 0 then
+        return false
+    endif
+    if not AC_RT_IsTreeType(GetDestructableTypeId(d)) then
+        return false
+    endif
+    return GetDestructableLife(d) > 0.405
+endfunction
+
+function AC_RT_PathFloor takes real value returns integer
+    local integer result = R2I(value)
+    if I2R(result) > value then
+        set result = result - 1
+    endif
+    return result
+endfunction
+
+function AC_RT_IsBlockingStructure takes unit structure returns boolean
+    if structure == null or GetUnitTypeId(structure) == 0 then
+        return false
+    endif
+    if not IsUnitType(structure, UNIT_TYPE_STRUCTURE) then
+        return false
+    endif
+    if GetWidgetLife(structure) <= 0.405 or IsUnitHidden(structure) then
+        return false
+    endif
+    return true
+endfunction
+
+function AC_RT_StructureFilter takes nothing returns boolean
+    return AC_RT_IsBlockingStructure(GetFilterUnit())
+endfunction
+
+function AC_RT_BuildingFootprintBlocked takes integer pattern, integer column, integer row returns boolean
+    local integer rowIndex
+    if pattern <= 0 or pattern > AC_RT_BUILDING_FOOTPRINT_PATTERN_COUNT then
+        return false
+    endif
+    if column < 0 or column >= AC_RT_BUILDING_FOOTPRINT_WIDTH[pattern] then
+        return false
+    endif
+    if row < 0 or row >= AC_RT_BUILDING_FOOTPRINT_HEIGHT[pattern] then
+        return false
+    endif
+    set rowIndex = pattern * AC_RT_BUILDING_FOOTPRINT_MAX_HEIGHT + row
+    return ModuloInteger(AC_RT_BUILDING_FOOTPRINT_ROWS[rowIndex] / AC_RT_BUILDING_BIT_VALUES[column], 2) != 0
+endfunction
+
+function AC_RT_MarkBuildingGridCell takes integer gridX, integer gridY returns nothing
+    local integer index
+    local integer chunk
+    local integer slot
+    if not AC_RT_BUILDING_BLOCK_ACTIVE then
+        return
+    endif
+    if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
+        return
+    endif
+    if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
+        return
+    endif
+    set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
+    set chunk = index / 8192
+    set slot = index - chunk * 8192
+    if chunk == 0 then
+        set AC_RT_BUILDING_BLOCK_GRID_0[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 1 then
+        set AC_RT_BUILDING_BLOCK_GRID_1[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 2 then
+        set AC_RT_BUILDING_BLOCK_GRID_2[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 3 then
+        set AC_RT_BUILDING_BLOCK_GRID_3[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 4 then
+        set AC_RT_BUILDING_BLOCK_GRID_4[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 5 then
+        set AC_RT_BUILDING_BLOCK_GRID_5[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 6 then
+        set AC_RT_BUILDING_BLOCK_GRID_6[slot] = AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 7 then
+        set AC_RT_BUILDING_BLOCK_GRID_7[slot] = AC_RT_BUILDING_GRID_STAMP
+    endif
+endfunction
+
+function AC_RT_MarkBuildingFootprint takes unit structure, integer pattern returns nothing
+    local real centerX = GetUnitX(structure)
+    local real centerY = GetUnitY(structure)
+    local real cellSize = I2R(AC_RT_PATH_CELL_SIZE)
+    local integer width
+    local integer height
+    local integer fallbackSize
+    local real halfWidth
+    local real halfHeight
+    local real extentX
+    local real extentY
+    local real cosFacing
+    local real sinFacing
+    local real relativeX
+    local real relativeY
+    local real localX
+    local real localY
+    local integer minGridX
+    local integer maxGridX
+    local integer minGridY
+    local integer maxGridY
+    local integer gridX
+    local integer gridY
+    local real worldX
+    local real worldY
+    local integer column
+    local integer row
+    if pattern > 0 and pattern <= AC_RT_BUILDING_FOOTPRINT_PATTERN_COUNT then
+        set width = AC_RT_BUILDING_FOOTPRINT_WIDTH[pattern]
+        set height = AC_RT_BUILDING_FOOTPRINT_HEIGHT[pattern]
+    else
+        set fallbackSize = R2I((32.0 * 2.0 / cellSize) + 0.999)
+        if fallbackSize < 2 then
+            set fallbackSize = 2
+        endif
+        if fallbackSize > AC_RT_BUILDING_FOOTPRINT_MAX_HEIGHT then
+            set fallbackSize = AC_RT_BUILDING_FOOTPRINT_MAX_HEIGHT
+        endif
+        set width = fallbackSize
+        set height = fallbackSize
+        set pattern = 0
+    endif
+    if width <= 0 or height <= 0 then
+        return
+    endif
+    set halfWidth = I2R(width) * cellSize * 0.5
+    set halfHeight = I2R(height) * cellSize * 0.5
+    set cosFacing = Cos(GetUnitFacing(structure) * bj_DEGTORAD)
+    set sinFacing = Sin(GetUnitFacing(structure) * bj_DEGTORAD)
+    set extentX = RAbsBJ(cosFacing) * halfWidth + RAbsBJ(sinFacing) * halfHeight
+    set extentY = RAbsBJ(sinFacing) * halfWidth + RAbsBJ(cosFacing) * halfHeight
+    set minGridX = AC_RT_PathFloor((centerX - extentX) / cellSize) - 1
+    set maxGridX = AC_RT_PathFloor((centerX + extentX) / cellSize) + 1
+    set minGridY = AC_RT_PathFloor((centerY - extentY) / cellSize) - 1
+    set maxGridY = AC_RT_PathFloor((centerY + extentY) / cellSize) + 1
+    set gridY = minGridY
+    loop
+        exitwhen gridY > maxGridY
+        set gridX = minGridX
+        loop
+            exitwhen gridX > maxGridX
+            set worldX = I2R(gridX * AC_RT_PATH_CELL_SIZE) + cellSize * 0.5
+            set worldY = I2R(gridY * AC_RT_PATH_CELL_SIZE) + cellSize * 0.5
+            set relativeX = worldX - centerX
+            set relativeY = worldY - centerY
+            set localX = relativeX * cosFacing + relativeY * sinFacing
+            set localY = -relativeX * sinFacing + relativeY * cosFacing
+            set column = AC_RT_PathFloor((localX + halfWidth) / cellSize)
+            set row = AC_RT_PathFloor((halfHeight - localY) / cellSize)
+            if column >= 0 and column < width and row >= 0 and row < height then
+                if pattern == 0 or AC_RT_BuildingFootprintBlocked(pattern, column, row) then
+                    call AC_RT_MarkBuildingGridCell(gridX, gridY)
+                endif
+            endif
+            set gridX = gridX + 1
+        endloop
+        set gridY = gridY + 1
+    endloop
+endfunction
+
+function AC_RT_BuildingBlockCallback takes nothing returns nothing
+    local unit structure = GetEnumUnit()
+    local integer pattern = LoadInteger(AC_RT_BUILDING_FOOTPRINT_HT, GetUnitTypeId(structure), 0)
+    call AC_RT_MarkBuildingFootprint(structure, pattern)
+    set structure = null
+endfunction
+
+function AC_RT_LoadBuildingBlocks takes real startX, real startY, real travelRadius returns nothing
+    local real searchRadius
+    local real minWorldX
+    local real maxWorldX
+    local real minWorldY
+    local real maxWorldY
+    local integer cellCount
+    local group structures
+    local boolexpr condition
+    local rect area
+    set AC_RT_BUILDING_BLOCK_ACTIVE = false
+    set AC_RT_BUILDING_GRID_WIDTH = 0
+    set AC_RT_BUILDING_GRID_HEIGHT = 0
+    if travelRadius <= 0.5 or AC_RT_BUILDING_FOOTPRINT_HT == null then
+        return
+    endif
+    set searchRadius = travelRadius + AC_RT_BUILDING_SCAN_RADIUS
+    set minWorldX = startX - searchRadius
+    set maxWorldX = startX + searchRadius
+    set minWorldY = startY - searchRadius
+    set maxWorldY = startY + searchRadius
+    set AC_RT_BUILDING_GRID_MIN_X = AC_RT_PathFloor(minWorldX / I2R(AC_RT_PATH_CELL_SIZE))
+    set AC_RT_BUILDING_GRID_MIN_Y = AC_RT_PathFloor(minWorldY / I2R(AC_RT_PATH_CELL_SIZE))
+    set AC_RT_BUILDING_GRID_WIDTH = AC_RT_PathFloor(maxWorldX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_BUILDING_GRID_MIN_X + 1
+    set AC_RT_BUILDING_GRID_HEIGHT = AC_RT_PathFloor(maxWorldY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_BUILDING_GRID_MIN_Y + 1
+    set cellCount = AC_RT_BUILDING_GRID_WIDTH * AC_RT_BUILDING_GRID_HEIGHT
+    if cellCount <= 0 or cellCount > AC_RT_BUILDING_GRID_MAX_CELLS then
+        set AC_RT_BUILDING_GRID_WIDTH = 0
+        set AC_RT_BUILDING_GRID_HEIGHT = 0
+        return
+    endif
+    set AC_RT_BUILDING_GRID_STAMP = AC_RT_BUILDING_GRID_STAMP + 1
+    if AC_RT_BUILDING_GRID_STAMP <= 0 then
+        set AC_RT_BUILDING_GRID_STAMP = 1
+    endif
+    set AC_RT_BUILDING_BLOCK_ACTIVE = true
+    set structures = CreateGroup()
+    set condition = Filter(function AC_RT_StructureFilter)
+    set area = Rect(minWorldX, minWorldY, maxWorldX, maxWorldY)
+    call GroupEnumUnitsInRect(structures, area, condition)
+    call ForGroup(structures, function AC_RT_BuildingBlockCallback)
+    call DestroyBoolExpr(condition)
+    call RemoveRect(area)
+    call DestroyGroup(structures)
+    set structures = null
+    set condition = null
+    set area = null
+endfunction
+
+function AC_RT_BuildingCellBlocked takes integer gridX, integer gridY returns boolean
+    local integer index
+    local integer chunk
+    local integer slot
+    if not AC_RT_BUILDING_BLOCK_ACTIVE then
+        return false
+    endif
+    if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
+        return false
+    endif
+    if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
+        return false
+    endif
+    set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
+    set chunk = index / 8192
+    set slot = index - chunk * 8192
+    if chunk == 0 then
+        return AC_RT_BUILDING_BLOCK_GRID_0[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 1 then
+        return AC_RT_BUILDING_BLOCK_GRID_1[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 2 then
+        return AC_RT_BUILDING_BLOCK_GRID_2[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 3 then
+        return AC_RT_BUILDING_BLOCK_GRID_3[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 4 then
+        return AC_RT_BUILDING_BLOCK_GRID_4[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 5 then
+        return AC_RT_BUILDING_BLOCK_GRID_5[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 6 then
+        return AC_RT_BUILDING_BLOCK_GRID_6[slot] == AC_RT_BUILDING_GRID_STAMP
+    elseif chunk == 7 then
+        return AC_RT_BUILDING_BLOCK_GRID_7[slot] == AC_RT_BUILDING_GRID_STAMP
+    endif
+    return false
+endfunction
+
+function AC_RT_BuildingPointBlocked takes real x, real y returns boolean
+    return AC_RT_BuildingCellBlocked(AC_RT_PathFloor(x / I2R(AC_RT_PATH_CELL_SIZE)), AC_RT_PathFloor(y / I2R(AC_RT_PATH_CELL_SIZE)))
+endfunction
+
+function AC_RT_UsesPhantom takes unit u returns boolean
+    return false
+endfunction
+
+function AC_RT_FadeTick takes nothing returns nothing
+    local integer i = 0
+    local boolean any = false
+    local unit trailUnit
+    loop
+        exitwhen i >= 32
+        set trailUnit = AC_RT_TRAIL_UNITS[i]
+        if trailUnit != null then
+            set AC_RT_TRAIL_ALPHA[i] = AC_RT_TRAIL_ALPHA[i] - 27
+            if AC_RT_TRAIL_ALPHA[i] <= 0 then
+                call RemoveUnit(trailUnit)
+                set AC_RT_TRAIL_UNITS[i] = null
+                set AC_RT_TRAIL_ALPHA[i] = 0
+            else
+                call SetUnitVertexColor(trailUnit, 255, 255, 255, AC_RT_TRAIL_ALPHA[i])
+                set any = true
+            endif
+        endif
+        set i = i + 1
+    endloop
+    if not any then
+        call PauseTimer(AC_RT_FADE_TIMER)
+        set AC_RT_FADE_RUNNING = false
+    endif
+    set trailUnit = null
+endfunction
+
+function AC_RT_CreateAfterimage takes unit u, real x, real y returns nothing
+    return
+endfunction
+
+function AC_RT_UsesAlternateAnimations takes unit u returns boolean
+    return false
+endfunction
+
+function AC_RT_ChargeAnimationName takes unit u returns string
+    return "walk"
+endfunction
+
+function AC_RT_PlayChargeCastAnimation takes unit caster returns nothing
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    call SetUnitTimeScale(caster, AC_RT_CHARGE_WALK_TIME_SCALE)
+    call SetUnitAnimation(caster, "walk")
+endfunction
+
+function AC_RT_UpdateChargeFacing takes unit caster, real facingAngle returns nothing
+    local real currentFacing
+    local real facingDelta
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    set currentFacing = GetUnitFacing(caster) * bj_DEGTORAD
+    set facingDelta = Atan2(Sin(facingAngle - currentFacing), Cos(facingAngle - currentFacing))
+    if RAbsBJ(facingDelta) <= 0.05 then
+        return
+    endif
+    call SetUnitFacing(caster, facingAngle * bj_RADTODEG)
+    call AC_RT_PlayChargeCastAnimation(caster)
+endfunction
+
+function AC_RT_RestoreChargeStandAnimation takes unit caster returns nothing
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    call SetUnitTimeScale(caster, 1.0)
+    if GetWidgetLife(caster) <= 0.405 or IsUnitType(caster, UNIT_TYPE_STUNNED) then
+        return
+    endif
+    call SetUnitAnimation(caster, "stand")
+endfunction
+
+function AC_RT_EnumFilter takes nothing returns boolean
+    return true
+endfunction
+
+function AC_RT_TreeBlockCallback takes nothing returns nothing
+    local destructable d = GetEnumDestructable()
+    local integer minGridX
+    local integer maxGridX
+    local integer minGridY
+    local integer maxGridY
+    local integer gridX
+    local integer gridY
+    local integer idx
+    local real x
+    local real y
+    local real clearance
+    local real clearanceSquared
+    local real cellX
+    local real cellY
+    local real dx
+    local real dy
+    if not AC_RT_IsTreeDestructable(d) then
+        set d = null
+        return
+    endif
+    set x = GetDestructableX(d)
+    set y = GetDestructableY(d)
+    set clearance = AC_RT_TREE_LOAD_CLEARANCE
+    set clearanceSquared = clearance * clearance
+    set minGridX = AC_RT_PathFloor((x - clearance) / I2R(AC_RT_PATH_CELL_SIZE))
+    set maxGridX = AC_RT_PathFloor((x + clearance) / I2R(AC_RT_PATH_CELL_SIZE))
+    set minGridY = AC_RT_PathFloor((y - clearance) / I2R(AC_RT_PATH_CELL_SIZE))
+    set maxGridY = AC_RT_PathFloor((y + clearance) / I2R(AC_RT_PATH_CELL_SIZE))
+    if minGridX < AC_RT_TREE_GRID_MIN_X then
+        set minGridX = AC_RT_TREE_GRID_MIN_X
+    endif
+    if maxGridX >= AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH then
+        set maxGridX = AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH - 1
+    endif
+    if minGridY < AC_RT_TREE_GRID_MIN_Y then
+        set minGridY = AC_RT_TREE_GRID_MIN_Y
+    endif
+    if maxGridY >= AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT then
+        set maxGridY = AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT - 1
+    endif
+    set gridY = minGridY
+    loop
+        exitwhen gridY > maxGridY
+        set gridX = minGridX
+        loop
+            exitwhen gridX > maxGridX
+            set cellX = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+            set cellY = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+            set dx = cellX - x
+            set dy = cellY - y
+            if dx * dx + dy * dy <= clearanceSquared then
+                set idx = (gridY - AC_RT_TREE_GRID_MIN_Y) * AC_RT_TREE_GRID_WIDTH + (gridX - AC_RT_TREE_GRID_MIN_X)
+                if AC_RT_TREE_BLOCK_GRID[idx] != AC_RT_TREE_GRID_STAMP then
+                    set AC_RT_TREE_BLOCK_GRID[idx] = AC_RT_TREE_GRID_STAMP
+                    set AC_RT_TREE_BLOCK_CELLS = AC_RT_TREE_BLOCK_CELLS + 1
+                endif
+            endif
+            set gridX = gridX + 1
+        endloop
+        set gridY = gridY + 1
+    endloop
+    set d = null
+endfunction
+
+function AC_RT_LoadTreeBlocks takes unit caster, real startX, real startY, real travelRadius returns nothing
+    local rect area
+    local boolexpr condition
+    local real clearance = AC_RT_TREE_PATH_RADIUS
+    local real searchRadius
+    local real minX
+    local real maxX
+    local real minY
+    local real maxY
+    local real cursorX
+    local real cursorY
+    local real tileMaxX
+    local real tileMaxY
+    local integer cellCount
+    set AC_RT_TREE_BLOCK_CELLS = 0
+    set AC_RT_TREE_BLOCK_ACTIVE = false
+    if travelRadius <= 0.5 then
+        return
+    endif
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        set clearance = clearance + 32.0
+    endif
+    set AC_RT_TREE_LOAD_CLEARANCE = clearance
+    set searchRadius = travelRadius + clearance
+    set minX = startX - searchRadius
+    set maxX = startX + searchRadius
+    set minY = startY - searchRadius
+    set maxY = startY + searchRadius
+    set AC_RT_TREE_GRID_MIN_X = AC_RT_PathFloor(minX / I2R(AC_RT_PATH_CELL_SIZE))
+    set AC_RT_TREE_GRID_MIN_Y = AC_RT_PathFloor(minY / I2R(AC_RT_PATH_CELL_SIZE))
+    set AC_RT_TREE_GRID_WIDTH = AC_RT_PathFloor(maxX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_TREE_GRID_MIN_X + 1
+    set AC_RT_TREE_GRID_HEIGHT = AC_RT_PathFloor(maxY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_TREE_GRID_MIN_Y + 1
+    set cellCount = AC_RT_TREE_GRID_WIDTH * AC_RT_TREE_GRID_HEIGHT
+    if cellCount <= 0 or cellCount > AC_RT_TREE_GRID_MAX_CELLS then
+        return
+    endif
+    set AC_RT_TREE_GRID_STAMP = AC_RT_TREE_GRID_STAMP + 1
+    if AC_RT_TREE_GRID_STAMP <= 0 then
+        set AC_RT_TREE_GRID_STAMP = 1
+    endif
+    set AC_RT_TREE_BLOCK_ACTIVE = true
+    set condition = Filter(function AC_RT_EnumFilter)
+    set cursorX = minX
+    loop
+        exitwhen cursorX >= maxX
+        set tileMaxX = RMinBJ(cursorX + AC_RT_TREE_SCAN_TILE, maxX)
+        set cursorY = minY
+        loop
+            exitwhen cursorY >= maxY
+            set tileMaxY = RMinBJ(cursorY + AC_RT_TREE_SCAN_TILE, maxY)
+            set area = Rect(cursorX, cursorY, tileMaxX, tileMaxY)
+            call EnumDestructablesInRect(area, condition, function AC_RT_TreeBlockCallback)
+            call RemoveRect(area)
+            set cursorY = tileMaxY
+        endloop
+        set cursorX = tileMaxX
+    endloop
+    call DestroyBoolExpr(condition)
+    set area = null
+    set condition = null
+endfunction
+
+function AC_RT_TreeCellBlocked takes integer gridX, integer gridY returns boolean
+    local integer idx
+    if not AC_RT_TREE_BLOCK_ACTIVE then
+        return false
+    endif
+    if gridX < AC_RT_TREE_GRID_MIN_X or gridX >= AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH then
+        return false
+    endif
+    if gridY < AC_RT_TREE_GRID_MIN_Y or gridY >= AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT then
+        return false
+    endif
+    set idx = (gridY - AC_RT_TREE_GRID_MIN_Y) * AC_RT_TREE_GRID_WIDTH + (gridX - AC_RT_TREE_GRID_MIN_X)
+    return AC_RT_TREE_BLOCK_GRID[idx] == AC_RT_TREE_GRID_STAMP
+endfunction
+
+function AC_RT_TreeBlocksPoint takes real x, real y returns boolean
+    return AC_RT_TreeCellBlocked(AC_RT_PathFloor(x / I2R(AC_RT_PATH_CELL_SIZE)), AC_RT_PathFloor(y / I2R(AC_RT_PATH_CELL_SIZE)))
+endfunction
+
+function AC_RT_TreeSegmentClear takes real x1, real y1, real x2, real y2 returns boolean
+    local integer gridX
+    local integer gridY
+    local integer endGridX
+    local integer endGridY
+    local integer stepX = 0
+    local integer stepY = 0
+    local integer maxSteps
+    local integer index = 0
+    local real dx
+    local real dy
+    local real cellSize = I2R(AC_RT_PATH_CELL_SIZE)
+    local real tMaxX = 1000000.0
+    local real tMaxY = 1000000.0
+    local real tDeltaX = 1000000.0
+    local real tDeltaY = 1000000.0
+    if not AC_RT_TREE_BLOCK_ACTIVE then
+        return true
+    endif
+    set gridX = AC_RT_PathFloor(x1 / cellSize)
+    set gridY = AC_RT_PathFloor(y1 / cellSize)
+    set endGridX = AC_RT_PathFloor(x2 / cellSize)
+    set endGridY = AC_RT_PathFloor(y2 / cellSize)
+    if AC_RT_TreeCellBlocked(gridX, gridY) or AC_RT_TreeCellBlocked(endGridX, endGridY) then
+        return false
+    endif
+    set dx = x2 - x1
+    set dy = y2 - y1
+    if dx == 0.0 and dy == 0.0 then
+        return true
+    endif
+    if dx > 0.0 then
+        set stepX = 1
+        set tMaxX = (I2R((gridX + 1) * AC_RT_PATH_CELL_SIZE) - x1) / dx
+        set tDeltaX = cellSize / dx
+    elseif dx < 0.0 then
+        set stepX = -1
+        set tMaxX = (I2R(gridX * AC_RT_PATH_CELL_SIZE) - x1) / dx
+        set tDeltaX = -cellSize / dx
+    endif
+    if dy > 0.0 then
+        set stepY = 1
+        set tMaxY = (I2R((gridY + 1) * AC_RT_PATH_CELL_SIZE) - y1) / dy
+        set tDeltaY = cellSize / dy
+    elseif dy < 0.0 then
+        set stepY = -1
+        set tMaxY = (I2R(gridY * AC_RT_PATH_CELL_SIZE) - y1) / dy
+        set tDeltaY = -cellSize / dy
+    endif
+    set maxSteps = endGridX - gridX
+    if maxSteps < 0 then
+        set maxSteps = -maxSteps
+    endif
+    set index = endGridY - gridY
+    if index < 0 then
+        set index = -index
+    endif
+    set maxSteps = maxSteps + index + 4
+    set index = 0
+    loop
+        exitwhen index >= maxSteps
+        if gridX == endGridX and gridY == endGridY then
+            return true
+        endif
+        if tMaxX + 0.0001 < tMaxY then
+            set gridX = gridX + stepX
+            set tMaxX = tMaxX + tDeltaX
+        elseif tMaxY + 0.0001 < tMaxX then
+            set gridY = gridY + stepY
+            set tMaxY = tMaxY + tDeltaY
+        else
+            if stepX != 0 and AC_RT_TreeCellBlocked(gridX + stepX, gridY) then
+                return false
+            endif
+            if stepY != 0 and AC_RT_TreeCellBlocked(gridX, gridY + stepY) then
+                return false
+            endif
+            set gridX = gridX + stepX
+            set gridY = gridY + stepY
+            set tMaxX = tMaxX + tDeltaX
+            set tMaxY = tMaxY + tDeltaY
+        endif
+        if AC_RT_TreeCellBlocked(gridX, gridY) then
+            return false
+        endif
+        set index = index + 1
+    endloop
+    return true
+endfunction
+
+function AC_RT_TreeMoveRatio takes unit caster, real x1, real y1, real x2, real y2 returns real
+    local real dx = x2 - x1
+    local real dy = y2 - y1
+    local real distance = SquareRoot(dx * dx + dy * dy)
+    local integer steps
+    local integer index = 1
+    local real ratio
+    if not AC_RT_TREE_BLOCK_ACTIVE then
+        return 1.0
+    endif
+    if distance <= 0.5 then
+        if AC_RT_TreeBlocksPoint(x1, y1) then
+            return 0.0
+        endif
+        return 1.0
+    endif
+    set steps = R2I(distance / 8.0) + 1
+    loop
+        exitwhen index > steps
+        set ratio = I2R(index) / I2R(steps)
+        if AC_RT_TreeBlocksPoint(x1 + dx * ratio, y1 + dy * ratio) then
+            return I2R(index - 1) / I2R(steps)
+        endif
+        set index = index + 1
+    endloop
+    return 1.0
+endfunction
+
+function AC_RT_BreakTreeCallback takes nothing returns nothing
+    local destructable d = GetEnumDestructable()
+    local real x
+    local real y
+    local real dx
+    local real dy
+    local real lengthSquared
+    local real along
+    local real nearestX
+    local real nearestY
+    if d == null or GetDestructableTypeId(d) == 0 then
+        return
+    endif
+    if not AC_RT_IsTreeDestructable(d) or IsDestructableInvulnerable(d) then
+        return
+    endif
+    set x = GetDestructableX(d)
+    set y = GetDestructableY(d)
+    set dx = AC_RT_SEG_X2 - AC_RT_SEG_X1
+    set dy = AC_RT_SEG_Y2 - AC_RT_SEG_Y1
+    set lengthSquared = dx * dx + dy * dy
+    if lengthSquared <= 0.001 then
+        set along = 0.0
+    else
+        set along = ((x - AC_RT_SEG_X1) * dx + (y - AC_RT_SEG_Y1) * dy) / lengthSquared
+        if along < 0.0 then
+            set along = 0.0
+        elseif along > 1.0 then
+            set along = 1.0
+        endif
+    endif
+    set nearestX = AC_RT_SEG_X1 + dx * along
+    set nearestY = AC_RT_SEG_Y1 + dy * along
+    if SquareRoot((x - nearestX) * (x - nearestX) + (y - nearestY) * (y - nearestY)) <= AC_RT_TREE_CLEAR_RADIUS then
+        call KillDestructable(d)
+    endif
+    set d = null
+endfunction
+
+function AC_RT_BreakTreesOnPath takes real x1, real y1, real x2, real y2 returns nothing
+    local real minX
+    local real maxX
+    local real minY
+    local real maxY
+    set AC_RT_SEG_X1 = x1
+    set AC_RT_SEG_Y1 = y1
+    set AC_RT_SEG_X2 = x2
+    set AC_RT_SEG_Y2 = y2
+    set minX = RMinBJ(x1, x2) - AC_RT_TREE_CLEAR_RADIUS
+    set maxX = RMaxBJ(x1, x2) + AC_RT_TREE_CLEAR_RADIUS
+    set minY = RMinBJ(y1, y2) - AC_RT_TREE_CLEAR_RADIUS
+    set maxY = RMaxBJ(y1, y2) + AC_RT_TREE_CLEAR_RADIUS
+    if AC_RT_BREAK_TREE_AREA == null then
+        set AC_RT_BREAK_TREE_AREA = Rect(minX, minY, maxX, maxY)
+    else
+        call SetRect(AC_RT_BREAK_TREE_AREA, minX, minY, maxX, maxY)
+    endif
+    if AC_RT_BREAK_TREE_FILTER == null then
+        set AC_RT_BREAK_TREE_FILTER = Filter(function AC_RT_EnumFilter)
+    endif
+    call EnumDestructablesInRect(AC_RT_BREAK_TREE_AREA, AC_RT_BREAK_TREE_FILTER, function AC_RT_BreakTreeCallback)
+endfunction
+
+function AC_RT_SetChargeState takes unit caster, integer state returns nothing
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    call SaveInteger(AC_RT_CASTER_HT, GetHandleId(caster), 1, state)
+endfunction
+
+function AC_RT_IssueChargeInternalStop takes unit caster returns nothing
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        call IssueImmediateOrder(caster, "stop")
+    endif
+endfunction
+
+function AC_RT_CancelChargePlanWatchdog takes integer timerId returns nothing
+    local timer watchdog = LoadTimerHandle(AC_RT_CHARGE_HT, timerId, 28)
+    if watchdog != null then
+        call PauseTimer(watchdog)
+        call DestroyTimer(watchdog)
+        call FlushChildHashtable(AC_RT_PLAN_HT, GetHandleId(watchdog))
+        call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 28)
+    endif
+    set watchdog = null
+endfunction
+
+function AC_RT_CancelChargeRuntimeWatchdog takes integer timerId returns nothing
+    local timer watchdog = LoadTimerHandle(AC_RT_CHARGE_HT, timerId, 29)
+    if watchdog != null then
+        call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 29)
+        call PauseTimer(watchdog)
+        call DestroyTimer(watchdog)
+        call FlushChildHashtable(AC_RT_PLAN_HT, GetHandleId(watchdog))
+    endif
+    set watchdog = null
+endfunction
+
+function AC_RT_ReleaseChargeUnit takes timer t returns nothing
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local real originalAcquireRange = LoadReal(AC_RT_CHARGE_HT, timerId, 8)
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        if LoadInteger(AC_RT_CHARGE_HT, timerId, 44) != 0 then
+            call PauseUnit(caster, false)
+            call SaveInteger(AC_RT_CHARGE_HT, timerId, 44, 0)
+        endif
+        call SetUnitPathing(caster, true)
+        call SetUnitPosition(caster, GetUnitX(caster), GetUnitY(caster))
+        if originalAcquireRange <= 0.0 then
+            set originalAcquireRange = GetUnitDefaultAcquireRange(caster)
+        endif
+        call SetUnitAcquireRange(caster, originalAcquireRange)
+    endif
+    set caster = null
+endfunction
+
+function AC_RT_IsRouteMode takes integer mode returns boolean
+    return mode == AC_RT_TERRAIN_MODE_ROUTE
+endfunction
+
+function AC_RT_TerrainModeName takes integer mode returns string
+    if mode == AC_RT_TERRAIN_MODE_ROUTE then
+        return "route"
+    endif
+    if mode == AC_RT_TERRAIN_MODE_THROUGH then
+        return "through"
+    endif
+    return "stop"
+endfunction
+
+function AC_RT_DebugBool takes boolean value returns string
+    if value then
+        return "1"
+    endif
+    return "0"
+endfunction
+
+function AC_RT_WriteRouteLog takes nothing returns nothing
+    local integer index
+    if not AC_RT_ROUTE_DEBUG or AC_RT_ROUTE_LOG_COUNT <= 0 then
+        return
+    endif
+    call PreloadGenClear()
+    call PreloadGenStart()
+    set index = 0
+    loop
+        exitwhen index >= AC_RT_ROUTE_LOG_COUNT
+        call Preload(AC_RT_ROUTE_LOG_LINES[index])
+        set index = index + 1
+    endloop
+    call PreloadGenEnd(AC_RT_ROUTE_LOG_FILE)
+endfunction
+
+function AC_RT_FlushRouteLogTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    call AC_RT_WriteRouteLog()
+    if AC_RT_ROUTE_LOG_TIMER == t then
+        set AC_RT_ROUTE_LOG_TIMER = null
+    endif
+    call DestroyTimer(t)
+    set t = null
+endfunction
+
+function AC_RT_FlushRouteLog takes nothing returns nothing
+    if AC_RT_ROUTE_LOG_TIMER != null then
+        call PauseTimer(AC_RT_ROUTE_LOG_TIMER)
+        call DestroyTimer(AC_RT_ROUTE_LOG_TIMER)
+        set AC_RT_ROUTE_LOG_TIMER = null
+    endif
+    call AC_RT_WriteRouteLog()
+endfunction
+
+function AC_RT_WriteExceptionLog takes nothing returns nothing
+    local integer index
+    if AC_RT_EXCEPTION_LOG_COUNT <= 0 then
+        return
+    endif
+    call PreloadGenClear()
+    call PreloadGenStart()
+    set index = 0
+    loop
+        exitwhen index >= AC_RT_EXCEPTION_LOG_COUNT
+        call Preload(AC_RT_EXCEPTION_LOG_LINES[index])
+        set index = index + 1
+    endloop
+    call PreloadGenEnd(AC_RT_EXCEPTION_LOG_FILE)
+endfunction
+
+function AC_RT_LogException takes string line returns nothing
+    local integer index
+    local real elapsed = 0.0
+    local string stamped
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set elapsed = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    endif
+    set AC_RT_EXCEPTION_LOG_SEQ = AC_RT_EXCEPTION_LOG_SEQ + 1
+    set stamped = "t=" + R2S(elapsed) + " seq=" + I2S(AC_RT_EXCEPTION_LOG_SEQ) + " " + line
+    if AC_RT_EXCEPTION_LOG_COUNT < AC_RT_EXCEPTION_LOG_SIZE then
+        set AC_RT_EXCEPTION_LOG_LINES[AC_RT_EXCEPTION_LOG_COUNT] = stamped
+        set AC_RT_EXCEPTION_LOG_COUNT = AC_RT_EXCEPTION_LOG_COUNT + 1
+    else
+        set index = 0
+        loop
+            exitwhen index >= AC_RT_EXCEPTION_LOG_SIZE - 1
+            set AC_RT_EXCEPTION_LOG_LINES[index] = AC_RT_EXCEPTION_LOG_LINES[index + 1]
+            set index = index + 1
+        endloop
+        set AC_RT_EXCEPTION_LOG_LINES[AC_RT_EXCEPTION_LOG_SIZE - 1] = stamped
+    endif
+    call AC_RT_WriteExceptionLog()
+endfunction
+
+function AC_RT_DefenseTypeName takes integer defenseType returns string
+    if defenseType == 0 then
+        return "light"
+    elseif defenseType == 1 then
+        return "medium"
+    elseif defenseType == 2 then
+        return "large"
+    elseif defenseType == 3 then
+        return "fort"
+    elseif defenseType == 4 then
+        return "normal"
+    elseif defenseType == 5 then
+        return "hero"
+    elseif defenseType == 6 then
+        return "divine"
+    elseif defenseType == 7 then
+        return "none"
+    endif
+    return "unknown"
+endfunction
+
+function AC_RT_WriteDamageLog takes nothing returns nothing
+    local integer index
+    if not AC_RT_ROUTE_DEBUG or AC_RT_DAMAGE_LOG_COUNT <= 0 then
+        return
+    endif
+    call PreloadGenClear()
+    call PreloadGenStart()
+    set index = 0
+    loop
+        exitwhen index >= AC_RT_DAMAGE_LOG_COUNT
+        call Preload(AC_RT_DAMAGE_LOG_LINES[index])
+        set index = index + 1
+    endloop
+    call PreloadGenEnd(AC_RT_DAMAGE_LOG_FILE)
+endfunction
+
+function AC_RT_FlushDamageLogTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    call AC_RT_WriteDamageLog()
+    if AC_RT_DAMAGE_LOG_TIMER == t then
+        set AC_RT_DAMAGE_LOG_TIMER = null
+    endif
+    call DestroyTimer(t)
+    set t = null
+endfunction
+
+function AC_RT_FlushDamageLog takes nothing returns nothing
+    if AC_RT_DAMAGE_LOG_TIMER != null then
+        call PauseTimer(AC_RT_DAMAGE_LOG_TIMER)
+        call DestroyTimer(AC_RT_DAMAGE_LOG_TIMER)
+        set AC_RT_DAMAGE_LOG_TIMER = null
+    endif
+    call AC_RT_WriteDamageLog()
+endfunction
+
+function AC_RT_LogDamage takes string line returns nothing
+    local integer index
+    local real elapsed = 0.0
+    local string stamped
+    if not AC_RT_ROUTE_DEBUG then
+        return
+    endif
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set elapsed = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    endif
+    set AC_RT_DAMAGE_LOG_SEQ = AC_RT_DAMAGE_LOG_SEQ + 1
+    set stamped = "t=" + R2S(elapsed) + " seq=" + I2S(AC_RT_DAMAGE_LOG_SEQ) + " " + line
+    if AC_RT_DAMAGE_LOG_COUNT < AC_RT_DAMAGE_LOG_SIZE then
+        set AC_RT_DAMAGE_LOG_LINES[AC_RT_DAMAGE_LOG_COUNT] = stamped
+        set AC_RT_DAMAGE_LOG_COUNT = AC_RT_DAMAGE_LOG_COUNT + 1
+    else
+        set index = 0
+        loop
+            exitwhen index >= AC_RT_DAMAGE_LOG_SIZE - 1
+            set AC_RT_DAMAGE_LOG_LINES[index] = AC_RT_DAMAGE_LOG_LINES[index + 1]
+            set index = index + 1
+        endloop
+        set AC_RT_DAMAGE_LOG_LINES[AC_RT_DAMAGE_LOG_SIZE - 1] = stamped
+    endif
+    if AC_RT_DAMAGE_LOG_TIMER == null then
+        set AC_RT_DAMAGE_LOG_TIMER = CreateTimer()
+        call TimerStart(AC_RT_DAMAGE_LOG_TIMER, AC_RT_DAMAGE_LOG_FLUSH_DELAY, false, function AC_RT_FlushDamageLogTick)
+    endif
+endfunction
+
+function AC_RT_DealChargeDamage takes string phase, integer timerId, unit caster, unit victim, real damage returns nothing
+    if caster == null or victim == null or GetUnitTypeId(victim) == 0 then
+        return
+    endif
+    call UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
+endfunction
+
+function AC_RT_LogRoute takes string line returns nothing
+    local integer index
+    local real elapsed = 0.0
+    local string stamped
+    if not AC_RT_ROUTE_DEBUG then
+        return
+    endif
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set elapsed = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    endif
+    set AC_RT_ROUTE_LOG_SEQ = AC_RT_ROUTE_LOG_SEQ + 1
+    set stamped = "t=" + R2S(elapsed) + " seq=" + I2S(AC_RT_ROUTE_LOG_SEQ) + " " + line
+    if AC_RT_ROUTE_LOG_COUNT < AC_RT_ROUTE_LOG_SIZE then
+        set AC_RT_ROUTE_LOG_LINES[AC_RT_ROUTE_LOG_COUNT] = stamped
+        set AC_RT_ROUTE_LOG_COUNT = AC_RT_ROUTE_LOG_COUNT + 1
+    else
+        set index = 0
+        loop
+            exitwhen index >= AC_RT_ROUTE_LOG_SIZE - 1
+            set AC_RT_ROUTE_LOG_LINES[index] = AC_RT_ROUTE_LOG_LINES[index + 1]
+            set index = index + 1
+        endloop
+        set AC_RT_ROUTE_LOG_LINES[AC_RT_ROUTE_LOG_SIZE - 1] = stamped
+    endif
+    if AC_RT_ROUTE_LOG_TIMER == null then
+        set AC_RT_ROUTE_LOG_TIMER = CreateTimer()
+        call TimerStart(AC_RT_ROUTE_LOG_TIMER, AC_RT_ROUTE_LOG_FLUSH_DELAY, false, function AC_RT_FlushRouteLogTick)
+    endif
+endfunction
+
+function AC_RT_LogRouteStop takes timer t, string reason, real x, real y returns nothing
+    local integer timerId
+    if not AC_RT_ROUTE_DEBUG then
+        return
+    endif
+    set timerId = GetHandleId(t)
+    call AC_RT_LogRoute("event=STOP reason=" + reason + " sealed=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 11)) + " passedB=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 22)) + " continuation=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 23)) + " failure=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 20)) + " explored=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 21)) + " waypoint=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 17)) + "/" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 18)) + " moved=" + R2S(LoadReal(AC_RT_CHARGE_HT, timerId, 19)) + " remainingAfterB=" + R2S(LoadReal(AC_RT_CHARGE_HT, timerId, 24)) + " facing=" + R2S(LoadReal(AC_RT_CHARGE_HT, timerId, 25)) + " pos=" + R2S(x) + "," + R2S(y))
+    call AC_RT_FlushRouteLog()
+endfunction
+
+function AC_RT_PerfLevelName takes integer level returns string
+    if level == AC_RT_PERF_LEVEL_ULTRA then
+        return "极高"
+    endif
+    if level == AC_RT_PERF_LEVEL_DEFAULT then
+        return "默认"
+    endif
+    if level == AC_RT_PERF_LEVEL_HIGH then
+        return "高"
+    endif
+    return "低"
+endfunction
+
+function AC_RT_PerfLevelCode takes integer level returns string
+    if level == AC_RT_PERF_LEVEL_ULTRA then
+        return "ultra"
+    endif
+    if level == AC_RT_PERF_LEVEL_HIGH then
+        return "high"
+    endif
+    if level == AC_RT_PERF_LEVEL_DEFAULT then
+        return "default"
+    endif
+    return "low"
+endfunction
+
+function AC_RT_PerfApplyJobLevel takes integer level returns nothing
+    if level < AC_RT_PERF_LEVEL_LOW then
+        set level = AC_RT_PERF_LEVEL_LOW
+    elseif level > AC_RT_PERF_LEVEL_ULTRA then
+        set level = AC_RT_PERF_LEVEL_ULTRA
+    endif
+    set AC_RT_PERF_JOB_LEVEL = level
+    if level == AC_RT_PERF_LEVEL_ULTRA then
+        set AC_RT_PERF_ACTIVE_SLICE_NODES = AC_RT_PERF_ULTRA_SLICE_NODES
+        set AC_RT_PERF_ACTIVE_INIT_CELLS = AC_RT_PERF_HIGH_INIT_CELLS
+    elseif level == AC_RT_PERF_LEVEL_HIGH then
+        set AC_RT_PERF_ACTIVE_SLICE_NODES = AC_RT_PERF_HIGH_SLICE_NODES
+        set AC_RT_PERF_ACTIVE_INIT_CELLS = AC_RT_PERF_HIGH_INIT_CELLS
+    elseif level == AC_RT_PERF_LEVEL_DEFAULT then
+        set AC_RT_PERF_ACTIVE_SLICE_NODES = AC_RT_PERF_DEFAULT_SLICE_NODES
+        set AC_RT_PERF_ACTIVE_INIT_CELLS = AC_RT_PERF_DEFAULT_INIT_CELLS
+    else
+        set AC_RT_PERF_ACTIVE_SLICE_NODES = AC_RT_PERF_LOW_SLICE_NODES
+        set AC_RT_PERF_ACTIVE_INIT_CELLS = AC_RT_PERF_LOW_INIT_CELLS
+    endif
+    set AC_RT_PATH_SLICE_NODES = AC_RT_PERF_ACTIVE_SLICE_NODES
+    set AC_RT_PATH_INIT_SLICE_CELLS = AC_RT_PERF_ACTIVE_INIT_CELLS
+endfunction
+
+function AC_RT_PerfApplyAutoLevel takes integer level returns nothing
+    if level < AC_RT_PERF_LEVEL_LOW then
+        set level = AC_RT_PERF_LEVEL_LOW
+    elseif level > AC_RT_PERF_LEVEL_HIGH then
+        set level = AC_RT_PERF_LEVEL_HIGH
+    endif
+    set AC_RT_PERF_EFFECTIVE_LEVEL = level
+    call AC_RT_PerfApplyJobLevel(level)
+endfunction
+
+function AC_RT_PerfPrepareJob takes unit caster returns nothing
+    local integer playerId
+    local integer mode = AC_RT_PERF_MODE_AUTO
+    local integer level = AC_RT_PERF_LEVEL_LOW
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        set playerId = GetPlayerId(GetOwningPlayer(caster))
+        if playerId >= 0 and playerId < AC_RT_MAX_PLAYERS then
+            set mode = AC_RT_PERF_MODES[playerId]
+        endif
+    endif
+    set AC_RT_PERF_JOB_AUTO = mode == AC_RT_PERF_MODE_AUTO
+    if AC_RT_PERF_JOB_AUTO then
+        set level = AC_RT_PERF_EFFECTIVE_LEVEL
+    elseif mode == AC_RT_PERF_MODE_ULTRA then
+        set level = AC_RT_PERF_LEVEL_ULTRA
+    elseif mode == AC_RT_PERF_MODE_HIGH then
+        set level = AC_RT_PERF_LEVEL_HIGH
+    elseif mode == AC_RT_PERF_MODE_DEFAULT then
+        set level = AC_RT_PERF_LEVEL_DEFAULT
+    endif
+    call AC_RT_PerfApplyJobLevel(level)
+    set AC_RT_PERF_JOB_SLOW_TICKS = 0
+    set AC_RT_PERF_JOB_SAMPLES = 0
+    set AC_RT_PERF_PREVIOUS_TICK_WORKED = false
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set AC_RT_PERF_LAST_TICK_TIME = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    else
+        set AC_RT_PERF_LAST_TICK_TIME = 0.0
+    endif
+endfunction
+
+function AC_RT_PerfBeginTick takes nothing returns nothing
+    local real now
+    local real elapsed
+    if AC_RT_PERF_JOB_AUTO and AC_RT_PERF_PREVIOUS_TICK_WORKED and AC_RT_COOLDOWN_CLOCK != null then
+        set now = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+        set elapsed = now - AC_RT_PERF_LAST_TICK_TIME
+        if elapsed > AC_RT_PERF_SLOW_TICK_THRESHOLD then
+            set AC_RT_PERF_JOB_SLOW_TICKS = AC_RT_PERF_JOB_SLOW_TICKS + 1
+        else
+            set AC_RT_PERF_JOB_SAMPLES = AC_RT_PERF_JOB_SAMPLES + 1
+        endif
+    endif
+    set AC_RT_PERF_PREVIOUS_TICK_WORKED = false
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set AC_RT_PERF_LAST_TICK_TIME = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    endif
+endfunction
+
+function AC_RT_PerfFinishJob takes boolean success returns nothing
+    local integer level
+    local real now
+    if not AC_RT_PERF_JOB_AUTO then
+        set AC_RT_PERF_JOB_SLOW_TICKS = 0
+        set AC_RT_PERF_JOB_SAMPLES = 0
+        set AC_RT_PERF_PREVIOUS_TICK_WORKED = false
+        return
+    endif
+    set level = AC_RT_PERF_EFFECTIVE_LEVEL
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set now = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    else
+        set now = 0.0
+    endif
+    if AC_RT_PERF_JOB_SLOW_TICKS >= 3 then
+        if level > AC_RT_PERF_LEVEL_LOW then
+            set level = level - 1
+            call AC_RT_PerfApplyAutoLevel(level)
+            set AC_RT_PERF_STABLE_JOBS = 0
+            set AC_RT_PERF_LAST_CHANGE_TIME = now
+            call AC_RT_LogRoute("event=PERF reason=DOWNGRADE level=" + AC_RT_PerfLevelName(AC_RT_PERF_EFFECTIVE_LEVEL) + " slow=" + I2S(AC_RT_PERF_JOB_SLOW_TICKS) + " samples=" + I2S(AC_RT_PERF_JOB_SAMPLES))
+        else
+            set AC_RT_PERF_STABLE_JOBS = 0
+        endif
+    elseif success and AC_RT_PERF_JOB_SLOW_TICKS == 0 and AC_RT_PERF_JOB_SAMPLES >= 3 then
+        if level == AC_RT_PERF_LEVEL_LOW then
+            set AC_RT_PERF_STABLE_JOBS = AC_RT_PERF_STABLE_JOBS + 1
+            if AC_RT_PERF_STABLE_JOBS >= 4 and now - AC_RT_PERF_LAST_CHANGE_TIME >= AC_RT_PERF_CHANGE_COOLDOWN then
+                set level = AC_RT_PERF_LEVEL_DEFAULT
+                call AC_RT_PerfApplyAutoLevel(level)
+                set AC_RT_PERF_STABLE_JOBS = 0
+                set AC_RT_PERF_LAST_CHANGE_TIME = now
+                call AC_RT_LogRoute("event=PERF reason=UPGRADE level=" + AC_RT_PerfLevelName(AC_RT_PERF_EFFECTIVE_LEVEL) + " samples=" + I2S(AC_RT_PERF_JOB_SAMPLES))
+            endif
+        elseif level == AC_RT_PERF_LEVEL_DEFAULT then
+            set AC_RT_PERF_STABLE_JOBS = AC_RT_PERF_STABLE_JOBS + 1
+            if AC_RT_PERF_STABLE_JOBS >= 8 and now - AC_RT_PERF_LAST_CHANGE_TIME >= AC_RT_PERF_CHANGE_COOLDOWN then
+                set level = AC_RT_PERF_LEVEL_HIGH
+                call AC_RT_PerfApplyAutoLevel(level)
+                set AC_RT_PERF_STABLE_JOBS = 0
+                set AC_RT_PERF_LAST_CHANGE_TIME = now
+                call AC_RT_LogRoute("event=PERF reason=UPGRADE level=" + AC_RT_PerfLevelName(AC_RT_PERF_EFFECTIVE_LEVEL) + " samples=" + I2S(AC_RT_PERF_JOB_SAMPLES))
+            endif
+        endif
+    elseif AC_RT_PERF_JOB_SAMPLES >= 3 then
+        set AC_RT_PERF_STABLE_JOBS = 0
+    endif
+    set AC_RT_PERF_JOB_AUTO = false
+    set AC_RT_PERF_JOB_SLOW_TICKS = 0
+    set AC_RT_PERF_JOB_SAMPLES = 0
+    set AC_RT_PERF_PREVIOUS_TICK_WORKED = false
+endfunction
+
+function AC_RT_RouteJobFindQueued takes timer job returns integer
+    local integer index = 0
+    loop
+        exitwhen index >= AC_RT_ROUTE_JOB_QUEUE_COUNT
+        if AC_RT_ROUTE_JOB_QUEUE[index] == job then
+            return index
+        endif
+        set index = index + 1
+    endloop
+    return -1
+endfunction
+
+function AC_RT_RouteJobRemoveQueued takes timer job returns boolean
+    local integer found = AC_RT_RouteJobFindQueued(job)
+    local integer index
+    if found < 0 then
+        return false
+    endif
+    set index = found
+    loop
+        exitwhen index >= AC_RT_ROUTE_JOB_QUEUE_COUNT - 1
+        set AC_RT_ROUTE_JOB_QUEUE[index] = AC_RT_ROUTE_JOB_QUEUE[index + 1]
+        set index = index + 1
+    endloop
+    set AC_RT_ROUTE_JOB_QUEUE_COUNT = AC_RT_ROUTE_JOB_QUEUE_COUNT - 1
+    set AC_RT_ROUTE_JOB_QUEUE[AC_RT_ROUTE_JOB_QUEUE_COUNT] = null
+    return true
+endfunction
+
+function AC_RT_RouteJobCancel takes timer job returns nothing
+    local integer timerId
+    if job == null then
+        return
+    endif
+    set timerId = GetHandleId(job)
+    if AC_RT_ROUTE_ACTIVE_JOB == job then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 21, AC_RT_PATH_EXPLORED)
+        set AC_RT_ROUTE_ACTIVE_JOB = null
+        set AC_RT_ROUTE_JOB_PHASE = 0
+        return
+    endif
+    call AC_RT_RouteJobRemoveQueued(job)
+endfunction
+
+function AC_RT_FinishCharge takes timer t returns nothing
+    local integer timerId = GetHandleId(t)
+    local integer unitId = LoadInteger(AC_RT_CHARGE_HT, timerId, 10)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 1)
+    local group huntingLapHits = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 75)
+    local effect chargeEffect = LoadEffectHandle(AC_RT_CHARGE_HT, timerId, 9)
+    local integer passedTarget = LoadInteger(AC_RT_CHARGE_HT, timerId, 22)
+    if unitId != 0 then
+        if LoadTimerHandle(AC_RT_CASTER_HT, unitId, 0) == t then
+            call AC_RT_SetChargeState(caster, AC_RT_CHARGE_STATE_NONE)
+            call FlushChildHashtable(AC_RT_CASTER_HT, unitId)
+        endif
+    endif
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        call AC_RT_ReleaseChargeUnit(t)
+        call AC_RT_RestoreChargeStandAnimation(caster)
+        if passedTarget != 0 and GetWidgetLife(caster) > 0.405 then
+            call AC_WarglaiveApplyTrueMan(caster)
+        endif
+    endif
+    if hitGroup != null then
+        call DestroyGroup(hitGroup)
+    endif
+    if huntingLapHits != null then
+        call DestroyGroup(huntingLapHits)
+    endif
+    if chargeEffect != null then
+        call DestroyEffect(chargeEffect)
+    endif
+    call AC_RT_CancelChargeRuntimeWatchdog(timerId)
+    call FlushChildHashtable(AC_RT_CHARGE_HT, timerId)
+    call DestroyTimer(t)
+    set caster = null
+    set hitGroup = null
+    set huntingLapHits = null
+    set chargeEffect = null
+endfunction
+
+function AC_RT_CancelChargeForUnit takes unit u returns nothing
+    local timer t
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    set t = LoadTimerHandle(AC_RT_CASTER_HT, GetHandleId(u), 0)
+    if t != null then
+        call AC_RT_FinishCharge(t)
+    endif
+    set t = null
+endfunction
+
+function AC_RT_SafeStraightFallbackDistance takes real startX, real startY, real angle, real maxDistance returns real
+    local integer steps = R2I(maxDistance / AC_RT_CHARGE_STEP + 0.999)
+    local integer stepIndex = 1
+    local real x
+    local real y
+    if maxDistance <= 0.5 then
+        return 0.0
+    endif
+    loop
+        exitwhen stepIndex > steps
+        set x = startX + Cos(angle) * I2R(stepIndex) * AC_RT_CHARGE_STEP
+        set y = startY + Sin(angle) * I2R(stepIndex) * AC_RT_CHARGE_STEP
+        if IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) or AC_RT_BuildingPointBlocked(x, y) then
+            return RMaxBJ(0.0, I2R(stepIndex - 1) * AC_RT_CHARGE_STEP)
+        endif
+        set stepIndex = stepIndex + 1
+    endloop
+    return maxDistance
+endfunction
+
+function AC_RT_RoutePrepareStraightFallback takes timer job, string reason returns nothing
+    local integer timerId = GetHandleId(job)
+    local real startX = LoadReal(AC_RT_CHARGE_HT, timerId, 3)
+    local real startY = LoadReal(AC_RT_CHARGE_HT, timerId, 4)
+    local real targetX = LoadReal(AC_RT_CHARGE_HT, timerId, 30)
+    local real targetY = LoadReal(AC_RT_CHARGE_HT, timerId, 31)
+    local real chargeDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 7)
+    local real angle = LoadReal(AC_RT_CHARGE_HT, timerId, 5)
+    local real dx = targetX - startX
+    local real dy = targetY - startY
+    local real clickDistance = SquareRoot(dx * dx + dy * dy)
+    local real fallbackDistance = chargeDistance
+    local real directionX
+    local real directionY
+    local real endX
+    local real endY
+    if clickDistance >= 1.0 then
+        set angle = Atan2(dy, dx)
+    endif
+    if LoadInteger(AC_RT_CHARGE_HT, timerId, 40) != 0 and clickDistance > 0.5 then
+        set fallbackDistance = RMinBJ(clickDistance, chargeDistance)
+    endif
+    set fallbackDistance = AC_RT_SafeStraightFallbackDistance(startX, startY, angle, fallbackDistance)
+    if fallbackDistance <= 0.5 then
+        set fallbackDistance = 0.0
+    endif
+    set directionX = Cos(angle)
+    set directionY = Sin(angle)
+    set endX = startX + directionX * fallbackDistance
+    set endY = startY + directionY * fallbackDistance
+    set AC_RT_ROUTE_PATH_COUNT = 1
+    set AC_RT_ROUTE_PATH_X[0] = endX
+    set AC_RT_ROUTE_PATH_Y[0] = endY
+    set AC_RT_ROUTE_PATH_LENGTH = fallbackDistance
+    set AC_RT_PATH_WAYPOINT_COUNT = 1
+    set AC_RT_PATH_LENGTH = fallbackDistance
+    set AC_RT_PLAN_PATH_COUNT = 1
+    set AC_RT_PLAN_PATH_LENGTH = fallbackDistance
+    set AC_RT_PLAN_PATH_TO_TARGET = false
+    set AC_RT_PLAN_PASSED_TARGET = false
+    set AC_RT_PLAN_DIRECTION_X = directionX
+    set AC_RT_PLAN_DIRECTION_Y = directionY
+    set AC_RT_PLAN_EXIT_ANGLE = angle
+    set AC_RT_PLAN_INITIAL_FACING = angle
+    set AC_RT_PLAN_TARGET_X = endX
+    set AC_RT_PLAN_TARGET_Y = endY
+    set AC_RT_ROUTE_REMAINING_AFTER_B = RMaxBJ(0.0, chargeDistance - fallbackDistance)
+    set AC_RT_ROUTE_PLAN_NODES_LEFT = 0
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 33, angle)
+    call AC_RT_LogRoute("event=FALLBACK reason=" + reason + " angle=" + R2S(angle) + " distance=" + R2S(fallbackDistance) + " waypoint=" + R2S(endX) + "," + R2S(endY))
+endfunction
+
+function AC_RT_ChargeRuntimeWatchdog takes nothing returns nothing
+    local timer watchdog = GetExpiredTimer()
+    local integer watchdogId = GetHandleId(watchdog)
+    local unit caster = LoadUnitHandle(AC_RT_PLAN_HT, watchdogId, 0)
+    local timer chargeTimer = LoadTimerHandle(AC_RT_PLAN_HT, watchdogId, 1)
+    local integer timerId
+    if chargeTimer != null then
+        set timerId = GetHandleId(chargeTimer)
+        if caster != null and GetUnitTypeId(caster) != 0 then
+            call AC_RT_LogRouteStop(chargeTimer, "RUNTIME_TIMEOUT", GetUnitX(caster), GetUnitY(caster))
+        else
+            call AC_RT_LogRouteStop(chargeTimer, "RUNTIME_TIMEOUT", 0.0, 0.0)
+        endif
+        call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 29)
+        call FlushChildHashtable(AC_RT_PLAN_HT, watchdogId)
+        call AC_RT_FinishCharge(chargeTimer)
+    else
+        call FlushChildHashtable(AC_RT_PLAN_HT, watchdogId)
+    endif
+    call DestroyTimer(watchdog)
+    set caster = null
+    set chargeTimer = null
+    set watchdog = null
+endfunction
+
+function AC_RT_RouteResetPath takes nothing returns nothing
+    set AC_RT_ROUTE_PATH_COUNT = 0
+    set AC_RT_ROUTE_PATH_LENGTH = 0.0
+endfunction
+
+function AC_RT_RouteAppendPoint takes real x, real y returns nothing
+    local real lastX
+    local real lastY
+    local real dx
+    local real dy
+    local real distance
+    if AC_RT_ROUTE_PATH_COUNT > 0 then
+        set lastX = AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1]
+        set lastY = AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1]
+        set dx = x - lastX
+        set dy = y - lastY
+        set distance = SquareRoot(dx * dx + dy * dy)
+        if distance <= 0.5 then
+            return
+        endif
+        set AC_RT_ROUTE_PATH_LENGTH = AC_RT_ROUTE_PATH_LENGTH + distance
+    endif
+    set AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT] = x
+    set AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT] = y
+    set AC_RT_ROUTE_PATH_COUNT = AC_RT_ROUTE_PATH_COUNT + 1
+endfunction
+
+function AC_RT_RouteAppendPlan takes nothing returns nothing
+    local integer index = 0
+    loop
+        exitwhen index >= AC_RT_PATH_WAYPOINT_COUNT
+        call AC_RT_RouteAppendPoint(AC_RT_PATH_WAYPOINT_X[index], AC_RT_PATH_WAYPOINT_Y[index])
+        set index = index + 1
+    endloop
+endfunction
+
+function AC_RT_RouteTruncatePath takes real maxDistance returns nothing
+    local integer index = 1
+    local integer count = AC_RT_ROUTE_PATH_COUNT
+    local real accumulated = 0.0
+    local real x1
+    local real y1
+    local real x2
+    local real y2
+    local real dx
+    local real dy
+    local real segmentLength
+    local real ratio
+    if count <= 1 or maxDistance <= 0.5 or AC_RT_ROUTE_PATH_LENGTH <= maxDistance + 0.5 then
+        return
+    endif
+    loop
+        exitwhen index >= count
+        set x1 = AC_RT_ROUTE_PATH_X[index - 1]
+        set y1 = AC_RT_ROUTE_PATH_Y[index - 1]
+        set x2 = AC_RT_ROUTE_PATH_X[index]
+        set y2 = AC_RT_ROUTE_PATH_Y[index]
+        set dx = x2 - x1
+        set dy = y2 - y1
+        set segmentLength = SquareRoot(dx * dx + dy * dy)
+        if accumulated + segmentLength >= maxDistance then
+            set ratio = (maxDistance - accumulated) / segmentLength
+            set AC_RT_ROUTE_PATH_X[index] = x1 + dx * ratio
+            set AC_RT_ROUTE_PATH_Y[index] = y1 + dy * ratio
+            set AC_RT_ROUTE_PATH_COUNT = index + 1
+            set AC_RT_ROUTE_PATH_LENGTH = maxDistance
+            return
+        endif
+        set accumulated = accumulated + segmentLength
+        set index = index + 1
+    endloop
+endfunction
+
+function AC_RT_RouteContinuationAngle takes real targetX, real targetY, real fallbackAngle returns real
+    local integer lastIndex = AC_RT_PATH_WAYPOINT_COUNT - 1
+    local integer index
+    local real anchorX
+    local real anchorY
+    local real candidateX
+    local real candidateY
+    local real dx
+    local real dy
+    local real segmentDistance
+    local real accumulated = 0.0
+    local real ratio
+    local real lookbackX
+    local real lookbackY
+    if lastIndex < 1 then
+        return fallbackAngle
+    endif
+    if RAbsBJ(AC_RT_PATH_WAYPOINT_X[lastIndex] - targetX) <= 1.0 and RAbsBJ(AC_RT_PATH_WAYPOINT_Y[lastIndex] - targetY) <= 1.0 then
+        set lastIndex = lastIndex - 1
+    endif
+    if lastIndex < 1 then
+        return fallbackAngle
+    endif
+    set anchorX = AC_RT_PATH_WAYPOINT_X[lastIndex]
+    set anchorY = AC_RT_PATH_WAYPOINT_Y[lastIndex]
+    set index = lastIndex - 1
+    loop
+        exitwhen index < 0
+        set candidateX = AC_RT_PATH_WAYPOINT_X[index]
+        set candidateY = AC_RT_PATH_WAYPOINT_Y[index]
+        set dx = anchorX - candidateX
+        set dy = anchorY - candidateY
+        set segmentDistance = SquareRoot(dx * dx + dy * dy)
+        if segmentDistance > 0.5 and accumulated + segmentDistance >= AC_RT_ROUTE_TANGENT_LOOKBACK then
+            set ratio = (AC_RT_ROUTE_TANGENT_LOOKBACK - accumulated) / segmentDistance
+            set lookbackX = anchorX + (candidateX - anchorX) * ratio
+            set lookbackY = anchorY + (candidateY - anchorY) * ratio
+            return Atan2(targetY - lookbackY, targetX - lookbackX)
+        endif
+        set accumulated = accumulated + segmentDistance
+        set anchorX = candidateX
+        set anchorY = candidateY
+        set index = index - 1
+    endloop
+    return fallbackAngle
+endfunction
+
+function AC_RT_TerrainPointClear takes real x, real y returns boolean
+    return not IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY)
+endfunction
+
+function AC_RT_PathingPointClear takes real x, real y returns boolean
+    if not AC_RT_TerrainPointClear(x, y) then
+        return false
+    endif
+    return not AC_RT_BuildingPointBlocked(x, y)
+endfunction
+
+function AC_RT_PathingGridCellClear takes integer gridX, integer gridY returns boolean
+    local real x = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    local real y = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    return AC_RT_PathingPointClear(x, y)
+endfunction
+
+function AC_RT_PathingSegmentClear takes real x1, real y1, real x2, real y2 returns boolean
+    local real dx = x2 - x1
+    local real dy = y2 - y1
+    local real distance = SquareRoot(dx * dx + dy * dy)
+    local real cellSize = I2R(AC_RT_PATH_CELL_SIZE)
+    local integer gridX
+    local integer gridY
+    local integer endGridX
+    local integer endGridY
+    local integer stepX = 0
+    local integer stepY = 0
+    local integer maxSteps
+    local integer index
+    local real tMaxX = 1000000.0
+    local real tMaxY = 1000000.0
+    local real tDeltaX = 1000000.0
+    local real tDeltaY = 1000000.0
+    if distance <= 0.5 then
+        return AC_RT_PathingPointClear(x1, y1)
+    endif
+    if not AC_RT_PathingPointClear(x2, y2) then
+        return false
+    endif
+    set gridX = AC_RT_PathFloor(x1 / cellSize)
+    set gridY = AC_RT_PathFloor(y1 / cellSize)
+    set endGridX = AC_RT_PathFloor(x2 / cellSize)
+    set endGridY = AC_RT_PathFloor(y2 / cellSize)
+    if dx > 0.0 then
+        set stepX = 1
+        set tMaxX = (I2R((gridX + 1) * AC_RT_PATH_CELL_SIZE) - x1) / dx
+        set tDeltaX = cellSize / dx
+    elseif dx < 0.0 then
+        set stepX = -1
+        set tMaxX = (I2R(gridX * AC_RT_PATH_CELL_SIZE) - x1) / dx
+        set tDeltaX = -cellSize / dx
+    endif
+    if dy > 0.0 then
+        set stepY = 1
+        set tMaxY = (I2R((gridY + 1) * AC_RT_PATH_CELL_SIZE) - y1) / dy
+        set tDeltaY = cellSize / dy
+    elseif dy < 0.0 then
+        set stepY = -1
+        set tMaxY = (I2R(gridY * AC_RT_PATH_CELL_SIZE) - y1) / dy
+        set tDeltaY = -cellSize / dy
+    endif
+    set maxSteps = endGridX - gridX
+    if maxSteps < 0 then
+        set maxSteps = -maxSteps
+    endif
+    set index = endGridY - gridY
+    if index < 0 then
+        set index = -index
+    endif
+    set maxSteps = maxSteps + index + 4
+    set index = 0
+    loop
+        exitwhen index >= maxSteps
+        if gridX == endGridX and gridY == endGridY then
+            return true
+        endif
+        if tMaxX + 0.0001 < tMaxY then
+            set gridX = gridX + stepX
+            set tMaxX = tMaxX + tDeltaX
+        elseif tMaxY + 0.0001 < tMaxX then
+            set gridY = gridY + stepY
+            set tMaxY = tMaxY + tDeltaY
+        else
+            if stepX != 0 and not AC_RT_PathingGridCellClear(gridX + stepX, gridY) then
+                return false
+            endif
+            if stepY != 0 and not AC_RT_PathingGridCellClear(gridX, gridY + stepY) then
+                return false
+            endif
+            set gridX = gridX + stepX
+            set gridY = gridY + stepY
+            set tMaxX = tMaxX + tDeltaX
+            set tMaxY = tMaxY + tDeltaY
+        endif
+        if not AC_RT_PathingGridCellClear(gridX, gridY) then
+            return false
+        endif
+        set index = index + 1
+    endloop
+    return false
+endfunction
+
+function AC_RT_RouteSegmentClear takes real x1, real y1, real x2, real y2 returns boolean
+    if not AC_RT_PathingSegmentClear(x1, y1, x2, y2) then
+        return false
+    endif
+    return AC_RT_TreeSegmentClear(x1, y1, x2, y2)
+endfunction
+
+function AC_RT_RouteSafeLength takes real x1, real y1, real angle, real maxDistance returns real
+    local real dx = Cos(angle) * maxDistance
+    local real dy = Sin(angle) * maxDistance
+    local real low = 0.0
+    local real high = maxDistance
+    local real mid
+    local integer index = 0
+    if maxDistance <= 0.5 then
+        return 0.0
+    endif
+    if AC_RT_RouteSegmentClear(x1, y1, x1 + dx, y1 + dy) then
+        return maxDistance
+    endif
+    loop
+        exitwhen index >= 7
+        set mid = (low + high) * 0.5
+        if AC_RT_RouteSegmentClear(x1, y1, x1 + dx * mid / maxDistance, y1 + dy * mid / maxDistance) then
+            set low = mid
+        else
+            set high = mid
+        endif
+        set index = index + 1
+    endloop
+    return low
+endfunction
+
+function AC_RT_EdgeAngleOffset takes integer index returns real
+    if index == 1 then
+        return 0.5235987756
+    endif
+    if index == 2 then
+        return -0.5235987756
+    endif
+    if index == 3 then
+        return 1.0471975512
+    endif
+    if index == 4 then
+        return -1.0471975512
+    endif
+    if index == 5 then
+        return 1.5707963268
+    endif
+    if index == 6 then
+        return -1.5707963268
+    endif
+    return 0.0
+endfunction
+
+function AC_RT_RouteAppendEdgeContinuation takes real startX, real startY, real startAngle, real remaining returns integer
+    local real currentX = startX
+    local real currentY = startY
+    local real baseAngle = startAngle
+    local real headingOffset = 0.0
+    local real legLength
+    local real candidateAngle
+    local real safeLength
+    local real usableLength
+    local real bestUsable = 0.0
+    local real bestAngle = startAngle
+    local real bestOffset = 0.0
+    local real bestScore = -1000000000.0
+    local real score
+    local real offset
+    local real turnDelta
+    local boolean fullClear
+    local boolean sameHeading
+    local integer candidateIndex
+    local integer bestIndex
+    local integer bestSide
+    local integer lockedSide = 0
+    local integer legs = 0
+    loop
+        exitwhen legs >= AC_RT_EDGE_CONTINUATION_MAX_LEGS or remaining <= AC_RT_EDGE_CONTINUATION_MIN_LEG
+        set legLength = RMinBJ(AC_RT_EDGE_CONTINUATION_LEG_LENGTH, remaining)
+        set bestIndex = -1
+        set bestSide = 0
+        set bestUsable = 0.0
+        set bestOffset = headingOffset
+        set bestScore = -1000000000.0
+        set candidateIndex = 0
+        loop
+            exitwhen candidateIndex >= 7
+            set offset = AC_RT_EdgeAngleOffset(candidateIndex)
+            if lockedSide == 0 or RAbsBJ(offset - headingOffset) <= 0.0001 or (offset > 0.0 and lockedSide > 0 and offset > headingOffset) or (offset < 0.0 and lockedSide < 0 and offset < headingOffset) then
+                set candidateAngle = baseAngle + offset
+                set safeLength = AC_RT_RouteSafeLength(currentX, currentY, candidateAngle, legLength)
+                if safeLength >= legLength then
+                    set usableLength = legLength
+                else
+                    set usableLength = RMaxBJ(0.0, safeLength - AC_RT_EDGE_CONTINUATION_CLEARANCE)
+                endif
+                if usableLength >= AC_RT_EDGE_CONTINUATION_MIN_LEG and usableLength <= remaining then
+                    set fullClear = safeLength >= legLength
+                    set sameHeading = RAbsBJ(offset - headingOffset) <= 0.0001
+                    set turnDelta = RAbsBJ(offset - headingOffset)
+                    set score = usableLength * 100.0 - turnDelta * 100.0
+                    if fullClear then
+                        set score = score + 100000.0
+                    endif
+                    if sameHeading then
+                        set score = score + 200.0
+                    endif
+                    if score > bestScore then
+                        set bestScore = score
+                        set bestUsable = usableLength
+                        set bestAngle = candidateAngle
+                        set bestOffset = offset
+                        set bestIndex = candidateIndex
+                        if offset > 0.0 then
+                            set bestSide = 1
+                        elseif offset < 0.0 then
+                            set bestSide = -1
+                        else
+                            set bestSide = 0
+                        endif
+                    endif
+                endif
+            endif
+            set candidateIndex = candidateIndex + 1
+        endloop
+        if bestIndex < 0 then
+            set AC_RT_PLAN_EXIT_ANGLE = baseAngle + headingOffset
+            return legs
+        endif
+        set currentX = currentX + bestUsable * Cos(bestAngle)
+        set currentY = currentY + bestUsable * Sin(bestAngle)
+        call AC_RT_RouteAppendPoint(currentX, currentY)
+        set remaining = remaining - bestUsable
+        set headingOffset = bestOffset
+        if lockedSide == 0 and bestSide != 0 then
+            set lockedSide = bestSide
+        endif
+        set legs = legs + 1
+    endloop
+    set AC_RT_PLAN_EXIT_ANGLE = baseAngle + headingOffset
+    return legs
+endfunction
+
+function AC_RT_PathSimplifyWaypoints takes integer count returns integer
+    local integer readIndex = 0
+    local integer candidate
+    local integer farthest
+    local integer outCount = 1
+    local real anchorX
+    local real anchorY
+    local real candidateX
+    local real candidateY
+    local real endpointX
+    local real endpointY
+    local real dx
+    local real dy
+    local real segmentDistance
+    local real pathLength = 0.0
+    if count <= 1 then
+        set AC_RT_PATH_LENGTH = 0.0
+        set AC_RT_PATH_WAYPOINT_COUNT = count
+        return count
+    endif
+    set anchorX = AC_RT_PATH_WAYPOINT_X[0]
+    set anchorY = AC_RT_PATH_WAYPOINT_Y[0]
+    loop
+        exitwhen readIndex >= count - 1
+        set farthest = readIndex + 1
+        set endpointX = AC_RT_PATH_WAYPOINT_X[farthest]
+        set endpointY = AC_RT_PATH_WAYPOINT_Y[farthest]
+        set candidate = readIndex + 2
+        loop
+            exitwhen candidate >= count
+            set candidateX = AC_RT_PATH_WAYPOINT_X[candidate]
+            set candidateY = AC_RT_PATH_WAYPOINT_Y[candidate]
+            if AC_RT_RouteSegmentClear(anchorX, anchorY, candidateX, candidateY) then
+                set farthest = candidate
+                set endpointX = candidateX
+                set endpointY = candidateY
+                set candidate = candidate + 1
+            else
+                set candidate = count
+            endif
+        endloop
+        set AC_RT_PATH_WAYPOINT_X[outCount] = endpointX
+        set AC_RT_PATH_WAYPOINT_Y[outCount] = endpointY
+        set dx = endpointX - anchorX
+        set dy = endpointY - anchorY
+        set segmentDistance = SquareRoot(dx * dx + dy * dy)
+        set pathLength = pathLength + segmentDistance
+        set anchorX = endpointX
+        set anchorY = endpointY
+        set readIndex = farthest
+        set outCount = outCount + 1
+    endloop
+    set AC_RT_PATH_LENGTH = pathLength
+    set AC_RT_PATH_WAYPOINT_COUNT = outCount
+    return outCount
+endfunction
+
+function AC_RT_PathAbs takes integer value returns integer
+    if value < 0 then
+        return -value
+    endif
+    return value
+endfunction
+
+function AC_RT_PathIndex takes integer gridX, integer gridY returns integer
+    return (gridY - AC_RT_PATH_MIN_Y) * AC_RT_PATH_WIDTH + (gridX - AC_RT_PATH_MIN_X)
+endfunction
+
+function AC_RT_PathEnsureCell takes integer index returns nothing
+    if AC_RT_PATH_STAMP[index] != AC_RT_PATH_SEARCH_STAMP then
+        set AC_RT_PATH_STAMP[index] = AC_RT_PATH_SEARCH_STAMP
+        set AC_RT_PATH_G[index] = 999999
+        set AC_RT_PATH_PARENT[index] = -1
+        set AC_RT_PATH_STATE[index] = 0
+        set AC_RT_PATH_PASSABLE[index] = -1
+    endif
+endfunction
+
+function AC_RT_PathNextSearchStamp takes nothing returns nothing
+    set AC_RT_PATH_SEARCH_STAMP = AC_RT_PATH_SEARCH_STAMP + 1
+    if AC_RT_PATH_SEARCH_STAMP <= 0 then
+        set AC_RT_PATH_SEARCH_STAMP = 1
+    endif
+endfunction
+
+function AC_RT_PathCellPassable takes integer gridX, integer gridY returns boolean
+    local integer idx
+    local real worldX
+    local real worldY
+    if gridX < AC_RT_PATH_MIN_X or gridX >= AC_RT_PATH_MIN_X + AC_RT_PATH_WIDTH then
+        return false
+    endif
+    if gridY < AC_RT_PATH_MIN_Y or gridY >= AC_RT_PATH_MIN_Y + AC_RT_PATH_HEIGHT then
+        return false
+    endif
+    set idx = AC_RT_PathIndex(gridX, gridY)
+    call AC_RT_PathEnsureCell(idx)
+    if AC_RT_PATH_PASSABLE[idx] >= 0 then
+        return AC_RT_PATH_PASSABLE[idx] == 1
+    endif
+    set worldX = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set worldY = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    if AC_RT_TerrainPointClear(worldX, worldY) and not AC_RT_TreeBlocksPoint(worldX, worldY) and not AC_RT_BuildingPointBlocked(worldX, worldY) then
+        set AC_RT_PATH_PASSABLE[idx] = 1
+        return true
+    endif
+    set AC_RT_PATH_PASSABLE[idx] = 0
+    return false
+endfunction
+
+function AC_RT_PathHeuristic takes integer gridX, integer gridY returns integer
+    local integer dx = AC_RT_PathAbs(AC_RT_PATH_GOAL_X - gridX)
+    local integer dy = AC_RT_PathAbs(AC_RT_PATH_GOAL_Y - gridY)
+    if dx > dy then
+        return 10 * dy + 14 * (dx - dy)
+    endif
+    return 10 * dx + 14 * (dy - dx)
+endfunction
+
+function AC_RT_PathHeapPush takes integer nodeId, integer score returns nothing
+    local integer index
+    local integer parent
+    if AC_RT_PATH_HEAP_SIZE >= AC_RT_PATH_HEAP_CAP then
+        return
+    endif
+    set AC_RT_PATH_HEAP_SIZE = AC_RT_PATH_HEAP_SIZE + 1
+    set index = AC_RT_PATH_HEAP_SIZE
+    loop
+        exitwhen index <= 1
+        set parent = index / 2
+        exitwhen AC_RT_PATH_HEAP_F[parent] <= score
+        set AC_RT_PATH_HEAP_NODE[index] = AC_RT_PATH_HEAP_NODE[parent]
+        set AC_RT_PATH_HEAP_F[index] = AC_RT_PATH_HEAP_F[parent]
+        set index = parent
+    endloop
+    set AC_RT_PATH_HEAP_NODE[index] = nodeId
+    set AC_RT_PATH_HEAP_F[index] = score
+endfunction
+
+function AC_RT_PathHeapPop takes nothing returns integer
+    local integer result = AC_RT_PATH_HEAP_NODE[1]
+    local integer lastNode = AC_RT_PATH_HEAP_NODE[AC_RT_PATH_HEAP_SIZE]
+    local integer lastScore = AC_RT_PATH_HEAP_F[AC_RT_PATH_HEAP_SIZE]
+    local integer index = 1
+    local integer child
+    set AC_RT_PATH_HEAP_SIZE = AC_RT_PATH_HEAP_SIZE - 1
+    if AC_RT_PATH_HEAP_SIZE <= 0 then
+        return result
+    endif
+    loop
+        set child = index * 2
+        exitwhen child > AC_RT_PATH_HEAP_SIZE
+        if child + 1 <= AC_RT_PATH_HEAP_SIZE and AC_RT_PATH_HEAP_F[child + 1] < AC_RT_PATH_HEAP_F[child] then
+            set child = child + 1
+        endif
+        exitwhen AC_RT_PATH_HEAP_F[child] >= lastScore
+        set AC_RT_PATH_HEAP_NODE[index] = AC_RT_PATH_HEAP_NODE[child]
+        set AC_RT_PATH_HEAP_F[index] = AC_RT_PATH_HEAP_F[child]
+        set index = child
+    endloop
+    set AC_RT_PATH_HEAP_NODE[index] = lastNode
+    set AC_RT_PATH_HEAP_F[index] = lastScore
+    return result
+endfunction
+
+function AC_RT_PathBudgetedLimit takes integer requested returns integer
+    if requested > AC_RT_ROUTE_PLAN_NODES_LEFT then
+        return AC_RT_ROUTE_PLAN_NODES_LEFT
+    endif
+    return requested
+endfunction
+
+function AC_RT_PathConsumeNodes takes integer explored returns nothing
+    set AC_RT_ROUTE_PLAN_NODES_LEFT = AC_RT_ROUTE_PLAN_NODES_LEFT - explored
+    if AC_RT_ROUTE_PLAN_NODES_LEFT < 0 then
+        set AC_RT_ROUTE_PLAN_NODES_LEFT = 0
+    endif
+endfunction
+
+function AC_RT_PathFallbackStartNode takes integer startGridX, integer startGridY, real startX, real startY returns integer
+    local integer direction = 0
+    local integer nextX
+    local integer nextY
+    local integer preferredNode = -1
+    local integer fallbackNode = -1
+    local real nextCenterX
+    local real nextCenterY
+    local real nextDistanceSq
+    local real preferredDistanceSq = 999999999.0
+    local real fallbackDistanceSq = 999999999.0
+    loop
+        exitwhen direction >= 8
+        set nextX = startGridX + AC_RT_PATH_DIR_X[direction]
+        set nextY = startGridY + AC_RT_PATH_DIR_Y[direction]
+        if AC_RT_PathCellPassable(nextX, nextY) then
+            set nextCenterX = I2R(nextX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+            set nextCenterY = I2R(nextY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+            set nextDistanceSq = (nextCenterX - startX) * (nextCenterX - startX) + (nextCenterY - startY) * (nextCenterY - startY)
+            if nextDistanceSq < fallbackDistanceSq then
+                set fallbackDistanceSq = nextDistanceSq
+                set fallbackNode = AC_RT_PathIndex(nextX, nextY)
+            endif
+            if not AC_RT_BuildingPointBlocked(nextCenterX, nextCenterY) and nextDistanceSq < preferredDistanceSq then
+                set preferredDistanceSq = nextDistanceSq
+                set preferredNode = AC_RT_PathIndex(nextX, nextY)
+            endif
+        endif
+        set direction = direction + 1
+    endloop
+    if preferredNode >= 0 then
+        return preferredNode
+    endif
+    return fallbackNode
+endfunction
+
+function AC_RT_AStarInitDirections takes nothing returns nothing
+    set AC_RT_PATH_DIR_X[0] = 1
+    set AC_RT_PATH_DIR_Y[0] = 0
+    set AC_RT_PATH_DIR_COST[0] = 10
+    set AC_RT_PATH_DIR_X[1] = 1
+    set AC_RT_PATH_DIR_Y[1] = 1
+    set AC_RT_PATH_DIR_COST[1] = 14
+    set AC_RT_PATH_DIR_X[2] = 0
+    set AC_RT_PATH_DIR_Y[2] = 1
+    set AC_RT_PATH_DIR_COST[2] = 10
+    set AC_RT_PATH_DIR_X[3] = -1
+    set AC_RT_PATH_DIR_Y[3] = 1
+    set AC_RT_PATH_DIR_COST[3] = 14
+    set AC_RT_PATH_DIR_X[4] = -1
+    set AC_RT_PATH_DIR_Y[4] = 0
+    set AC_RT_PATH_DIR_COST[4] = 10
+    set AC_RT_PATH_DIR_X[5] = -1
+    set AC_RT_PATH_DIR_Y[5] = -1
+    set AC_RT_PATH_DIR_COST[5] = 14
+    set AC_RT_PATH_DIR_X[6] = 0
+    set AC_RT_PATH_DIR_Y[6] = -1
+    set AC_RT_PATH_DIR_COST[6] = 10
+    set AC_RT_PATH_DIR_X[7] = 1
+    set AC_RT_PATH_DIR_Y[7] = -1
+    set AC_RT_PATH_DIR_COST[7] = 14
+endfunction
+
+function AC_RT_AStarHeuristic takes integer gridX, integer gridY returns integer
+    return AC_RT_PathHeuristic(gridX, gridY)
+endfunction
+
+function AC_RT_AStarTrackFallback takes integer gridX, integer gridY returns nothing
+    local integer dx = gridX - AC_RT_ASTAR_CLICK_GRID_X
+    local integer dy = gridY - AC_RT_ASTAR_CLICK_GRID_Y
+    local real worldX
+    local real worldY
+    local real clickDx
+    local real clickDy
+    local real distanceSq
+    set worldX = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set worldY = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set clickDx = worldX - AC_RT_ASTAR_CLICK_X
+    set clickDy = worldY - AC_RT_ASTAR_CLICK_Y
+    set distanceSq = clickDx * clickDx + clickDy * clickDy
+    if distanceSq < AC_RT_ASTAR_PARTIAL_DISTANCE_SQ then
+        set AC_RT_ASTAR_PARTIAL_DISTANCE_SQ = distanceSq
+        set AC_RT_ASTAR_PARTIAL_NODE = AC_RT_PathIndex(gridX, gridY)
+    endif
+    if GetTerrainCliffLevel(worldX, worldY) != AC_RT_ASTAR_CLICK_LAYER then
+        return
+    endif
+    if dx * dx + dy * dy > AC_RT_PATH_FALLBACK_GOAL_CELLS * AC_RT_PATH_FALLBACK_GOAL_CELLS then
+        return
+    endif
+    if distanceSq < AC_RT_ASTAR_FALLBACK_DISTANCE then
+        set AC_RT_ASTAR_FALLBACK_DISTANCE = distanceSq
+        set AC_RT_ASTAR_FALLBACK_NODE = AC_RT_PathIndex(gridX, gridY)
+    endif
+endfunction
+
+function AC_RT_AStarFallbackReady takes integer explored returns boolean
+    local real earlyDistance
+    if AC_RT_ASTAR_FALLBACK_NODE < 0 then
+        return false
+    endif
+    set earlyDistance = AC_RT_PATH_FALLBACK_EARLY_DISTANCE
+    if AC_RT_ASTAR_FALLBACK_DISTANCE > earlyDistance * earlyDistance then
+        return false
+    endif
+    if AC_RT_ASTAR_CURRENT_MARGIN >= AC_RT_PATH_RETRY2_BOUND_MARGIN then
+        return explored >= AC_RT_PATH_FALLBACK_EARLY_NODES
+    endif
+    if AC_RT_ASTAR_CURRENT_MARGIN >= AC_RT_PATH_RETRY_BOUND_MARGIN then
+        return explored >= AC_RT_PATH_RETRY_FALLBACK_EARLY_NODES
+    endif
+    return false
+endfunction
+
+function AC_RT_AStarChooseOuterMargin takes integer startGridX, integer startGridY, integer goalGridX, integer goalGridY, integer requested returns integer
+    local integer margin = requested
+    local integer diffX = AC_RT_PathAbs(goalGridX - startGridX)
+    local integer diffY = AC_RT_PathAbs(goalGridY - startGridY)
+    local integer width
+    local integer height
+    loop
+        exitwhen margin < 0
+        set width = diffX + margin * 2 + 1
+        set height = diffY + margin * 2 + 1
+        if width * height <= AC_RT_PATH_MAX_CELLS then
+            return margin
+        endif
+        set margin = margin - 1
+    endloop
+    return -1
+endfunction
+
+function AC_RT_AStarMinGrid takes integer a, integer b returns integer
+    if a < b then
+        return a
+    endif
+    return b
+endfunction
+
+function AC_RT_AStarMaxGrid takes integer a, integer b returns integer
+    if a > b then
+        return a
+    endif
+    return b
+endfunction
+
+function AC_RT_AStarApplyLogicalBounds takes integer startGridX, integer startGridY, integer goalGridX, integer goalGridY, integer margin returns nothing
+    if startGridX < goalGridX then
+        set AC_RT_ASTAR_BOUND_MIN_X = startGridX - margin
+        set AC_RT_ASTAR_BOUND_MAX_X = goalGridX + margin
+    else
+        set AC_RT_ASTAR_BOUND_MIN_X = goalGridX - margin
+        set AC_RT_ASTAR_BOUND_MAX_X = startGridX + margin
+    endif
+    if startGridY < goalGridY then
+        set AC_RT_ASTAR_BOUND_MIN_Y = startGridY - margin
+        set AC_RT_ASTAR_BOUND_MAX_Y = goalGridY + margin
+    else
+        set AC_RT_ASTAR_BOUND_MIN_Y = goalGridY - margin
+        set AC_RT_ASTAR_BOUND_MAX_Y = startGridY + margin
+    endif
+    if AC_RT_ASTAR_BOUND_MIN_X < AC_RT_ASTAR_OUTER_MIN_X then
+        set AC_RT_ASTAR_BOUND_MIN_X = AC_RT_ASTAR_OUTER_MIN_X
+    endif
+    if AC_RT_ASTAR_BOUND_MAX_X > AC_RT_ASTAR_OUTER_MAX_X then
+        set AC_RT_ASTAR_BOUND_MAX_X = AC_RT_ASTAR_OUTER_MAX_X
+    endif
+    if AC_RT_ASTAR_BOUND_MIN_Y < AC_RT_ASTAR_OUTER_MIN_Y then
+        set AC_RT_ASTAR_BOUND_MIN_Y = AC_RT_ASTAR_OUTER_MIN_Y
+    endif
+    if AC_RT_ASTAR_BOUND_MAX_Y > AC_RT_ASTAR_OUTER_MAX_Y then
+        set AC_RT_ASTAR_BOUND_MAX_Y = AC_RT_ASTAR_OUTER_MAX_Y
+    endif
+    set AC_RT_ASTAR_CURRENT_MARGIN = margin
+endfunction
+
+function AC_RT_AStarSelectSnappedGoal takes real targetX, real targetY, integer snapRadius returns boolean
+    local integer centerGridX = AC_RT_PathFloor(targetX / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer centerGridY = AC_RT_PathFloor(targetY / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer targetLayer = GetTerrainCliffLevel(targetX, targetY)
+    local integer offsetX = -snapRadius
+    local integer offsetY
+    local integer gridX
+    local integer gridY
+    local integer layer
+    local integer bestGridX = 0
+    local integer bestGridY = 0
+    local real worldX
+    local real worldY
+    local real dx
+    local real dy
+    local real distanceSq
+    local real bestDistanceSq = 999999999.0
+    local boolean found = false
+    loop
+        exitwhen offsetX > snapRadius
+        set offsetY = -snapRadius
+        loop
+            exitwhen offsetY > snapRadius
+            if offsetX * offsetX + offsetY * offsetY <= snapRadius * snapRadius then
+                set gridX = centerGridX + offsetX
+                set gridY = centerGridY + offsetY
+                if AC_RT_PathCellPassable(gridX, gridY) then
+                    set worldX = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+                    set worldY = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+                    set layer = GetTerrainCliffLevel(worldX, worldY)
+                    if layer == targetLayer then
+                        set dx = worldX - targetX
+                        set dy = worldY - targetY
+                        set distanceSq = dx * dx + dy * dy
+                        if distanceSq < bestDistanceSq then
+                            set bestDistanceSq = distanceSq
+                            set bestGridX = gridX
+                            set bestGridY = gridY
+                            set found = true
+                        endif
+                    endif
+                endif
+            endif
+            set offsetY = offsetY + 1
+        endloop
+        set offsetX = offsetX + 1
+    endloop
+    if not found then
+        return false
+    endif
+    set AC_RT_ASTAR_GOAL_GRID_X = bestGridX
+    set AC_RT_ASTAR_GOAL_GRID_Y = bestGridY
+    set AC_RT_ASTAR_TARGET_X = I2R(bestGridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set AC_RT_ASTAR_TARGET_Y = I2R(bestGridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    return true
+endfunction
+
+function AC_RT_AStarFinishInitialization takes nothing returns nothing
+    local integer goalGridX = AC_RT_ASTAR_GOAL_GRID_X
+    local integer goalGridY = AC_RT_ASTAR_GOAL_GRID_Y
+    local integer startGridX = AC_RT_ASTAR_START_GRID_X
+    local integer startGridY = AC_RT_ASTAR_START_GRID_Y
+    local integer snapRadius = AC_RT_ASTAR_REQUEST_SNAP_RADIUS
+    local integer startNode = -1
+    local integer goalNode
+    call AC_RT_AStarInitDirections()
+    if AC_RT_ASTAR_TARGET_BLOCKED or not AC_RT_PathCellPassable(goalGridX, goalGridY) then
+        if snapRadius <= 0 then
+            set AC_RT_PATH_FAILURE = 3
+            set AC_RT_ASTAR_STATUS = 2
+            return
+        endif
+        if not AC_RT_AStarSelectSnappedGoal(AC_RT_ASTAR_CLICK_X, AC_RT_ASTAR_CLICK_Y, snapRadius) then
+            set AC_RT_PATH_FAILURE = 3
+            set AC_RT_ASTAR_STATUS = 2
+            return
+        endif
+        set goalGridX = AC_RT_ASTAR_GOAL_GRID_X
+        set goalGridY = AC_RT_ASTAR_GOAL_GRID_Y
+        set AC_RT_ASTAR_SNAP_RADIUS = snapRadius
+    endif
+    call AC_RT_AStarApplyLogicalBounds(startGridX, startGridY, goalGridX, goalGridY, AC_RT_PATH_BOUND_MARGIN)
+    set AC_RT_PATH_GOAL_X = goalGridX
+    set AC_RT_PATH_GOAL_Y = goalGridY
+    set goalNode = AC_RT_PathIndex(goalGridX, goalGridY)
+    call AC_RT_PathEnsureCell(goalNode)
+    if AC_RT_PathCellPassable(startGridX, startGridY) then
+        set startNode = AC_RT_PathIndex(startGridX, startGridY)
+    else
+        set startNode = AC_RT_PathFallbackStartNode(startGridX, startGridY, AC_RT_ASTAR_START_X, AC_RT_ASTAR_START_Y)
+    endif
+    if startNode < 0 then
+        set AC_RT_PATH_FAILURE = 4
+        set AC_RT_ASTAR_STATUS = 2
+        return
+    endif
+    call AC_RT_PathEnsureCell(startNode)
+    set AC_RT_ASTAR_START_NODE = startNode
+    set AC_RT_ASTAR_GOAL_NODE = goalNode
+    set AC_RT_PATH_HEAP_SIZE = 0
+    set AC_RT_PATH_G[startNode] = 0
+    set AC_RT_PATH_PARENT[startNode] = -1
+    set AC_RT_PATH_STATE[startNode] = 1
+    call AC_RT_PathHeapPush(startNode, AC_RT_AStarHeuristic(startGridX, startGridY))
+    set AC_RT_ASTAR_STATUS = 0
+endfunction
+
+function AC_RT_AStarBeginExact takes real startX, real startY, real targetX, real targetY, integer boundMargin, integer snapRadius, integer maxNodes returns nothing
+    local integer startGridX = AC_RT_PathFloor(startX / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer startGridY = AC_RT_PathFloor(startY / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer goalGridX = AC_RT_PathFloor(targetX / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer goalGridY = AC_RT_PathFloor(targetY / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer outerRequest
+    local integer outerMargin
+    local real segmentDistance
+    local boolean targetTerrainBlocked
+    if boundMargin < AC_RT_PATH_BOUND_MARGIN then
+        set boundMargin = AC_RT_PATH_BOUND_MARGIN
+    endif
+    set outerRequest = boundMargin
+    if snapRadius > outerRequest then
+        set outerRequest = snapRadius
+    endif
+    if AC_RT_PATH_RETRY2_BOUND_MARGIN > outerRequest then
+        set outerRequest = AC_RT_PATH_RETRY2_BOUND_MARGIN
+    endif
+    set outerMargin = AC_RT_AStarChooseOuterMargin(startGridX, startGridY, goalGridX, goalGridY, outerRequest)
+    if outerMargin < 0 then
+        set AC_RT_PATH_FAILURE = 2
+        set AC_RT_ASTAR_STATUS = 2
+        return
+    endif
+    set AC_RT_ASTAR_OUTER_MARGIN = outerMargin
+    set AC_RT_ASTAR_OUTER_MIN_X = AC_RT_AStarMinGrid(startGridX, goalGridX) - outerMargin
+    set AC_RT_ASTAR_OUTER_MAX_X = AC_RT_AStarMaxGrid(startGridX, goalGridX) + outerMargin
+    set AC_RT_ASTAR_OUTER_MIN_Y = AC_RT_AStarMinGrid(startGridY, goalGridY) - outerMargin
+    set AC_RT_ASTAR_OUTER_MAX_Y = AC_RT_AStarMaxGrid(startGridY, goalGridY) + outerMargin
+    set AC_RT_PATH_MIN_X = AC_RT_ASTAR_OUTER_MIN_X
+    set AC_RT_PATH_MIN_Y = AC_RT_ASTAR_OUTER_MIN_Y
+    set AC_RT_PATH_WIDTH = AC_RT_ASTAR_OUTER_MAX_X - AC_RT_ASTAR_OUTER_MIN_X + 1
+    set AC_RT_PATH_HEIGHT = AC_RT_ASTAR_OUTER_MAX_Y - AC_RT_ASTAR_OUTER_MIN_Y + 1
+    if AC_RT_PATH_WIDTH * AC_RT_PATH_HEIGHT > AC_RT_PATH_MAX_CELLS then
+        set AC_RT_PATH_FAILURE = 2
+        set AC_RT_ASTAR_STATUS = 2
+        return
+    endif
+    call AC_RT_PathNextSearchStamp()
+    set AC_RT_ASTAR_STATUS = 0
+    set AC_RT_ASTAR_EXPLORED = 0
+    set AC_RT_ASTAR_MAX_NODES = maxNodes
+    set AC_RT_ASTAR_EXPANSION_COUNT = 0
+    set AC_RT_ASTAR_START_X = startX
+    set AC_RT_ASTAR_START_Y = startY
+    set AC_RT_ASTAR_TARGET_X = targetX
+    set AC_RT_ASTAR_TARGET_Y = targetY
+    set AC_RT_ASTAR_START_GRID_X = startGridX
+    set AC_RT_ASTAR_START_GRID_Y = startGridY
+    set AC_RT_ASTAR_CLICK_X = targetX
+    set AC_RT_ASTAR_CLICK_Y = targetY
+    set AC_RT_ASTAR_CLICK_GRID_X = goalGridX
+    set AC_RT_ASTAR_CLICK_GRID_Y = goalGridY
+    set AC_RT_ASTAR_CLICK_LAYER = GetTerrainCliffLevel(targetX, targetY)
+    set AC_RT_ASTAR_FALLBACK_DISTANCE = 999999999.0
+    set AC_RT_ASTAR_FALLBACK_NODE = -1
+    set AC_RT_ASTAR_PARTIAL_DISTANCE_SQ = 999999999.0
+    set AC_RT_ASTAR_PARTIAL_NODE = -1
+    set AC_RT_ASTAR_START_CLICK_DISTANCE = SquareRoot((targetX - startX) * (targetX - startX) + (targetY - startY) * (targetY - startY))
+    set AC_RT_ASTAR_GOAL_GRID_X = goalGridX
+    set AC_RT_ASTAR_GOAL_GRID_Y = goalGridY
+    set AC_RT_ASTAR_SNAP_RADIUS = 0
+    set AC_RT_ASTAR_REQUEST_SNAP_RADIUS = snapRadius
+    set AC_RT_ASTAR_START_NODE = -1
+    set AC_RT_ASTAR_GOAL_NODE = -1
+    set AC_RT_PATH_FAILURE = 0
+    set AC_RT_PATH_EXPLORED = 0
+    set AC_RT_PATH_LENGTH = 0.0
+    set AC_RT_PATH_WAYPOINT_COUNT = 0
+    set AC_RT_PLAN_OWNER = 1
+    set targetTerrainBlocked = IsTerrainPathable(targetX, targetY, PATHING_TYPE_WALKABILITY)
+    set AC_RT_ASTAR_TARGET_BLOCKED = targetTerrainBlocked
+    set segmentDistance = SquareRoot((targetX - startX) * (targetX - startX) + (targetY - startY) * (targetY - startY))
+    if not targetTerrainBlocked and AC_RT_RouteSegmentClear(startX, startY, targetX, targetY) then
+        set AC_RT_PATH_MIN_X = startGridX
+        set AC_RT_PATH_MIN_Y = startGridY
+        set AC_RT_PATH_WIDTH = 1
+        set AC_RT_PATH_HEIGHT = 1
+        set AC_RT_PATH_LENGTH = segmentDistance
+        set AC_RT_PATH_WAYPOINT_X[0] = startX
+        set AC_RT_PATH_WAYPOINT_Y[0] = startY
+        if segmentDistance > 0.5 then
+            set AC_RT_PATH_WAYPOINT_X[1] = targetX
+            set AC_RT_PATH_WAYPOINT_Y[1] = targetY
+            set AC_RT_PATH_WAYPOINT_COUNT = 2
+        else
+            set AC_RT_PATH_WAYPOINT_COUNT = 1
+        endif
+        set AC_RT_ASTAR_STATUS = 1
+        return
+    endif
+    call AC_RT_AStarFinishInitialization()
+endfunction
+
+function AC_RT_AStarNeighborPassable takes integer gridX, integer gridY returns boolean
+    if gridX < AC_RT_ASTAR_BOUND_MIN_X or gridX > AC_RT_ASTAR_BOUND_MAX_X or gridY < AC_RT_ASTAR_BOUND_MIN_Y or gridY > AC_RT_ASTAR_BOUND_MAX_Y then
+        return false
+    endif
+    return AC_RT_PathCellPassable(gridX, gridY)
+endfunction
+
+function AC_RT_AStarRelaxNeighbors takes integer current, integer currentX, integer currentY returns nothing
+    local integer direction = 0
+    local integer dirX
+    local integer dirY
+    local integer dirCost
+    local integer nextX
+    local integer nextY
+    local integer nextIndex
+    local integer tentative
+    local boolean passEast = AC_RT_AStarNeighborPassable(currentX + 1, currentY)
+    local boolean passWest = AC_RT_AStarNeighborPassable(currentX - 1, currentY)
+    local boolean passNorth = AC_RT_AStarNeighborPassable(currentX, currentY + 1)
+    local boolean passSouth = AC_RT_AStarNeighborPassable(currentX, currentY - 1)
+    local boolean neighborPassable
+    local boolean cornerBlocked
+    loop
+        exitwhen direction >= 8
+        set dirX = AC_RT_PATH_DIR_X[direction]
+        set dirY = AC_RT_PATH_DIR_Y[direction]
+        set dirCost = AC_RT_PATH_DIR_COST[direction]
+        set nextX = currentX + dirX
+        set nextY = currentY + dirY
+        if direction == 0 then
+            set neighborPassable = passEast
+        elseif direction == 2 then
+            set neighborPassable = passNorth
+        elseif direction == 4 then
+            set neighborPassable = passWest
+        elseif direction == 6 then
+            set neighborPassable = passSouth
+        else
+            set neighborPassable = AC_RT_AStarNeighborPassable(nextX, nextY)
+        endif
+        if neighborPassable then
+            set cornerBlocked = false
+            if dirCost == 14 then
+                if direction == 1 then
+                    set cornerBlocked = not passEast or not passNorth
+                elseif direction == 3 then
+                    set cornerBlocked = not passWest or not passNorth
+                elseif direction == 5 then
+                    set cornerBlocked = not passWest or not passSouth
+                else
+                    set cornerBlocked = not passEast or not passSouth
+                endif
+            endif
+            if not cornerBlocked then
+                set nextIndex = AC_RT_PathIndex(nextX, nextY)
+                call AC_RT_PathEnsureCell(nextIndex)
+                set tentative = AC_RT_PATH_G[current] + dirCost
+                if AC_RT_PATH_STATE[nextIndex] != 2 and tentative < AC_RT_PATH_G[nextIndex] then
+                    set AC_RT_PATH_G[nextIndex] = tentative
+                    set AC_RT_PATH_PARENT[nextIndex] = current
+                    set AC_RT_PATH_STATE[nextIndex] = 1
+                    call AC_RT_PathHeapPush(nextIndex, tentative + AC_RT_AStarHeuristic(nextX, nextY))
+                endif
+            endif
+        endif
+        set direction = direction + 1
+    endloop
+endfunction
+
+function AC_RT_AStarExpandBounds takes nothing returns boolean
+    local integer oldMinX = AC_RT_ASTAR_BOUND_MIN_X
+    local integer oldMaxX = AC_RT_ASTAR_BOUND_MAX_X
+    local integer oldMinY = AC_RT_ASTAR_BOUND_MIN_Y
+    local integer oldMaxY = AC_RT_ASTAR_BOUND_MAX_Y
+    local integer newMinX = oldMinX
+    local integer newMaxX = oldMaxX
+    local integer newMinY = oldMinY
+    local integer newMaxY = oldMaxY
+    local integer x
+    local integer y
+    local integer index
+    local boolean expanded = false
+    if oldMinX > AC_RT_ASTAR_OUTER_MIN_X then
+        set newMinX = AC_RT_AStarMaxGrid(oldMinX - AC_RT_PATH_BOUND_MARGIN, AC_RT_ASTAR_OUTER_MIN_X)
+        set expanded = true
+    endif
+    if oldMaxX < AC_RT_ASTAR_OUTER_MAX_X then
+        set newMaxX = AC_RT_AStarMinGrid(oldMaxX + AC_RT_PATH_BOUND_MARGIN, AC_RT_ASTAR_OUTER_MAX_X)
+        set expanded = true
+    endif
+    if oldMinY > AC_RT_ASTAR_OUTER_MIN_Y then
+        set newMinY = AC_RT_AStarMaxGrid(oldMinY - AC_RT_PATH_BOUND_MARGIN, AC_RT_ASTAR_OUTER_MIN_Y)
+        set expanded = true
+    endif
+    if oldMaxY < AC_RT_ASTAR_OUTER_MAX_Y then
+        set newMaxY = AC_RT_AStarMinGrid(oldMaxY + AC_RT_PATH_BOUND_MARGIN, AC_RT_ASTAR_OUTER_MAX_Y)
+        set expanded = true
+    endif
+    if not expanded then
+        return false
+    endif
+    set AC_RT_ASTAR_BOUND_MIN_X = newMinX
+    set AC_RT_ASTAR_BOUND_MAX_X = newMaxX
+    set AC_RT_ASTAR_BOUND_MIN_Y = newMinY
+    set AC_RT_ASTAR_BOUND_MAX_Y = newMaxY
+    if AC_RT_ASTAR_CURRENT_MARGIN + AC_RT_PATH_BOUND_MARGIN > AC_RT_ASTAR_OUTER_MARGIN then
+        set AC_RT_ASTAR_CURRENT_MARGIN = AC_RT_ASTAR_OUTER_MARGIN
+    else
+        set AC_RT_ASTAR_CURRENT_MARGIN = AC_RT_ASTAR_CURRENT_MARGIN + AC_RT_PATH_BOUND_MARGIN
+    endif
+    set AC_RT_ASTAR_EXPANSION_COUNT = AC_RT_ASTAR_EXPANSION_COUNT + 1
+    set x = oldMinX
+    loop
+        exitwhen x > oldMaxX
+        set index = AC_RT_PathIndex(x, oldMinY)
+        call AC_RT_PathEnsureCell(index)
+        if AC_RT_PATH_STATE[index] == 2 then
+            call AC_RT_AStarRelaxNeighbors(index, x, oldMinY)
+        endif
+        if oldMaxY != oldMinY then
+            set index = AC_RT_PathIndex(x, oldMaxY)
+            call AC_RT_PathEnsureCell(index)
+            if AC_RT_PATH_STATE[index] == 2 then
+                call AC_RT_AStarRelaxNeighbors(index, x, oldMaxY)
+            endif
+        endif
+        set x = x + 1
+    endloop
+    set y = oldMinY + 1
+    loop
+        exitwhen y >= oldMaxY
+        set index = AC_RT_PathIndex(oldMinX, y)
+        call AC_RT_PathEnsureCell(index)
+        if AC_RT_PATH_STATE[index] == 2 then
+            call AC_RT_AStarRelaxNeighbors(index, oldMinX, y)
+        endif
+        if oldMaxX != oldMinX then
+            set index = AC_RT_PathIndex(oldMaxX, y)
+            call AC_RT_PathEnsureCell(index)
+            if AC_RT_PATH_STATE[index] == 2 then
+                call AC_RT_AStarRelaxNeighbors(index, oldMaxX, y)
+            endif
+        endif
+        set y = y + 1
+    endloop
+    call AC_RT_LogRoute("event=BOUND_EXPAND margin=" + I2S(AC_RT_ASTAR_CURRENT_MARGIN) + " grid=" + I2S(newMinX) + "," + I2S(newMinY) + " " + I2S(newMaxX - newMinX + 1) + "x" + I2S(newMaxY - newMinY + 1) + " explored=" + I2S(AC_RT_ASTAR_EXPLORED))
+    return true
+endfunction
+
+function AC_RT_AStarStepExact takes integer sliceNodes returns integer
+    local integer steps = 0
+    local integer explored = AC_RT_ASTAR_EXPLORED
+    local integer current
+    local integer currentX
+    local integer currentY
+    local boolean found = false
+    if AC_RT_ASTAR_STATUS != 0 then
+        return AC_RT_ASTAR_STATUS
+    endif
+    loop
+        exitwhen steps >= sliceNodes or AC_RT_PATH_HEAP_SIZE <= 0 or explored >= AC_RT_ASTAR_MAX_NODES or found
+        set current = AC_RT_PathHeapPop()
+        set steps = steps + 1
+        call AC_RT_PathEnsureCell(current)
+        if AC_RT_PATH_STATE[current] != 2 then
+            set AC_RT_PATH_STATE[current] = 2
+            set currentX = ModuloInteger(current, AC_RT_PATH_WIDTH) + AC_RT_PATH_MIN_X
+            set currentY = current / AC_RT_PATH_WIDTH + AC_RT_PATH_MIN_Y
+            call AC_RT_AStarTrackFallback(currentX, currentY)
+            if current == AC_RT_ASTAR_GOAL_NODE then
+                set found = true
+            else
+                set explored = explored + 1
+                call AC_RT_AStarRelaxNeighbors(current, currentX, currentY)
+            endif
+        endif
+    endloop
+    set AC_RT_ASTAR_EXPLORED = explored
+    set AC_RT_PATH_EXPLORED = explored
+    if found then
+        set AC_RT_ASTAR_STATUS = 3
+        return 3
+    endif
+    if AC_RT_AStarFallbackReady(explored) then
+        set AC_RT_ASTAR_STATUS = 4
+        return 4
+    endif
+    if AC_RT_PATH_HEAP_SIZE <= 0 and explored < AC_RT_ASTAR_MAX_NODES and AC_RT_AStarExpandBounds() then
+        return 0
+    endif
+    if AC_RT_PATH_HEAP_SIZE <= 0 or explored >= AC_RT_ASTAR_MAX_NODES then
+        if explored >= AC_RT_ASTAR_MAX_NODES then
+            set AC_RT_PATH_FAILURE = 9
+        else
+            set AC_RT_PATH_FAILURE = 5
+        endif
+        set AC_RT_ASTAR_STATUS = 2
+        return 2
+    endif
+    return 0
+endfunction
+
+function AC_RT_AStarFinalizeExact takes nothing returns integer
+    local integer current = AC_RT_ASTAR_GOAL_NODE
+    local integer count = 0
+    local integer index
+    local integer swapX
+    local integer swapY
+    local integer compCount
+    local integer prevDx
+    local integer prevDy
+    local integer nextDx
+    local integer nextDy
+    local integer waypointCount = 0
+    local real lastWaypointX
+    local real lastWaypointY
+    local real candidateWaypointX
+    local real candidateWaypointY
+    local real segmentDistance
+    if AC_RT_ASTAR_STATUS != 3 then
+        set AC_RT_ASTAR_STATUS = 2
+        return 0
+    endif
+    loop
+        exitwhen current < 0 or count >= AC_RT_ASTAR_MAX_NODES
+        call AC_RT_PathEnsureCell(current)
+        set AC_RT_PATH_RESULT_X[count] = ModuloInteger(current, AC_RT_PATH_WIDTH) + AC_RT_PATH_MIN_X
+        set AC_RT_PATH_RESULT_Y[count] = current / AC_RT_PATH_WIDTH + AC_RT_PATH_MIN_Y
+        set current = AC_RT_PATH_PARENT[current]
+        set count = count + 1
+    endloop
+    if count <= 0 then
+        set AC_RT_PATH_FAILURE = 6
+        set AC_RT_ASTAR_STATUS = 2
+        return 0
+    endif
+    set index = 0
+    set current = count - 1
+    loop
+        exitwhen index >= current
+        set swapX = AC_RT_PATH_RESULT_X[index]
+        set swapY = AC_RT_PATH_RESULT_Y[index]
+        set AC_RT_PATH_RESULT_X[index] = AC_RT_PATH_RESULT_X[current]
+        set AC_RT_PATH_RESULT_Y[index] = AC_RT_PATH_RESULT_Y[current]
+        set AC_RT_PATH_RESULT_X[current] = swapX
+        set AC_RT_PATH_RESULT_Y[current] = swapY
+        set index = index + 1
+        set current = current - 1
+    endloop
+    set compCount = 0
+    set AC_RT_PATH_COMP_X[compCount] = AC_RT_PATH_RESULT_X[0]
+    set AC_RT_PATH_COMP_Y[compCount] = AC_RT_PATH_RESULT_Y[0]
+    set compCount = compCount + 1
+    set index = 1
+    loop
+        exitwhen index >= count - 1
+        set prevDx = AC_RT_PATH_RESULT_X[index] - AC_RT_PATH_RESULT_X[index - 1]
+        set prevDy = AC_RT_PATH_RESULT_Y[index] - AC_RT_PATH_RESULT_Y[index - 1]
+        set nextDx = AC_RT_PATH_RESULT_X[index + 1] - AC_RT_PATH_RESULT_X[index]
+        set nextDy = AC_RT_PATH_RESULT_Y[index + 1] - AC_RT_PATH_RESULT_Y[index]
+        if prevDx != nextDx or prevDy != nextDy then
+            set AC_RT_PATH_COMP_X[compCount] = AC_RT_PATH_RESULT_X[index]
+            set AC_RT_PATH_COMP_Y[compCount] = AC_RT_PATH_RESULT_Y[index]
+            set compCount = compCount + 1
+        endif
+        set index = index + 1
+    endloop
+    if count > 1 then
+        set AC_RT_PATH_COMP_X[compCount] = AC_RT_PATH_RESULT_X[count - 1]
+        set AC_RT_PATH_COMP_Y[compCount] = AC_RT_PATH_RESULT_Y[count - 1]
+        set compCount = compCount + 1
+    endif
+    set waypointCount = 0
+    set AC_RT_PATH_LENGTH = 0.0
+    set lastWaypointX = AC_RT_ASTAR_START_X
+    set lastWaypointY = AC_RT_ASTAR_START_Y
+    set AC_RT_PATH_WAYPOINT_X[waypointCount] = AC_RT_ASTAR_START_X
+    set AC_RT_PATH_WAYPOINT_Y[waypointCount] = AC_RT_ASTAR_START_Y
+    set waypointCount = waypointCount + 1
+    set index = 0
+    loop
+        exitwhen index >= compCount
+        set candidateWaypointX = I2R(AC_RT_PATH_COMP_X[index] * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+        set candidateWaypointY = I2R(AC_RT_PATH_COMP_Y[index] * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+        set segmentDistance = SquareRoot((candidateWaypointX - lastWaypointX) * (candidateWaypointX - lastWaypointX) + (candidateWaypointY - lastWaypointY) * (candidateWaypointY - lastWaypointY))
+        if segmentDistance > 0.5 then
+            set AC_RT_PATH_WAYPOINT_X[waypointCount] = candidateWaypointX
+            set AC_RT_PATH_WAYPOINT_Y[waypointCount] = candidateWaypointY
+            set waypointCount = waypointCount + 1
+            set AC_RT_PATH_LENGTH = AC_RT_PATH_LENGTH + segmentDistance
+            set lastWaypointX = candidateWaypointX
+            set lastWaypointY = candidateWaypointY
+        endif
+        set index = index + 1
+    endloop
+    if RAbsBJ(AC_RT_ASTAR_TARGET_X - lastWaypointX) > 1.0 or RAbsBJ(AC_RT_ASTAR_TARGET_Y - lastWaypointY) > 1.0 then
+        set segmentDistance = SquareRoot((AC_RT_ASTAR_TARGET_X - lastWaypointX) * (AC_RT_ASTAR_TARGET_X - lastWaypointX) + (AC_RT_ASTAR_TARGET_Y - lastWaypointY) * (AC_RT_ASTAR_TARGET_Y - lastWaypointY))
+        set AC_RT_PATH_WAYPOINT_X[waypointCount] = AC_RT_ASTAR_TARGET_X
+        set AC_RT_PATH_WAYPOINT_Y[waypointCount] = AC_RT_ASTAR_TARGET_Y
+        set waypointCount = waypointCount + 1
+        set AC_RT_PATH_LENGTH = AC_RT_PATH_LENGTH + segmentDistance
+    endif
+    set AC_RT_PATH_FAILURE = 0
+    set waypointCount = AC_RT_PathSimplifyWaypoints(waypointCount)
+    set AC_RT_ASTAR_STATUS = 1
+    return waypointCount
+endfunction
+
+function AC_RT_AStarUseReachableFallback takes nothing returns integer
+    local integer fallbackNode = AC_RT_ASTAR_FALLBACK_NODE
+    local integer gridX
+    local integer gridY
+    if fallbackNode < 0 then
+        return 0
+    endif
+    set gridX = ModuloInteger(fallbackNode, AC_RT_PATH_WIDTH) + AC_RT_PATH_MIN_X
+    set gridY = fallbackNode / AC_RT_PATH_WIDTH + AC_RT_PATH_MIN_Y
+    set AC_RT_ASTAR_GOAL_GRID_X = gridX
+    set AC_RT_ASTAR_GOAL_GRID_Y = gridY
+    set AC_RT_ASTAR_TARGET_X = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set AC_RT_ASTAR_TARGET_Y = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set AC_RT_ASTAR_GOAL_NODE = fallbackNode
+    set AC_RT_ASTAR_STATUS = 3
+    return AC_RT_AStarFinalizeExact()
+endfunction
+
+function AC_RT_AStarCurrentPartialGain takes nothing returns real
+    local real remainingDistance
+    local real gain
+    if AC_RT_ASTAR_PARTIAL_NODE < 0 or AC_RT_ASTAR_START_CLICK_DISTANCE <= 0.5 then
+        return 0.0
+    endif
+    set remainingDistance = SquareRoot(AC_RT_ASTAR_PARTIAL_DISTANCE_SQ)
+    set gain = AC_RT_ASTAR_START_CLICK_DISTANCE - remainingDistance
+    if gain < 0.0 then
+        return 0.0
+    endif
+    return gain
+endfunction
+
+function AC_RT_RoutePersistCurrentPartial takes nothing returns boolean
+    local integer partialNode = AC_RT_ASTAR_PARTIAL_NODE
+    local integer gridX
+    local integer gridY
+    local integer count
+    local real gain = AC_RT_AStarCurrentPartialGain()
+    if partialNode < 0 or gain <= AC_RT_PLAN_BEST_PARTIAL_GAIN + 0.5 then
+        return false
+    endif
+    set gridX = ModuloInteger(partialNode, AC_RT_PATH_WIDTH) + AC_RT_PATH_MIN_X
+    set gridY = partialNode / AC_RT_PATH_WIDTH + AC_RT_PATH_MIN_Y
+    set AC_RT_ASTAR_GOAL_GRID_X = gridX
+    set AC_RT_ASTAR_GOAL_GRID_Y = gridY
+    set AC_RT_ASTAR_TARGET_X = I2R(gridX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set AC_RT_ASTAR_TARGET_Y = I2R(gridY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+    set AC_RT_ASTAR_GOAL_NODE = partialNode
+    set AC_RT_ASTAR_STATUS = 3
+    set count = AC_RT_AStarFinalizeExact()
+    if count <= 1 then
+        return false
+    endif
+    call AC_RT_RouteResetPath()
+    call AC_RT_RouteAppendPlan()
+    if AC_RT_ROUTE_PATH_COUNT <= 1 then
+        return false
+    endif
+    set AC_RT_PLAN_BEST_PARTIAL_GAIN = gain
+    return true
+endfunction
+
+function AC_RT_RoutePlanBestPartialGain takes nothing returns real
+    local real currentGain = AC_RT_AStarCurrentPartialGain()
+    return RMaxBJ(currentGain, AC_RT_PLAN_BEST_PARTIAL_GAIN)
+endfunction
+
+function AC_RT_RoutePrepareBestPartialFallback takes timer job, string reason returns boolean
+    local integer timerId = GetHandleId(job)
+    local real chargeDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 7)
+    local real clickX = LoadReal(AC_RT_CHARGE_HT, timerId, 30)
+    local real clickY = LoadReal(AC_RT_CHARGE_HT, timerId, 31)
+    local real lastX
+    local real lastY
+    local real firstX
+    local real firstY
+    local real dx
+    local real dy
+    local real distance
+    local real firstAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 33)
+    local real lastAngle = firstAngle
+    local real targetAngle = firstAngle
+    local integer index
+    local boolean pathToTarget = false
+    if AC_RT_ASTAR_STATUS == 0 then
+        return false
+    endif
+    call AC_RT_RoutePersistCurrentPartial()
+    if AC_RT_PLAN_BEST_PARTIAL_GAIN < AC_RT_PATH_PARTIAL_MIN_GAIN or AC_RT_ROUTE_PATH_COUNT <= 1 then
+        return false
+    endif
+    call AC_RT_RouteTruncatePath(chargeDistance)
+    if AC_RT_ROUTE_PATH_COUNT <= 1 then
+        return false
+    endif
+    set lastX = AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1]
+    set lastY = AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1]
+    set dx = clickX - lastX
+    set dy = clickY - lastY
+    set distance = SquareRoot(dx * dx + dy * dy)
+    if distance <= 0.5 then
+        set pathToTarget = true
+    elseif AC_RT_ROUTE_PATH_LENGTH + distance <= chargeDistance + 0.5 and AC_RT_RouteSegmentClear(lastX, lastY, clickX, clickY) then
+        call AC_RT_RouteAppendPoint(clickX, clickY)
+        set pathToTarget = true
+    endif
+    set index = 0
+    loop
+        exitwhen index >= AC_RT_ROUTE_PATH_COUNT
+        set AC_RT_PATH_WAYPOINT_X[index] = AC_RT_ROUTE_PATH_X[index]
+        set AC_RT_PATH_WAYPOINT_Y[index] = AC_RT_ROUTE_PATH_Y[index]
+        set index = index + 1
+    endloop
+    set AC_RT_PATH_WAYPOINT_COUNT = AC_RT_ROUTE_PATH_COUNT
+    set AC_RT_PATH_LENGTH = AC_RT_ROUTE_PATH_LENGTH
+    if AC_RT_ROUTE_PATH_COUNT > 1 then
+        set firstX = AC_RT_ROUTE_PATH_X[1]
+        set firstY = AC_RT_ROUTE_PATH_Y[1]
+        set dx = firstX - AC_RT_PLAN_START_X
+        set dy = firstY - AC_RT_PLAN_START_Y
+        if dx * dx + dy * dy > 0.25 then
+            set firstAngle = Atan2(dy, dx)
+        endif
+        set dx = AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1] - AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 2]
+        set dy = AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1] - AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 2]
+        if dx * dx + dy * dy > 0.25 then
+            set lastAngle = Atan2(dy, dx)
+        endif
+    endif
+    set dx = AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1] - AC_RT_PLAN_START_X
+    set dy = AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1] - AC_RT_PLAN_START_Y
+    if dx * dx + dy * dy > 0.25 then
+        set targetAngle = Atan2(dy, dx)
+    endif
+    set AC_RT_PLAN_PATH_COUNT = AC_RT_ROUTE_PATH_COUNT
+    set AC_RT_PLAN_PATH_LENGTH = AC_RT_ROUTE_PATH_LENGTH
+    set AC_RT_PLAN_TARGET_X = AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1]
+    set AC_RT_PLAN_TARGET_Y = AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1]
+    set AC_RT_PLAN_PATH_TO_TARGET = pathToTarget
+    set AC_RT_PLAN_PASSED_TARGET = pathToTarget
+    set AC_RT_PLAN_ANGLE = targetAngle
+    set AC_RT_PLAN_EXIT_ANGLE = lastAngle
+    set AC_RT_PLAN_INITIAL_FACING = firstAngle
+    set AC_RT_PLAN_DIRECTION_X = Cos(targetAngle)
+    set AC_RT_PLAN_DIRECTION_Y = Sin(targetAngle)
+    set AC_RT_PLAN_SEARCH_RESULT = AC_RT_ROUTE_PATH_COUNT
+    set AC_RT_ROUTE_REMAINING_AFTER_B = RMaxBJ(0.0, chargeDistance - AC_RT_ROUTE_PATH_LENGTH)
+    set AC_RT_ROUTE_CONTINUATION_MODE = AC_RT_ROUTE_CONTINUATION_PARTIAL
+    set AC_RT_ROUTE_PLAN_NODES_LEFT = 0
+    set AC_RT_PATH_FAILURE = 0
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 33, firstAngle)
+    call AC_RT_LogRoute("event=PARTIAL reason=" + reason + " gain=" + R2S(AC_RT_PLAN_BEST_PARTIAL_GAIN) + " distance=" + R2S(AC_RT_ROUTE_PATH_LENGTH) + " waypoints=" + I2S(AC_RT_ROUTE_PATH_COUNT) + " target=" + R2S(AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1]) + "," + R2S(AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1]) + " direct=" + AC_RT_DebugBool(pathToTarget))
+    return true
+endfunction
+
+function AC_RT_RoutePlanShouldExtend takes integer timerId, integer stage returns boolean
+    local real bestGain = AC_RT_RoutePlanBestPartialGain()
+    local real softGain = LoadReal(AC_RT_CHARGE_HT, timerId, 47)
+    local real remainingDistance
+    if AC_RT_ASTAR_STATUS == 1 or AC_RT_ASTAR_STATUS == 3 or AC_RT_ASTAR_STATUS == 4 then
+        return true
+    endif
+    if AC_RT_ASTAR_STATUS == 0 and AC_RT_ASTAR_EXPLORED > 0 and stage < 2 then
+        return true
+    endif
+    if stage <= 0 then
+        if AC_RT_ASTAR_START_CLICK_DISTANCE <= 0.5 then
+            return false
+        endif
+        set remainingDistance = AC_RT_ASTAR_START_CLICK_DISTANCE - bestGain
+        return bestGain >= AC_RT_PATH_PARTIAL_EXTEND_MIN_GAIN and remainingDistance <= AC_RT_ASTAR_START_CLICK_DISTANCE * AC_RT_PATH_PARTIAL_EXTEND_RATIO
+    endif
+    if stage == 1 then
+        return bestGain >= softGain + AC_RT_PATH_PARTIAL_EXTEND_NEXT_GAIN
+    endif
+    return false
+endfunction
+
+function AC_RT_PathFrontierPlan takes real startX, real startY, real dirX, real dirY, real budget, integer maxNodes returns integer
+    local integer startGridX = AC_RT_PathFloor(startX / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer startGridY = AC_RT_PathFloor(startY / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer straightGridX = AC_RT_PathFloor((startX + dirX * budget) / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer straightGridY = AC_RT_PathFloor((startY + dirY * budget) / I2R(AC_RT_PATH_CELL_SIZE))
+    local integer minX
+    local integer maxX
+    local integer minY
+    local integer maxY
+    local integer startNode = -1
+    local integer current
+    local integer currentX
+    local integer currentY
+    local integer nextIndex
+    local integer nextX
+    local integer nextY
+    local integer tentative
+    local integer direction
+    local integer dirXInt
+    local integer dirYInt
+    local integer dirCost
+    local integer explored = 0
+    local integer maxCost
+    local integer bestNode = -1
+    local integer bestScore = -1000000000
+    local integer score
+    local integer count
+    local integer index
+    local integer swapX
+    local integer swapY
+    local integer compCount
+    local integer prevDx
+    local integer prevDy
+    local integer nextDx
+    local integer nextDy
+    local integer waypointCount = 0
+    local real worldX
+    local real worldY
+    local real forward
+    local real lateral
+    local real lastWaypointX
+    local real lastWaypointY
+    local real candidateWaypointX
+    local real candidateWaypointY
+    local real segmentDistance
+    local boolean cornerBlocked
+    set AC_RT_PATH_FAILURE = 0
+    set AC_RT_PATH_EXPLORED = 0
+    set AC_RT_PATH_MAX_NODES = maxNodes
+    set AC_RT_PATH_LENGTH = 0.0
+    if budget <= 0.5 or maxNodes < 64 then
+        set AC_RT_PATH_FAILURE = 7
+        return 0
+    endif
+    if startGridX < straightGridX then
+        set minX = startGridX - AC_RT_PATH_BOUND_MARGIN
+        set maxX = straightGridX + AC_RT_PATH_BOUND_MARGIN
+    else
+        set minX = straightGridX - AC_RT_PATH_BOUND_MARGIN
+        set maxX = startGridX + AC_RT_PATH_BOUND_MARGIN
+    endif
+    if startGridY < straightGridY then
+        set minY = startGridY - AC_RT_PATH_BOUND_MARGIN
+        set maxY = straightGridY + AC_RT_PATH_BOUND_MARGIN
+    else
+        set minY = straightGridY - AC_RT_PATH_BOUND_MARGIN
+        set maxY = startGridY + AC_RT_PATH_BOUND_MARGIN
+    endif
+    set AC_RT_PATH_MIN_X = minX
+    set AC_RT_PATH_MIN_Y = minY
+    set AC_RT_PATH_WIDTH = maxX - minX + 1
+    set AC_RT_PATH_HEIGHT = maxY - minY + 1
+    if AC_RT_PATH_WIDTH * AC_RT_PATH_HEIGHT > AC_RT_PATH_MAX_CELLS then
+        set AC_RT_PATH_FAILURE = 2
+        return 0
+    endif
+    set count = AC_RT_PATH_WIDTH * AC_RT_PATH_HEIGHT
+    call AC_RT_PathNextSearchStamp()
+    set index = 0
+    loop
+        exitwhen index >= count
+        set AC_RT_PATH_STAMP[index] = AC_RT_PATH_SEARCH_STAMP
+        set AC_RT_PATH_G[index] = 999999
+        set AC_RT_PATH_PARENT[index] = -1
+        set AC_RT_PATH_STATE[index] = 0
+        set AC_RT_PATH_PASSABLE[index] = -1
+        set index = index + 1
+    endloop
+    call AC_RT_AStarInitDirections()
+    set AC_RT_PATH_GOAL_X = straightGridX
+    set AC_RT_PATH_GOAL_Y = straightGridY
+    if AC_RT_PathCellPassable(startGridX, startGridY) then
+        set startNode = AC_RT_PathIndex(startGridX, startGridY)
+    else
+        set startNode = AC_RT_PathFallbackStartNode(startGridX, startGridY, startX, startY)
+    endif
+    if startNode < 0 then
+        set AC_RT_PATH_FAILURE = 4
+        return 0
+    endif
+    set maxCost = R2I(budget * 10.0 / I2R(AC_RT_PATH_CELL_SIZE) + 0.5)
+    set AC_RT_PATH_HEAP_SIZE = 0
+    set AC_RT_PATH_G[startNode] = 0
+    set AC_RT_PATH_PARENT[startNode] = -1
+    set AC_RT_PATH_STATE[startNode] = 1
+    call AC_RT_PathHeapPush(startNode, 0)
+    loop
+        exitwhen AC_RT_PATH_HEAP_SIZE <= 0 or explored >= maxNodes
+        set current = AC_RT_PathHeapPop()
+        if AC_RT_PATH_STATE[current] != 2 then
+            if AC_RT_PATH_G[current] <= maxCost then
+                set AC_RT_PATH_STATE[current] = 2
+                set explored = explored + 1
+                set currentX = ModuloInteger(current, AC_RT_PATH_WIDTH) + AC_RT_PATH_MIN_X
+                set currentY = current / AC_RT_PATH_WIDTH + AC_RT_PATH_MIN_Y
+                set worldX = I2R(currentX * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+                set worldY = I2R(currentY * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+                set forward = (worldX - startX) * dirX + (worldY - startY) * dirY
+                set lateral = RAbsBJ((worldX - startX) * dirY - (worldY - startY) * dirX)
+                if forward >= AC_RT_ROUTE_FRONTIER_MIN_PROGRESS and lateral <= forward * AC_RT_ROUTE_DIRECTION_LATERAL_RATIO and lateral <= budget * 0.85 then
+                    set score = R2I(forward * 10.0 - lateral * 3.0) - AC_RT_PATH_G[current] * 2
+                    if score > bestScore then
+                        set bestScore = score
+                        set bestNode = current
+                    endif
+                endif
+                set direction = 0
+                loop
+                    exitwhen direction >= 8
+                    set dirXInt = AC_RT_PATH_DIR_X[direction]
+                    set dirYInt = AC_RT_PATH_DIR_Y[direction]
+                    set dirCost = AC_RT_PATH_DIR_COST[direction]
+                    set nextX = currentX + dirXInt
+                    set nextY = currentY + dirYInt
+                    if AC_RT_PathCellPassable(nextX, nextY) then
+                        set cornerBlocked = false
+                        if dirCost == 14 then
+                            if not AC_RT_PathCellPassable(currentX + dirXInt, currentY) or not AC_RT_PathCellPassable(currentX, currentY + dirYInt) then
+                                set cornerBlocked = true
+                            endif
+                        endif
+                        if not cornerBlocked then
+                            set nextIndex = AC_RT_PathIndex(nextX, nextY)
+                            set tentative = AC_RT_PATH_G[current] + dirCost
+                            if tentative <= maxCost and AC_RT_PATH_STATE[nextIndex] != 2 and tentative < AC_RT_PATH_G[nextIndex] then
+                                set AC_RT_PATH_G[nextIndex] = tentative
+                                set AC_RT_PATH_PARENT[nextIndex] = current
+                                set AC_RT_PATH_STATE[nextIndex] = 1
+                                call AC_RT_PathHeapPush(nextIndex, tentative)
+                            endif
+                        endif
+                    endif
+                    set direction = direction + 1
+                endloop
+            else
+                set AC_RT_PATH_HEAP_SIZE = 0
+            endif
+        endif
+    endloop
+    set AC_RT_PATH_EXPLORED = explored
+    if bestNode < 0 or bestNode == startNode then
+        set AC_RT_PATH_FAILURE = 7
+        return 0
+    endif
+    set count = 0
+    set current = bestNode
+    loop
+        exitwhen current < 0 or count >= AC_RT_PATH_HEAP_CAP
+        set AC_RT_PATH_RESULT_X[count] = ModuloInteger(current, AC_RT_PATH_WIDTH) + AC_RT_PATH_MIN_X
+        set AC_RT_PATH_RESULT_Y[count] = current / AC_RT_PATH_WIDTH + AC_RT_PATH_MIN_Y
+        set current = AC_RT_PATH_PARENT[current]
+        set count = count + 1
+    endloop
+    if count <= 0 then
+        set AC_RT_PATH_FAILURE = 6
+        return 0
+    endif
+    set index = 0
+    set current = count - 1
+    loop
+        exitwhen index >= current
+        set swapX = AC_RT_PATH_RESULT_X[index]
+        set swapY = AC_RT_PATH_RESULT_Y[index]
+        set AC_RT_PATH_RESULT_X[index] = AC_RT_PATH_RESULT_X[current]
+        set AC_RT_PATH_RESULT_Y[index] = AC_RT_PATH_RESULT_Y[current]
+        set AC_RT_PATH_RESULT_X[current] = swapX
+        set AC_RT_PATH_RESULT_Y[current] = swapY
+        set index = index + 1
+        set current = current - 1
+    endloop
+    set compCount = 0
+    set AC_RT_PATH_COMP_X[compCount] = AC_RT_PATH_RESULT_X[0]
+    set AC_RT_PATH_COMP_Y[compCount] = AC_RT_PATH_RESULT_Y[0]
+    set compCount = compCount + 1
+    set index = 1
+    loop
+        exitwhen index >= count - 1
+        set prevDx = AC_RT_PATH_RESULT_X[index] - AC_RT_PATH_RESULT_X[index - 1]
+        set prevDy = AC_RT_PATH_RESULT_Y[index] - AC_RT_PATH_RESULT_Y[index - 1]
+        set nextDx = AC_RT_PATH_RESULT_X[index + 1] - AC_RT_PATH_RESULT_X[index]
+        set nextDy = AC_RT_PATH_RESULT_Y[index + 1] - AC_RT_PATH_RESULT_Y[index]
+        if prevDx != nextDx or prevDy != nextDy then
+            set AC_RT_PATH_COMP_X[compCount] = AC_RT_PATH_RESULT_X[index]
+            set AC_RT_PATH_COMP_Y[compCount] = AC_RT_PATH_RESULT_Y[index]
+            set compCount = compCount + 1
+        endif
+        set index = index + 1
+    endloop
+    if count > 1 then
+        set AC_RT_PATH_COMP_X[compCount] = AC_RT_PATH_RESULT_X[count - 1]
+        set AC_RT_PATH_COMP_Y[compCount] = AC_RT_PATH_RESULT_Y[count - 1]
+        set compCount = compCount + 1
+    endif
+    set waypointCount = 0
+    set lastWaypointX = startX
+    set lastWaypointY = startY
+    set AC_RT_PATH_WAYPOINT_X[waypointCount] = startX
+    set AC_RT_PATH_WAYPOINT_Y[waypointCount] = startY
+    set waypointCount = waypointCount + 1
+    set index = 0
+    loop
+        exitwhen index >= compCount
+        set candidateWaypointX = I2R(AC_RT_PATH_COMP_X[index] * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+        set candidateWaypointY = I2R(AC_RT_PATH_COMP_Y[index] * AC_RT_PATH_CELL_SIZE) + I2R(AC_RT_PATH_CELL_SIZE) * 0.5
+        set segmentDistance = SquareRoot((candidateWaypointX - lastWaypointX) * (candidateWaypointX - lastWaypointX) + (candidateWaypointY - lastWaypointY) * (candidateWaypointY - lastWaypointY))
+        if segmentDistance > 0.5 then
+            set AC_RT_PATH_WAYPOINT_X[waypointCount] = candidateWaypointX
+            set AC_RT_PATH_WAYPOINT_Y[waypointCount] = candidateWaypointY
+            set waypointCount = waypointCount + 1
+            set AC_RT_PATH_LENGTH = AC_RT_PATH_LENGTH + segmentDistance
+            set lastWaypointX = candidateWaypointX
+            set lastWaypointY = candidateWaypointY
+        endif
+        set index = index + 1
+    endloop
+    set AC_RT_PATH_FAILURE = 0
+    set waypointCount = AC_RT_PathSimplifyWaypoints(waypointCount)
+    return waypointCount
+endfunction
+
+function AC_RT_RouteContinueFrontier takes real startX, real startY, real dirX, real dirY, real budget returns nothing
+    local integer passes = 1
+    local integer frontierCount
+    local integer previousCount
+    local integer nodeLimit
+    local real currentX = startX
+    local real currentY = startY
+    local real remaining = budget
+    local real straightX
+    local real straightY
+    local real segmentLength
+    local real nextX
+    local real nextY
+    local real progress
+    loop
+        exitwhen passes >= AC_RT_ROUTE_FRONTIER_MAX_PASSES or remaining <= 1.0 or AC_RT_ROUTE_PLAN_NODES_LEFT < 64
+        set straightX = currentX + dirX * remaining
+        set straightY = currentY + dirY * remaining
+        if AC_RT_RouteSegmentClear(currentX, currentY, straightX, straightY) then
+            call AC_RT_RouteAppendPoint(straightX, straightY)
+            return
+        endif
+        set nodeLimit = AC_RT_PathBudgetedLimit(AC_RT_PATH_FRONTIER_MAX_NODES)
+        if nodeLimit < 64 then
+            return
+        endif
+        set frontierCount = AC_RT_PathFrontierPlan(currentX, currentY, dirX, dirY, remaining, nodeLimit)
+        call AC_RT_PathConsumeNodes(AC_RT_PATH_EXPLORED)
+        if frontierCount <= 1 then
+            return
+        endif
+        set segmentLength = AC_RT_PATH_LENGTH
+        if segmentLength <= 1.0 then
+            return
+        endif
+        set nextX = AC_RT_PATH_WAYPOINT_X[frontierCount - 1]
+        set nextY = AC_RT_PATH_WAYPOINT_Y[frontierCount - 1]
+        set progress = (nextX - currentX) * dirX + (nextY - currentY) * dirY
+        if progress < AC_RT_ROUTE_FRONTIER_MIN_PROGRESS then
+            return
+        endif
+        set previousCount = AC_RT_ROUTE_PATH_COUNT
+        call AC_RT_RouteAppendPlan()
+        if AC_RT_ROUTE_PATH_COUNT <= previousCount then
+            return
+        endif
+        set currentX = nextX
+        set currentY = nextY
+        set remaining = RMaxBJ(0.0, remaining - segmentLength)
+        set passes = passes + 1
+    endloop
+endfunction
+
+function AC_RT_GetTerrainMode takes unit u returns integer
+    return AC_RT_TERRAIN_MODE_ROUTE
+endfunction
+
+function AC_RT_UsesTreeBreaking takes unit u returns boolean
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    return AC_WGL_UsesTreeBreaking(u)
+endfunction
+
+function AC_RT_StopsAtTarget takes unit u returns boolean
+    return true
+endfunction
+
+function AC_RT_HuntingRadiusClear takes real centerX, real centerY, real orbitRadius returns boolean
+    local integer i = 0
+    local real previousX = centerX
+    local real previousY = centerY
+    local real nextX
+    local real nextY
+    local real angle
+    if orbitRadius <= 0.0 then
+        return false
+    endif
+    set nextX = centerX + orbitRadius
+    set nextY = centerY
+    if not AC_RT_RouteSegmentClear(centerX, centerY, nextX, nextY) then
+        return false
+    endif
+    loop
+        exitwhen i >= 72
+        set i = i + 1
+        set angle = 2.0 * bj_PI * I2R(i) / 72.0
+        set nextX = centerX + orbitRadius * Cos(angle)
+        set nextY = centerY + orbitRadius * Sin(angle)
+        if not AC_RT_RouteSegmentClear(previousX, previousY, nextX, nextY) then
+            return false
+        endif
+        set previousX = nextX
+        set previousY = nextY
+    endloop
+    return true
+endfunction
+
+function AC_RT_ChooseHuntingRadius takes unit caster, real centerX, real centerY, real damageRadius, boolean treeBreaking returns real
+    local real radius = AC_RT_HUNTING_MAX_RADIUS
+    call AC_RT_LoadBuildingBlocks(centerX, centerY, AC_RT_HUNTING_MAX_RADIUS + damageRadius)
+    if treeBreaking then
+        set AC_RT_TREE_BLOCK_ACTIVE = false
+        set AC_RT_TREE_BLOCK_CELLS = 0
+    else
+        call AC_RT_LoadTreeBlocks(caster, centerX, centerY, AC_RT_HUNTING_MAX_RADIUS + damageRadius + 200.0)
+    endif
+    loop
+        if AC_RT_HuntingRadiusClear(centerX, centerY, radius) then
+            return radius
+        endif
+        set radius = radius - AC_RT_HUNTING_RADIUS_STEP
+        exitwhen radius < AC_RT_HUNTING_MIN_RADIUS - 0.01
+    endloop
+    return 0.0
+endfunction
+
+function AC_RT_PointSegmentDistanceSquared takes real px, real py, real startX, real startY, real endX, real endY returns real
+    local real dx = endX - startX
+    local real dy = endY - startY
+    local real lengthSquared = dx * dx + dy * dy
+    local real ratio
+    local real nearestX
+    local real nearestY
+    local real offsetX
+    local real offsetY
+    if lengthSquared <= 0.0001 then
+        set offsetX = px - startX
+        set offsetY = py - startY
+        return offsetX * offsetX + offsetY * offsetY
+    endif
+    set ratio = ((px - startX) * dx + (py - startY) * dy) / lengthSquared
+    if ratio < 0.0 then
+        set ratio = 0.0
+    elseif ratio > 1.0 then
+        set ratio = 1.0
+    endif
+    set nearestX = startX + dx * ratio
+    set nearestY = startY + dy * ratio
+    set offsetX = px - nearestX
+    set offsetY = py - nearestY
+    return offsetX * offsetX + offsetY * offsetY
+endfunction
+
+function AC_RT_HuntingContactRadius takes unit caster, unit victim, real damageRadius returns real
+    local real contactBonus = RMaxBJ(0.0, damageRadius - AC_RT_CHARGE_RADIUS)
+    local real casterCollision
+    local real victimCollision
+    set casterCollision = 32.0
+    if casterCollision < 0.0 then
+        set casterCollision = 0.0
+    endif
+    set victimCollision = 32.0
+    if victimCollision < 0.0 then
+        set victimCollision = 0.0
+    endif
+    return casterCollision + victimCollision + AC_RT_HUNTING_CONTACT_PADDING + contactBonus
+endfunction
+
+function AC_RT_FindHuntingInnerTarget takes unit caster, real centerX, real centerY, real orbitRadius, real damageRadius returns unit
+    local group scan
+    local unit victim = null
+    local unit best = null
+    local real contactRadius
+    local real innerLimit
+    local real innerLimitSq
+    local real dx
+    local real dy
+    local real distanceSq
+    local real heroDx
+    local real heroDy
+    local real heroDistanceSq
+    local real bestDistanceSq = 999999999.0
+    if caster == null or GetUnitTypeId(caster) == 0 or orbitRadius <= 0.0 then
+        return null
+    endif
+    set scan = AC_RT_CHARGE_CANDIDATE_GROUP
+    if scan == null then
+        set scan = CreateGroup()
+        set AC_RT_CHARGE_CANDIDATE_GROUP = scan
+    else
+        call GroupClear(scan)
+    endif
+    call GroupEnumUnitsInRange(scan, centerX, centerY, orbitRadius, null)
+    loop
+        set victim = FirstOfGroup(scan)
+        exitwhen victim == null
+        call GroupRemoveUnit(scan, victim)
+        if AC_RT_IsChargeTarget(caster, victim) then
+            set contactRadius = AC_RT_HuntingContactRadius(caster, victim, damageRadius)
+            set innerLimit = orbitRadius - contactRadius
+            if innerLimit > 1.0 then
+                set dx = GetUnitX(victim) - centerX
+                set dy = GetUnitY(victim) - centerY
+                set distanceSq = dx * dx + dy * dy
+                set innerLimitSq = innerLimit * innerLimit
+                if distanceSq < innerLimitSq then
+                    set heroDx = GetUnitX(victim) - GetUnitX(caster)
+                    set heroDy = GetUnitY(victim) - GetUnitY(caster)
+                    set heroDistanceSq = heroDx * heroDx + heroDy * heroDy
+                    if heroDistanceSq < bestDistanceSq then
+                        set bestDistanceSq = heroDistanceSq
+                        set best = victim
+                    endif
+                endif
+            endif
+        endif
+    endloop
+    call GroupClear(scan)
+    set scan = null
+    set victim = null
+    return best
+endfunction
+
+function AC_RT_HuntingInnerTargetValid takes unit caster, unit victim, real centerX, real centerY, real orbitRadius, real damageRadius returns boolean
+    local real contactRadius
+    local real innerLimit
+    local real dx
+    local real dy
+    if not AC_RT_IsChargeTarget(caster, victim) then
+        return false
+    endif
+    set contactRadius = AC_RT_HuntingContactRadius(caster, victim, damageRadius)
+    set innerLimit = orbitRadius - contactRadius
+    if innerLimit <= 1.0 then
+        return false
+    endif
+    set dx = GetUnitX(victim) - centerX
+    set dy = GetUnitY(victim) - centerY
+    return dx * dx + dy * dy < innerLimit * innerLimit
+endfunction
+
+function AC_RT_HuntingSetReturnState takes integer timerId, unit caster, real centerX, real centerY returns nothing
+    local real currentX = GetUnitX(caster)
+    local real currentY = GetUnitY(caster)
+    local real dx = currentX - centerX
+    local real dy = currentY - centerY
+    local real currentRadius = SquareRoot(dx * dx + dy * dy)
+    local real currentAngle = Atan2(dy, dx)
+    if currentRadius <= 0.001 then
+        set currentRadius = 0.0
+        set currentAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 65)
+    endif
+    call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 76)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 77, 2)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 78, 0)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 64, currentRadius)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 65, currentAngle)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 66, currentAngle)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 72, 0.0)
+endfunction
+
+function AC_RT_HuntingOrbitCollisions takes integer timerId, unit caster, real previousX, real previousY, real nextX, real nextY, real damage, real damageRadius, group uniqueHits, group lapHits returns nothing
+    local unit victim
+    local real contactBonus = RMaxBJ(0.0, damageRadius - AC_RT_CHARGE_RADIUS)
+    local real contactRadius
+    local real distanceSquared
+    local real midpointX = (previousX + nextX) * 0.5
+    local real midpointY = (previousY + nextY) * 0.5
+    local real scanRadius = AC_RT_HUNTING_CONTACT_SCAN_RADIUS + contactBonus
+    if timerId == 0 or caster == null or lapHits == null then
+        return
+    endif
+    if AC_RT_CHARGE_CANDIDATE_GROUP == null then
+        set AC_RT_CHARGE_CANDIDATE_GROUP = CreateGroup()
+    else
+        call GroupClear(AC_RT_CHARGE_CANDIDATE_GROUP)
+    endif
+    call GroupEnumUnitsInRange(AC_RT_CHARGE_CANDIDATE_GROUP, midpointX, midpointY, scanRadius, null)
+    loop
+        set victim = FirstOfGroup(AC_RT_CHARGE_CANDIDATE_GROUP)
+        exitwhen victim == null
+        call GroupRemoveUnit(AC_RT_CHARGE_CANDIDATE_GROUP, victim)
+        if AC_RT_IsChargeTarget(caster, victim) and not IsUnitInGroup(victim, lapHits) then
+            set contactRadius = AC_RT_HuntingContactRadius(caster, victim, damageRadius)
+            set distanceSquared = AC_RT_PointSegmentDistanceSquared(GetUnitX(victim), GetUnitY(victim), previousX, previousY, nextX, nextY)
+            if distanceSquared <= contactRadius * contactRadius then
+                call GroupAddUnit(lapHits, victim)
+                if uniqueHits != null and not IsUnitInGroup(victim, uniqueHits) then
+                    call GroupAddUnit(uniqueHits, victim)
+                endif
+                call AC_RT_DealChargeDamage("HUNTING", timerId, caster, victim, damage)
+                call AC_RT_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+                call AC_RT_RefreshHuntingStun(caster, victim)
+            endif
+        endif
+    endloop
+    set victim = null
+endfunction
+
+function AC_RT_HuntingTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 1)
+    local group lapHits = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 75)
+    local integer lap = LoadInteger(AC_RT_CHARGE_HT, timerId, 71)
+    local real damage = LoadReal(AC_RT_CHARGE_HT, timerId, 6)
+    local real damageRadius = LoadReal(AC_RT_CHARGE_HT, timerId, 49)
+    local real centerX = LoadReal(AC_RT_CHARGE_HT, timerId, 62)
+    local real centerY = LoadReal(AC_RT_CHARGE_HT, timerId, 63)
+    local real radius = LoadReal(AC_RT_CHARGE_HT, timerId, 64)
+    local real desiredRadius = LoadReal(AC_RT_CHARGE_HT, timerId, 70)
+    local real radialAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 65)
+    local real orbitAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 66)
+    local real remaining = LoadReal(AC_RT_CHARGE_HT, timerId, 61)
+    local real lapDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 72)
+    local real circumference
+    local real previousX
+    local real previousY
+    local real nextX
+    local real nextY
+    local unit diveTarget
+    local real diveTargetX
+    local real diveTargetY
+    local real diveDistance
+    local real moveStep
+    local real radialStep
+    local real actualStep
+    local real movementAngle
+    local integer diveState
+    local integer diveTicks
+    local boolean orbitMove = false
+    local boolean treeBreaking = AC_RT_AgilityNode(caster, 'T616')
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set lapHits = null
+        set t = null
+        return
+    endif
+    if IsUnitType(caster, UNIT_TYPE_STUNNED) or IsUnitPaused(caster) then
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set lapHits = null
+        set t = null
+        return
+    endif
+    if remaining <= 0.001 then
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set lapHits = null
+        set t = null
+        return
+    endif
+    if desiredRadius <= 0.001 then
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set lapHits = null
+        set t = null
+        return
+    endif
+    set previousX = GetUnitX(caster)
+    set previousY = GetUnitY(caster)
+    set diveState = LoadInteger(AC_RT_CHARGE_HT, timerId, 77)
+    set diveTicks = LoadInteger(AC_RT_CHARGE_HT, timerId, 78)
+    if diveState == 1 then
+        set diveTarget = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 76)
+        if diveTarget == null or IsUnitInGroup(diveTarget, lapHits) or not AC_RT_HuntingInnerTargetValid(caster, diveTarget, centerX, centerY, desiredRadius, damageRadius) then
+            call AC_RT_HuntingSetReturnState(timerId, caster, centerX, centerY)
+            set diveState = 2
+            set diveTicks = 0
+            set radius = LoadReal(AC_RT_CHARGE_HT, timerId, 64)
+            set radialAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 65)
+            set orbitAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 66)
+            set lapDistance = 0.0
+        endif
+    endif
+    if diveState == 2 and radius >= desiredRadius - 0.001 then
+        call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 76)
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 77, 0)
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 78, 0)
+        set diveState = 0
+        set orbitAngle = radialAngle
+        set lapDistance = 0.0
+    endif
+    set moveStep = RMinBJ(AC_RT_HUNTING_STEP, remaining)
+    if diveState == 1 then
+        set diveTargetX = GetUnitX(diveTarget)
+        set diveTargetY = GetUnitY(diveTarget)
+        set diveDistance = SquareRoot((diveTargetX - previousX) * (diveTargetX - previousX) + (diveTargetY - previousY) * (diveTargetY - previousY))
+        if diveDistance > 0.5 then
+            set movementAngle = Atan2(diveTargetY - previousY, diveTargetX - previousX)
+        else
+            set movementAngle = radialAngle
+        endif
+        set moveStep = RMinBJ(AC_RT_HUNTING_STEP, RMaxBJ(diveDistance, 0.5))
+        set nextX = previousX + moveStep * Cos(movementAngle)
+        set nextY = previousY + moveStep * Sin(movementAngle)
+        set actualStep = moveStep
+        set radius = SquareRoot((nextX - centerX) * (nextX - centerX) + (nextY - centerY) * (nextY - centerY))
+        set radialAngle = Atan2(nextY - centerY, nextX - centerX)
+    elseif diveState == 2 then
+        set radialStep = RMinBJ(AC_RT_HUNTING_STEP, desiredRadius - radius)
+        set radius = radius + radialStep
+        set movementAngle = radialAngle
+        set nextX = centerX + radius * Cos(radialAngle)
+        set nextY = centerY + radius * Sin(radialAngle)
+        set actualStep = radialStep
+    else
+        if radius < desiredRadius then
+            set radialStep = RMinBJ(moveStep, desiredRadius - radius)
+            set radius = radius + radialStep
+            set movementAngle = radialAngle
+            set nextX = centerX + radius * Cos(radialAngle)
+            set nextY = centerY + radius * Sin(radialAngle)
+            set actualStep = radialStep
+            if radius >= desiredRadius - 0.001 then
+                set orbitAngle = radialAngle
+            endif
+        else
+            set orbitMove = true
+            set orbitAngle = orbitAngle + moveStep / desiredRadius
+            set movementAngle = orbitAngle + bj_PI * 0.5
+            set nextX = centerX + desiredRadius * Cos(orbitAngle)
+            set nextY = centerY + desiredRadius * Sin(orbitAngle)
+            set actualStep = moveStep
+        endif
+    endif
+    if treeBreaking then
+        call AC_RT_BreakTreesOnPath(previousX, previousY, nextX, nextY)
+    endif
+    if not AC_RT_RouteSegmentClear(previousX, previousY, nextX, nextY) then
+        if diveState == 1 then
+            call AC_RT_HuntingSetReturnState(timerId, caster, centerX, centerY)
+            set caster = null
+            set hitGroup = null
+            set lapHits = null
+            set diveTarget = null
+            set t = null
+            return
+        endif
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set lapHits = null
+        set diveTarget = null
+        set t = null
+        return
+    endif
+    call SetUnitX(caster, nextX)
+    call SetUnitY(caster, nextY)
+    call SetUnitFacing(caster, movementAngle * bj_RADTODEG)
+    call AC_RT_CreateAfterimage(caster, nextX, nextY)
+    if diveState == 0 then
+        set remaining = RMaxBJ(0.0, remaining - actualStep)
+        call SaveReal(AC_RT_CHARGE_HT, timerId, 61, remaining)
+    endif
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 64, radius)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 65, radialAngle)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 66, orbitAngle)
+    if orbitMove then
+        set lapDistance = lapDistance + actualStep
+    endif
+    call AC_RT_HuntingOrbitCollisions(timerId, caster, previousX, previousY, nextX, nextY, damage, damageRadius, hitGroup, lapHits)
+    if diveState == 1 then
+        if IsUnitInGroup(diveTarget, lapHits) or not AC_RT_HuntingInnerTargetValid(caster, diveTarget, centerX, centerY, desiredRadius, damageRadius) then
+            call AC_RT_HuntingSetReturnState(timerId, caster, centerX, centerY)
+            set diveState = 2
+            set radius = LoadReal(AC_RT_CHARGE_HT, timerId, 64)
+            set radialAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 65)
+            set orbitAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 66)
+            set lapDistance = 0.0
+        else
+            set diveTicks = diveTicks + 1
+            call SaveInteger(AC_RT_CHARGE_HT, timerId, 78, diveTicks)
+            if diveTicks >= 8 then
+                call AC_RT_HuntingSetReturnState(timerId, caster, centerX, centerY)
+                set diveState = 2
+                set radius = LoadReal(AC_RT_CHARGE_HT, timerId, 64)
+                set radialAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 65)
+                set orbitAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 66)
+                set lapDistance = 0.0
+            endif
+        endif
+    elseif diveState == 2 and radius >= desiredRadius - 0.001 then
+        call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 76)
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 77, 0)
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 78, 0)
+        set diveState = 0
+        set orbitAngle = radialAngle
+        set lapDistance = 0.0
+    endif
+    if orbitMove then
+        set circumference = 2.0 * bj_PI * desiredRadius
+        if lapDistance >= circumference - 0.001 then
+            set lapDistance = RMaxBJ(0.0, lapDistance - circumference)
+            set lap = lap + 1
+            if lapHits != null then
+                call GroupClear(lapHits)
+            endif
+            if lap < AC_RT_HuntingRequiredLaps(caster) then
+                set diveTarget = AC_RT_FindHuntingInnerTarget(caster, centerX, centerY, desiredRadius, damageRadius)
+                if diveTarget != null then
+                    call SaveUnitHandle(AC_RT_CHARGE_HT, timerId, 76, diveTarget)
+                    call SaveInteger(AC_RT_CHARGE_HT, timerId, 77, 1)
+                    call SaveInteger(AC_RT_CHARGE_HT, timerId, 78, 0)
+                    set lapDistance = 0.0
+                    call AC_RT_LogRoute("event=HUNTING_DIVE lap=" + I2S(lap) + " target=" + I2S(GetUnitTypeId(diveTarget)))
+                endif
+            endif
+        endif
+    endif
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 71, lap)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 72, lapDistance)
+    if remaining <= 0.001 then
+        if lap < AC_RT_HuntingRequiredLaps(caster) then
+            set remaining = RMaxBJ(AC_RT_HUNTING_STEP, 2.0 * bj_PI * desiredRadius - lapDistance + 0.001)
+            call SaveReal(AC_RT_CHARGE_HT, timerId, 61, remaining)
+            call AC_RT_LogRoute("event=HUNTING_EXTEND lap=" + I2S(lap) + " lapDistance=" + R2S(lapDistance) + " remaining=" + R2S(remaining))
+        else
+            call AC_RT_FinishCharge(t)
+        endif
+    endif
+    set diveTarget = null
+    set caster = null
+    set hitGroup = null
+    set lapHits = null
+    set t = null
+endfunction
+
+function AC_RT_BeginHuntingOrbit takes timer t, real movedDistance returns boolean
+    return false
+endfunction
+
+function AC_RT_ChargeTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 1)
+    local unit victim
+    local integer step = LoadInteger(AC_RT_CHARGE_HT, timerId, 2)
+    local real startX = LoadReal(AC_RT_CHARGE_HT, timerId, 3)
+    local real startY = LoadReal(AC_RT_CHARGE_HT, timerId, 4)
+    local real angle = LoadReal(AC_RT_CHARGE_HT, timerId, 5)
+    local real damage = LoadReal(AC_RT_CHARGE_HT, timerId, 6)
+    local real chargeDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 7)
+    local real previousX
+    local real previousY
+    local real traveled
+    local real x
+    local real y
+    local boolean sealedCharge = LoadInteger(AC_RT_CHARGE_HT, timerId, 11) != 0
+    local integer terrainMode = LoadInteger(AC_RT_CHARGE_HT, timerId, 13)
+    local integer waypointIndex
+    local integer waypointCount
+    local real targetX
+    local real targetY
+    local real movementAngle
+    local real beforeFacing
+    local real afterFacing
+    local real previousMovementAngle
+    local real turnDelta
+    local real remaining
+    local real moveStep
+    local real distanceToTarget
+    local real movedDistance
+    local real actualStep
+    local real treeRatio
+    local boolean routeFinished = false
+    local boolean blockedByPathing = false
+    local boolean blockedByTree = false
+    local boolean treeBreaking = LoadInteger(AC_RT_CHARGE_HT, timerId, 14) != 0
+    local boolean treeEscape = LoadInteger(AC_RT_CHARGE_HT, timerId, 16) != 0
+    local boolean scanTargets = false
+    local boolean finalStep = false
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        if AC_RT_IsRouteMode(terrainMode) then
+            call AC_RT_LogRouteStop(t, "CASTER_INVALID", 0.0, 0.0)
+        endif
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    if sealedCharge and not AC_RT_HasSealedWarglaive(caster) then
+        if AC_RT_IsRouteMode(terrainMode) then
+            call AC_RT_LogRouteStop(t, "ITEM_LOST", GetUnitX(caster), GetUnitY(caster))
+        endif
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    if IsUnitType(caster, UNIT_TYPE_STUNNED) or IsUnitPaused(caster) then
+        if AC_RT_IsRouteMode(terrainMode) then
+            call AC_RT_LogRouteStop(t, "INTERRUPTED", GetUnitX(caster), GetUnitY(caster))
+        endif
+        call AC_RT_FinishCharge(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    set step = step + 1
+    set traveled = I2R(step) * AC_RT_CHARGE_STEP
+    if traveled > chargeDistance then
+        set traveled = chargeDistance
+    endif
+    set previousX = GetUnitX(caster)
+    set previousY = GetUnitY(caster)
+    if AC_RT_IsRouteMode(terrainMode) then
+        set waypointCount = LoadInteger(AC_RT_CHARGE_HT, timerId, 18)
+        set waypointIndex = LoadInteger(AC_RT_CHARGE_HT, timerId, 17)
+        if waypointCount <= 0 then
+            call AC_RT_LogRouteStop(t, "NO_PATH", previousX, previousY)
+            call AC_RT_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        loop
+            exitwhen waypointIndex >= waypointCount
+            set targetX = LoadReal(AC_RT_CHARGE_HT, timerId, 1000 + waypointIndex)
+            set targetY = LoadReal(AC_RT_CHARGE_HT, timerId, 2000 + waypointIndex)
+            set distanceToTarget = SquareRoot((targetX - previousX) * (targetX - previousX) + (targetY - previousY) * (targetY - previousY))
+            exitwhen distanceToTarget > 0.5
+            set waypointIndex = waypointIndex + 1
+        endloop
+        if waypointIndex >= waypointCount then
+            if AC_RT_BeginHuntingOrbit(t, LoadReal(AC_RT_CHARGE_HT, timerId, 19)) then
+                set caster = null
+                set hitGroup = null
+                set t = null
+                return
+            endif
+            call AC_RT_LogRouteStop(t, "WAYPOINTS_DONE", previousX, previousY)
+            call AC_RT_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        set movedDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 19)
+        set remaining = chargeDistance - movedDistance
+        if remaining <= 0.001 then
+            call AC_RT_LogRouteStop(t, "DISTANCE_BUDGET", previousX, previousY)
+            call AC_RT_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        set moveStep = RMinBJ(AC_RT_CHARGE_STEP, RMinBJ(remaining, distanceToTarget))
+        if moveStep <= 0.001 then
+            call AC_RT_LogRouteStop(t, "ZERO_STEP", previousX, previousY)
+            call AC_RT_FinishCharge(t)
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        set movementAngle = Atan2(targetY - previousY, targetX - previousX)
+        set x = previousX + moveStep * Cos(movementAngle)
+        set y = previousY + moveStep * Sin(movementAngle)
+        if treeBreaking then
+            call AC_RT_BreakTreesOnPath(previousX, previousY, x, y)
+        endif
+        if terrainMode != AC_RT_TERRAIN_MODE_THROUGH and not AC_RT_RouteSegmentClear(previousX, previousY, x, y) then
+            if AC_RT_TREE_BLOCK_ACTIVE and not AC_RT_TreeSegmentClear(previousX, previousY, x, y) then
+                set blockedByTree = true
+            else
+                set blockedByPathing = true
+            endif
+            set x = previousX
+            set y = previousY
+            set moveStep = 0.0
+        endif
+        set beforeFacing = GetUnitFacing(caster) * bj_DEGTORAD
+        call AC_RT_UpdateChargeFacing(caster, movementAngle)
+        set afterFacing = GetUnitFacing(caster) * bj_DEGTORAD
+        call SaveReal(AC_RT_CHARGE_HT, timerId, 25, afterFacing)
+        set previousMovementAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 26)
+        set turnDelta = Atan2(Sin(movementAngle - previousMovementAngle), Cos(movementAngle - previousMovementAngle))
+        if AC_RT_ROUTE_DEBUG then
+            if RAbsBJ(turnDelta) > 0.2617993878 then
+                if waypointIndex != LoadInteger(AC_RT_CHARGE_HT, timerId, 27) then
+                    call AC_RT_LogRoute("event=TURN waypoint=" + I2S(waypointIndex) + " move=" + R2S(movementAngle) + " before=" + R2S(beforeFacing) + " after=" + R2S(afterFacing) + " turn=" + R2S(turnDelta))
+                    call SaveInteger(AC_RT_CHARGE_HT, timerId, 27, waypointIndex)
+                endif
+            endif
+        endif
+        call SaveReal(AC_RT_CHARGE_HT, timerId, 26, movementAngle)
+        set actualStep = SquareRoot((x - previousX) * (x - previousX) + (y - previousY) * (y - previousY))
+        set movedDistance = movedDistance + actualStep
+        if not blockedByPathing and not blockedByTree and distanceToTarget <= moveStep + 0.001 then
+            set waypointIndex = waypointIndex + 1
+        endif
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 17, waypointIndex)
+        call SaveReal(AC_RT_CHARGE_HT, timerId, 19, movedDistance)
+        if blockedByPathing or blockedByTree or waypointIndex >= waypointCount or movedDistance >= chargeDistance - 0.001 then
+            set routeFinished = true
+        endif
+    else
+        set x = startX + traveled * Cos(angle)
+        set y = startY + traveled * Sin(angle)
+        if treeBreaking then
+            call AC_RT_BreakTreesOnPath(previousX, previousY, x, y)
+        endif
+        if terrainMode != AC_RT_TERRAIN_MODE_THROUGH then
+            if not AC_RT_PathingSegmentClear(previousX, previousY, x, y) then
+                set blockedByPathing = true
+                set x = previousX
+                set y = previousY
+            else
+                if not treeBreaking then
+                    if treeEscape and not AC_RT_TreeBlocksPoint(previousX, previousY) then
+                        set treeEscape = false
+                        call SaveInteger(AC_RT_CHARGE_HT, timerId, 16, 0)
+                    endif
+                    if not treeEscape then
+                        set treeRatio = AC_RT_TreeMoveRatio(caster, previousX, previousY, x, y)
+                        if treeRatio < 1.0 then
+                            set x = previousX + (x - previousX) * treeRatio
+                            set y = previousY + (y - previousY) * treeRatio
+                            set blockedByTree = true
+                        endif
+                    endif
+                endif
+            endif
+        endif
+    endif
+    call SetUnitX(caster, x)
+    call SetUnitY(caster, y)
+    if ModuloInteger(step, AC_RT_CHARGE_EFFECT_TICK_INTERVAL) == 0 then
+        call AC_RT_CreateAfterimage(caster, x, y)
+    endif
+    if AC_RT_IsRouteMode(terrainMode) then
+        set finalStep = routeFinished
+    else
+        set finalStep = traveled >= chargeDistance or blockedByPathing or blockedByTree
+    endif
+    set scanTargets = ModuloInteger(step - 1, AC_RT_CHARGE_EFFECT_TICK_INTERVAL) == 0 or finalStep
+    if scanTargets then
+        if AC_RT_CHARGE_CANDIDATE_GROUP == null then
+            set AC_RT_CHARGE_CANDIDATE_GROUP = CreateGroup()
+        else
+            call GroupClear(AC_RT_CHARGE_CANDIDATE_GROUP)
+        endif
+        call GroupEnumUnitsInRange(AC_RT_CHARGE_CANDIDATE_GROUP, x, y, LoadReal(AC_RT_CHARGE_HT, timerId, 49), null)
+        loop
+            set victim = FirstOfGroup(AC_RT_CHARGE_CANDIDATE_GROUP)
+            exitwhen victim == null
+            call GroupRemoveUnit(AC_RT_CHARGE_CANDIDATE_GROUP, victim)
+            if not IsUnitInGroup(victim, hitGroup) and AC_RT_IsChargeTarget(caster, victim) then
+                call GroupAddUnit(hitGroup, victim)
+                if not sealedCharge then
+                    call AC_RT_AddChargeStack(caster)
+                endif
+                call AC_RT_DealChargeDamage("CHARGE", timerId, caster, victim, damage)
+                call AC_RT_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+                call AC_RT_StunChargeVictim(caster, victim, sealedCharge)
+            endif
+        endloop
+    endif
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 2, step)
+    if AC_RT_IsRouteMode(terrainMode) then
+        if routeFinished then
+            if waypointIndex >= waypointCount and AC_RT_BeginHuntingOrbit(t, movedDistance) then
+                set victim = null
+                set caster = null
+                set hitGroup = null
+                set t = null
+                return
+            endif
+            if blockedByTree then
+                call AC_RT_LogRouteStop(t, "TREE_BLOCKED", x, y)
+            elseif blockedByPathing then
+                call AC_RT_LogRouteStop(t, "STEP_BLOCKED", x, y)
+            elseif waypointIndex >= waypointCount then
+                call AC_RT_LogRouteStop(t, "WAYPOINTS_DONE", x, y)
+            else
+                call AC_RT_LogRouteStop(t, "DISTANCE_BUDGET", x, y)
+            endif
+            call AC_RT_FinishCharge(t)
+        endif
+    elseif traveled >= chargeDistance or blockedByPathing or blockedByTree then
+        if traveled >= chargeDistance and AC_RT_BeginHuntingOrbit(t, traveled) then
+            set victim = null
+            set caster = null
+            set hitGroup = null
+            set t = null
+            return
+        endif
+        call AC_RT_FinishCharge(t)
+    endif
+    set victim = null
+    set caster = null
+    set hitGroup = null
+    set t = null
+endfunction
+
+function AC_RT_BeginChargeMove takes unit caster, integer timerId returns nothing
+    local effect chargeEffect
+    call SetUnitPathing(caster, false)
+    if AC_WARGLAIVE_CHARGE_EFFECT != "" then
+        set chargeEffect = AddSpecialEffectTarget(AC_WARGLAIVE_CHARGE_EFFECT, caster, "origin")
+        call SaveEffectHandle(AC_RT_CHARGE_HT, timerId, 9, chargeEffect)
+        set chargeEffect = null
+    endif
+endfunction
+
+function AC_RT_CompleteChargePlan takes timer t returns nothing
+    local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 1)
+    local integer unitId = LoadInteger(AC_RT_CHARGE_HT, timerId, 10)
+    local integer terrainMode = LoadInteger(AC_RT_CHARGE_HT, timerId, 13)
+    local real chargeDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 7)
+    local integer stepCount
+    local real movementDuration
+    local integer pathWaypointCount
+    local integer waypointIndex
+    local real initialFacingAngle
+    local timer runtimeWatchdog
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call AC_RT_CancelChargePlanWatchdog(timerId)
+        if hitGroup != null then
+            call DestroyGroup(hitGroup)
+        endif
+        if unitId != 0 and LoadTimerHandle(AC_RT_CASTER_HT, unitId, 0) == t then
+            call FlushChildHashtable(AC_RT_CASTER_HT, unitId)
+        endif
+        call FlushChildHashtable(AC_RT_CHARGE_HT, timerId)
+        call DestroyTimer(t)
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    set pathWaypointCount = AC_RT_ROUTE_PATH_COUNT
+    if AC_RT_IsRouteMode(terrainMode) and pathWaypointCount <= 0 then
+        call AC_RT_RoutePrepareStraightFallback(t, "NO_PATH")
+        set pathWaypointCount = AC_RT_ROUTE_PATH_COUNT
+    endif
+    set initialFacingAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 33)
+    set stepCount = R2I(chargeDistance / AC_RT_CHARGE_STEP + 0.999)
+    set movementDuration = I2R(stepCount) * AC_RT_CHARGE_INTERVAL
+    call SetUnitFacing(caster, initialFacingAngle * bj_RADTODEG)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 25, initialFacingAngle)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 26, initialFacingAngle)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 27, -1)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 18, pathWaypointCount)
+    set waypointIndex = 0
+    loop
+        exitwhen waypointIndex >= pathWaypointCount
+        call SaveReal(AC_RT_CHARGE_HT, timerId, 1000 + waypointIndex, AC_RT_ROUTE_PATH_X[waypointIndex])
+        call SaveReal(AC_RT_CHARGE_HT, timerId, 2000 + waypointIndex, AC_RT_ROUTE_PATH_Y[waypointIndex])
+        set waypointIndex = waypointIndex + 1
+    endloop
+    set runtimeWatchdog = CreateTimer()
+    call SaveUnitHandle(AC_RT_PLAN_HT, GetHandleId(runtimeWatchdog), 0, caster)
+    call SaveTimerHandle(AC_RT_PLAN_HT, GetHandleId(runtimeWatchdog), 1, t)
+    call SaveTimerHandle(AC_RT_CHARGE_HT, timerId, 29, runtimeWatchdog)
+    call TimerStart(runtimeWatchdog, movementDuration + AC_RT_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, function AC_RT_ChargeRuntimeWatchdog)
+    set runtimeWatchdog = null
+    call AC_RT_CancelChargePlanWatchdog(timerId)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 42, AC_RT_CHARGE_STATE_CHARGING)
+    call AC_RT_SetChargeState(caster, AC_RT_CHARGE_STATE_CHARGING)
+    if LoadInteger(AC_RT_CHARGE_HT, timerId, 44) != 0 then
+        call PauseUnit(caster, false)
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 44, 0)
+    endif
+    call AC_RT_IssueChargeInternalStop(caster)
+    call AC_RT_BeginChargeMove(caster, timerId)
+    call AC_RT_PlayChargeCastAnimation(caster)
+    call TimerStart(t, AC_RT_CHARGE_INTERVAL, true, function AC_RT_ChargeTick)
+    set caster = null
+    set hitGroup = null
+    set t = null
+endfunction
+
+function AC_RT_RouteJobDiscard takes timer job returns nothing
+    local integer timerId = GetHandleId(job)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local group hitGroup = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 1)
+    local integer unitId = LoadInteger(AC_RT_CHARGE_HT, timerId, 10)
+    call AC_RT_CancelChargePlanWatchdog(timerId)
+    if hitGroup != null then
+        call DestroyGroup(hitGroup)
+    endif
+    if unitId != 0 and LoadTimerHandle(AC_RT_CASTER_HT, unitId, 0) == job then
+        call FlushChildHashtable(AC_RT_CASTER_HT, unitId)
+    endif
+    call AC_RT_ReleaseChargeUnit(job)
+    call FlushChildHashtable(AC_RT_CHARGE_HT, timerId)
+    call DestroyTimer(job)
+    set caster = null
+    set hitGroup = null
+    set job = null
+endfunction
+
+function AC_RT_ChargePlanWatchdog takes nothing returns nothing
+    local timer watchdog = GetExpiredTimer()
+    local integer watchdogId = GetHandleId(watchdog)
+    local timer chargeTimer = LoadTimerHandle(AC_RT_PLAN_HT, watchdogId, 1)
+    local integer timerId
+    local integer deadlineStage
+    local real bestGain
+    local real resumeDelay
+    local string reason
+    local boolean activePlan = false
+    if chargeTimer != null then
+        set timerId = GetHandleId(chargeTimer)
+        set deadlineStage = LoadInteger(AC_RT_CHARGE_HT, timerId, 46)
+        if deadlineStage < 2 and AC_RT_RoutePlanShouldExtend(timerId, deadlineStage) then
+            set bestGain = AC_RT_RoutePlanBestPartialGain()
+            call SaveReal(AC_RT_CHARGE_HT, timerId, 47, bestGain)
+            call SaveInteger(AC_RT_CHARGE_HT, timerId, 46, deadlineStage + 1)
+            if deadlineStage == 0 then
+                set resumeDelay = AC_RT_CHARGE_PLAN_MID_DEADLINE - AC_RT_CHARGE_PLAN_SOFT_DEADLINE
+            else
+                set resumeDelay = AC_RT_CHARGE_PLAN_WATCHDOG_DELAY - AC_RT_CHARGE_PLAN_MID_DEADLINE
+            endif
+            call AC_RT_LogRoute("event=DEADLINE stage=" + I2S(deadlineStage) + " action=EXTEND gain=" + R2S(bestGain) + " delay=" + R2S(resumeDelay) + " status=" + I2S(AC_RT_ASTAR_STATUS))
+            call TimerStart(watchdog, resumeDelay, false, function AC_RT_ChargePlanWatchdog)
+            set chargeTimer = null
+            set watchdog = null
+            return
+        endif
+        if deadlineStage == 0 then
+            set reason = "SOFT_DEADLINE"
+        elseif deadlineStage == 1 then
+            set reason = "EXTENSION_STOPPED"
+        else
+            set reason = "TIMEOUT"
+        endif
+        call AC_RT_LogRoute("event=DEADLINE stage=" + I2S(deadlineStage) + " action=STOP gain=" + R2S(AC_RT_RoutePlanBestPartialGain()) + " status=" + I2S(AC_RT_ASTAR_STATUS))
+        set activePlan = AC_RT_ROUTE_ACTIVE_JOB == chargeTimer
+        if activePlan then
+            call AC_RT_RouteJobCancel(chargeTimer)
+            call AC_RT_PerfFinishJob(false)
+        endif
+        if not AC_RT_RoutePrepareBestPartialFallback(chargeTimer, reason) then
+            call AC_RT_RoutePrepareStraightFallback(chargeTimer, reason)
+        endif
+        call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 28)
+        call FlushChildHashtable(AC_RT_PLAN_HT, watchdogId)
+        call AC_RT_CompleteChargePlan(chargeTimer)
+    endif
+    call FlushChildHashtable(AC_RT_PLAN_HT, watchdogId)
+    call DestroyTimer(watchdog)
+    set chargeTimer = null
+    set watchdog = null
+endfunction
+
+function AC_RT_RouteJobActivate takes nothing returns nothing
+    local timer job
+    local integer timerId
+    local unit caster
+    local timer watchdog
+    local integer index
+    loop
+        exitwhen AC_RT_ROUTE_ACTIVE_JOB != null or AC_RT_ROUTE_JOB_QUEUE_COUNT <= 0
+        set job = AC_RT_ROUTE_JOB_QUEUE[0]
+        set index = 0
+        loop
+            exitwhen index >= AC_RT_ROUTE_JOB_QUEUE_COUNT - 1
+            set AC_RT_ROUTE_JOB_QUEUE[index] = AC_RT_ROUTE_JOB_QUEUE[index + 1]
+            set index = index + 1
+        endloop
+        set AC_RT_ROUTE_JOB_QUEUE_COUNT = AC_RT_ROUTE_JOB_QUEUE_COUNT - 1
+        set AC_RT_ROUTE_JOB_QUEUE[AC_RT_ROUTE_JOB_QUEUE_COUNT] = null
+        set timerId = GetHandleId(job)
+        set caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+        if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+            call AC_RT_RouteJobDiscard(job)
+        else
+            set AC_RT_ROUTE_ACTIVE_JOB = job
+            set AC_RT_ROUTE_JOB_PHASE = 1
+            call AC_RT_PerfPrepareJob(caster)
+            set watchdog = LoadTimerHandle(AC_RT_CHARGE_HT, timerId, 28)
+            if watchdog != null then
+                call TimerStart(watchdog, AC_RT_CHARGE_PLAN_SOFT_DEADLINE, false, function AC_RT_ChargePlanWatchdog)
+            endif
+            set watchdog = null
+        endif
+    endloop
+    set job = null
+    set caster = null
+endfunction
+
+function AC_RT_RouteJobSetup takes timer job returns nothing
+    local integer timerId = GetHandleId(job)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
+    local integer terrainMode = LoadInteger(AC_RT_CHARGE_HT, timerId, 13)
+    local boolean treeBreaking = LoadInteger(AC_RT_CHARGE_HT, timerId, 14) != 0
+    local real startX = LoadReal(AC_RT_CHARGE_HT, timerId, 3)
+    local real startY = LoadReal(AC_RT_CHARGE_HT, timerId, 4)
+    local real angle = LoadReal(AC_RT_CHARGE_HT, timerId, 5)
+    local real chargeDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 7)
+    local real targetX = LoadReal(AC_RT_CHARGE_HT, timerId, 30)
+    local real targetY = LoadReal(AC_RT_CHARGE_HT, timerId, 31)
+    local real planningDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 32)
+    local real initialFacingAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 33)
+    local real planStartTime = LoadReal(AC_RT_CHARGE_HT, timerId, 34)
+    local real dx = targetX - startX
+    local real dy = targetY - startY
+    local real clickDistance = SquareRoot(dx * dx + dy * dy)
+    local real planTargetX = targetX
+    local real planTargetY = targetY
+    local real directionX
+    local real directionY
+    local integer nodeLimit
+    local string chargeAnimation
+    local boolean clickBlocked
+    set AC_RT_PLAN_START_X = startX
+    set AC_RT_PLAN_START_Y = startY
+    set AC_RT_PLAN_TARGET_X = targetX
+    set AC_RT_PLAN_TARGET_Y = targetY
+    set AC_RT_PLAN_CLICK_X = targetX
+    set AC_RT_PLAN_CLICK_Y = targetY
+    set AC_RT_PLAN_CHARGE_DISTANCE = chargeDistance
+    set AC_RT_PLAN_PLANNING_DISTANCE = planningDistance
+    set AC_RT_PLAN_ANGLE = angle
+    set AC_RT_PLAN_EXIT_ANGLE = angle
+    set AC_RT_PLAN_INITIAL_FACING = initialFacingAngle
+    set AC_RT_PLAN_START_TIME = planStartTime
+    set AC_RT_PLAN_CLICK_DISTANCE = clickDistance
+    set AC_RT_PLAN_OWNER = 0
+    set AC_RT_PLAN_SEARCH_RESULT = 0
+    set clickBlocked = IsTerrainPathable(targetX, targetY, PATHING_TYPE_WALKABILITY)
+    set AC_RT_PLAN_CLICK_BLOCKED = clickBlocked
+    set AC_RT_PLAN_PATH_COUNT = 0
+    set AC_RT_PLAN_PATH_LENGTH = 0.0
+    set AC_RT_PLAN_PATH_TO_TARGET = false
+    set AC_RT_PLAN_PASSED_TARGET = false
+    set AC_RT_ROUTE_REMAINING_AFTER_B = chargeDistance
+    if clickDistance < 1.0 then
+        set directionX = Cos(angle)
+        set directionY = Sin(angle)
+    else
+        set directionX = dx / clickDistance
+        set directionY = dy / clickDistance
+    endif
+    set AC_RT_PLAN_DIRECTION_X = directionX
+    set AC_RT_PLAN_DIRECTION_Y = directionY
+    if clickDistance > planningDistance + 0.5 then
+        set planTargetX = startX + directionX * planningDistance
+        set planTargetY = startY + directionY * planningDistance
+        call AC_RT_LogException("event=CAST_RANGE_EXCESS engineAccepted=1 action=CLAMP_PLAN_TARGET sealed=" + AC_RT_DebugBool(LoadInteger(AC_RT_CHARGE_HT, timerId, 11) != 0) + " ability=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 12)) + " clickDistance=" + R2S(clickDistance) + " planning=" + R2S(planningDistance) + " excess=" + R2S(clickDistance - planningDistance) + " charge=" + R2S(chargeDistance) + " start=" + R2S(startX) + "," + R2S(startY) + " click=" + R2S(targetX) + "," + R2S(targetY) + " planTarget=" + R2S(planTargetX) + "," + R2S(planTargetY))
+    endif
+    set AC_RT_TREE_BLOCK_ACTIVE = false
+    set AC_RT_TREE_BLOCK_CELLS = 0
+    if not treeBreaking and terrainMode != AC_RT_TERRAIN_MODE_THROUGH then
+        call AC_RT_LoadTreeBlocks(caster, startX, startY, planningDistance)
+    endif
+    if AC_RT_TREE_BLOCK_ACTIVE and AC_RT_TreeBlocksPoint(startX, startY) then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 16, 1)
+    else
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 16, 0)
+    endif
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 17, 0)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 18, 0)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 19, 0.0)
+    set AC_RT_ROUTE_PLAN_NODES_LEFT = AC_RT_ROUTE_PLAN_NODE_BUDGET
+    set AC_RT_PLAN_BEST_PARTIAL_GAIN = 0.0
+    set AC_RT_ASTAR_STATUS = 0
+    set AC_RT_ASTAR_FALLBACK_DISTANCE = 999999999.0
+    set AC_RT_ASTAR_FALLBACK_NODE = -1
+    set AC_RT_ASTAR_PARTIAL_DISTANCE_SQ = 999999999.0
+    set AC_RT_ASTAR_PARTIAL_NODE = -1
+    set AC_RT_ASTAR_START_CLICK_DISTANCE = 0.0
+    call AC_RT_LoadBuildingBlocks(startX, startY, chargeDistance)
+    call AC_RT_RouteResetPath()
+    set AC_RT_ROUTE_STAGE1_FAILURE = 0
+    set AC_RT_ROUTE_STAGE1_EXPLORED = 0
+    set AC_RT_ROUTE_STAGE1_MAX_NODES = 0
+    set AC_RT_ROUTE_STAGE1_MARGIN = 0
+    set AC_RT_ROUTE_STAGE1_MIN_X = 0
+    set AC_RT_ROUTE_STAGE1_MIN_Y = 0
+    set AC_RT_ROUTE_STAGE1_WIDTH = 0
+    set AC_RT_ROUTE_STAGE1_HEIGHT = 0
+    set AC_RT_ROUTE_STAGE1_EXPANSIONS = 0
+    set AC_RT_PATH_FAILURE = 0
+    set AC_RT_PATH_EXPLORED = 0
+    set AC_RT_PATH_WAYPOINT_COUNT = 0
+    set AC_RT_PATH_LENGTH = 0.0
+    if AC_RT_ROUTE_DEBUG then
+        set chargeAnimation = AC_RT_ChargeAnimationName(caster)
+        call AC_RT_LogRoute("event=PLAN perf=" + AC_RT_PerfLevelCode(AC_RT_PERF_JOB_LEVEL) + " sliceNodes=" + I2S(AC_RT_PERF_ACTIVE_SLICE_NODES) + " sealed=" + AC_RT_DebugBool(LoadInteger(AC_RT_CHARGE_HT, timerId, 11) != 0) + " ability=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 12)) + " anim=" + chargeAnimation + " agi=" + I2S(GetHeroAgi(caster, true)) + " mode=" + AC_RT_TerrainModeName(terrainMode) + " distance=" + R2S(chargeDistance) + " planning=" + R2S(planningDistance) + " click=" + R2S(targetX) + "," + R2S(targetY) + " clickDistance=" + R2S(clickDistance) + " clickBlocked=" + AC_RT_DebugBool(clickBlocked) + " start=" + R2S(startX) + "," + R2S(startY) + " direction=" + R2S(angle) + " unitFacing=" + R2S(GetUnitFacing(caster)) + " treeBreaking=" + AC_RT_DebugBool(treeBreaking) + " treeCells=" + I2S(AC_RT_TREE_BLOCK_CELLS))
+    endif
+    if clickDistance >= 1.0 then
+        set AC_RT_ROUTE_STAGE1_MARGIN = AC_RT_PATH_BOUND_MARGIN
+        set nodeLimit = AC_RT_PathBudgetedLimit(AC_RT_PATH_RETRY2_MAX_NODES)
+        set AC_RT_ROUTE_STAGE1_MAX_NODES = nodeLimit
+        if nodeLimit < 64 then
+            set AC_RT_PATH_FAILURE = 9
+            set AC_RT_PATH_EXPLORED = 0
+            set AC_RT_PATH_LENGTH = 0.0
+            set AC_RT_PLAN_SEARCH_RESULT = 0
+            set AC_RT_ROUTE_STAGE1_FAILURE = 9
+            set AC_RT_ROUTE_STAGE1_EXPLORED = 0
+            set AC_RT_ROUTE_JOB_PHASE = 3
+        else
+            call AC_RT_AStarBeginExact(startX, startY, planTargetX, planTargetY, AC_RT_PATH_BOUND_MARGIN, AC_RT_PATH_RETRY_GOAL_SNAP_CELLS, nodeLimit)
+            set AC_RT_ROUTE_JOB_PHASE = 2
+        endif
+    else
+        set AC_RT_ROUTE_STAGE1_FAILURE = 8
+        set AC_RT_PLAN_SEARCH_RESULT = 0
+        set AC_RT_ROUTE_JOB_PHASE = 6
+    endif
+    set caster = null
+endfunction
+
+function AC_RT_RouteFinishSearch takes nothing returns boolean
+    local integer result
+    if AC_RT_ASTAR_STATUS == 0 then
+        return false
+    endif
+    if AC_RT_ASTAR_STATUS == 3 then
+        set result = AC_RT_AStarFinalizeExact()
+    elseif AC_RT_ASTAR_STATUS == 4 then
+        set result = AC_RT_AStarUseReachableFallback()
+    elseif AC_RT_ASTAR_STATUS == 1 then
+        set result = AC_RT_PATH_WAYPOINT_COUNT
+    else
+        set result = 0
+    endif
+    call AC_RT_PathConsumeNodes(AC_RT_PATH_EXPLORED)
+    set AC_RT_PLAN_SEARCH_RESULT = result
+    set AC_RT_ROUTE_JOB_PHASE = 3
+    return true
+endfunction
+
+function AC_RT_RouteHandleStage1Search takes nothing returns nothing
+    local integer result = AC_RT_PLAN_SEARCH_RESULT
+    local integer failure = AC_RT_PATH_FAILURE
+    local integer explored = AC_RT_PATH_EXPLORED
+    local real dx
+    local real dy
+    local real effectiveDistance
+    if result <= 0 and (failure == 5 or failure == 9) then
+        set result = AC_RT_AStarUseReachableFallback()
+        if result > 0 then
+            set failure = 0
+        endif
+    endif
+    set AC_RT_ROUTE_STAGE1_FAILURE = failure
+    set AC_RT_ROUTE_STAGE1_EXPLORED = explored
+    set AC_RT_ROUTE_STAGE1_MARGIN = AC_RT_ASTAR_CURRENT_MARGIN
+    set AC_RT_ROUTE_STAGE1_EXPANSIONS = AC_RT_ASTAR_EXPANSION_COUNT
+    set AC_RT_ROUTE_STAGE1_MIN_X = AC_RT_PATH_MIN_X
+    set AC_RT_ROUTE_STAGE1_MIN_Y = AC_RT_PATH_MIN_Y
+    set AC_RT_ROUTE_STAGE1_WIDTH = AC_RT_PATH_WIDTH
+    set AC_RT_ROUTE_STAGE1_HEIGHT = AC_RT_PATH_HEIGHT
+    if result > 0 then
+        set AC_RT_PLAN_PATH_COUNT = AC_RT_PATH_WAYPOINT_COUNT
+        set AC_RT_PLAN_PATH_LENGTH = AC_RT_PATH_LENGTH
+        set AC_RT_PLAN_TARGET_X = AC_RT_ASTAR_TARGET_X
+        set AC_RT_PLAN_TARGET_Y = AC_RT_ASTAR_TARGET_Y
+        set dx = AC_RT_PLAN_TARGET_X - AC_RT_PLAN_START_X
+        set dy = AC_RT_PLAN_TARGET_Y - AC_RT_PLAN_START_Y
+        set effectiveDistance = SquareRoot(dx * dx + dy * dy)
+        if effectiveDistance > 0.5 then
+            set AC_RT_PLAN_ANGLE = Atan2(dy, dx)
+            set AC_RT_PLAN_EXIT_ANGLE = AC_RT_PLAN_ANGLE
+            set AC_RT_PLAN_DIRECTION_X = dx / effectiveDistance
+            set AC_RT_PLAN_DIRECTION_Y = dy / effectiveDistance
+            set AC_RT_PLAN_INITIAL_FACING = AC_RT_PLAN_ANGLE
+        endif
+    else
+        set AC_RT_PLAN_PATH_COUNT = 0
+        set AC_RT_PLAN_PATH_LENGTH = 0.0
+    endif
+    if AC_RT_ROUTE_DEBUG then
+        call AC_RT_LogRoute("event=STAGE1_BASE result=" + I2S(result) + " failure=" + I2S(failure) + " explored=" + I2S(explored) + " expansions=" + I2S(AC_RT_ROUTE_STAGE1_EXPANSIONS) + " nodesLeft=" + I2S(AC_RT_ROUTE_PLAN_NODES_LEFT) + " snap=" + I2S(AC_RT_ASTAR_SNAP_RADIUS) + " length=" + R2S(AC_RT_PATH_LENGTH))
+    endif
+    set AC_RT_ROUTE_JOB_PHASE = 6
+endfunction
+
+function AC_RT_RouteStage1Done takes nothing returns nothing
+    if AC_RT_PLAN_PATH_COUNT > 0 then
+        set AC_RT_PATH_WAYPOINT_COUNT = AC_RT_PLAN_PATH_COUNT
+        set AC_RT_PATH_LENGTH = AC_RT_PLAN_PATH_LENGTH
+        call AC_RT_RouteResetPath()
+        call AC_RT_RouteAppendPlan()
+        set AC_RT_PLAN_PATH_TO_TARGET = true
+        if AC_RT_PLAN_PATH_LENGTH <= AC_RT_PLAN_CHARGE_DISTANCE + 0.5 then
+            set AC_RT_PLAN_PASSED_TARGET = true
+        else
+            set AC_RT_PLAN_PASSED_TARGET = false
+            call AC_RT_RouteTruncatePath(AC_RT_PLAN_CHARGE_DISTANCE)
+        endif
+    else
+        if not AC_RT_RoutePrepareBestPartialFallback(AC_RT_ROUTE_ACTIVE_JOB, "SEARCH_EXHAUSTED") then
+            set AC_RT_PATH_WAYPOINT_COUNT = 0
+            set AC_RT_PLAN_PATH_TO_TARGET = false
+            set AC_RT_PLAN_PASSED_TARGET = false
+        endif
+    endif
+    if AC_RT_ROUTE_DEBUG then
+        call AC_RT_LogRoute("event=STAGE1 sealed=" + AC_RT_DebugBool(LoadInteger(AC_RT_CHARGE_HT, GetHandleId(AC_RT_ROUTE_ACTIVE_JOB), 11) != 0) + " passesB=" + AC_RT_DebugBool(AC_RT_PLAN_PASSED_TARGET) + " snap=" + I2S(AC_RT_ASTAR_SNAP_RADIUS) + " click=" + R2S(AC_RT_PLAN_CLICK_X) + "," + R2S(AC_RT_PLAN_CLICK_Y) + " target=" + R2S(AC_RT_PLAN_TARGET_X) + "," + R2S(AC_RT_PLAN_TARGET_Y) + " clickDistance=" + R2S(AC_RT_PLAN_CLICK_DISTANCE) + " grid=" + I2S(AC_RT_ROUTE_STAGE1_MIN_X) + "," + I2S(AC_RT_ROUTE_STAGE1_MIN_Y) + " " + I2S(AC_RT_ROUTE_STAGE1_WIDTH) + "x" + I2S(AC_RT_ROUTE_STAGE1_HEIGHT) + " explored=" + I2S(AC_RT_ROUTE_STAGE1_EXPLORED) + " maxNodes=" + I2S(AC_RT_ROUTE_STAGE1_MAX_NODES) + " margin=" + I2S(AC_RT_ROUTE_STAGE1_MARGIN) + " expansions=" + I2S(AC_RT_ROUTE_STAGE1_EXPANSIONS) + " failure=" + I2S(AC_RT_ROUTE_STAGE1_FAILURE) + " length=" + R2S(AC_RT_PLAN_PATH_LENGTH) + " waypoints=" + I2S(AC_RT_PLAN_PATH_COUNT))
+    endif
+    set AC_RT_ROUTE_JOB_PHASE = 7
+endfunction
+
+function AC_RT_RouteStage2Start takes nothing returns nothing
+    local integer timerId = GetHandleId(AC_RT_ROUTE_ACTIVE_JOB)
+    local real remainingRouteDistance
+    local real continuationX
+    local real continuationY
+    local real continuationAngle
+    local real continuationDirX
+    local real continuationDirY
+    local real straightEndX
+    local real straightEndY
+    local real remainingFrontierDistance
+    local integer frontierCount
+    local integer nodeLimit
+    local integer edgeLegs
+    set AC_RT_PLAN_EXIT_ANGLE = AC_RT_PLAN_ANGLE
+    if AC_RT_PLAN_PATH_TO_TARGET and AC_RT_PLAN_PASSED_TARGET then
+        set remainingRouteDistance = RMaxBJ(0.0, AC_RT_PLAN_CHARGE_DISTANCE - AC_RT_ROUTE_PATH_LENGTH)
+        set AC_RT_ROUTE_REMAINING_AFTER_B = remainingRouteDistance
+        if LoadInteger(AC_RT_CHARGE_HT, timerId, 40) != 0 then
+            set AC_RT_ROUTE_REMAINING_AFTER_B = 0.0
+            set AC_RT_ROUTE_CONTINUATION_MODE = 7
+            set AC_RT_ROUTE_JOB_PHASE = 11
+            return
+        endif
+        set continuationX = AC_RT_PLAN_TARGET_X
+        set continuationY = AC_RT_PLAN_TARGET_Y
+        set continuationAngle = AC_RT_PLAN_ANGLE
+        set continuationDirX = AC_RT_PLAN_DIRECTION_X
+        set continuationDirY = AC_RT_PLAN_DIRECTION_Y
+        set continuationAngle = AC_RT_RouteContinuationAngle(AC_RT_PLAN_TARGET_X, AC_RT_PLAN_TARGET_Y, AC_RT_PLAN_ANGLE)
+        set continuationDirX = Cos(continuationAngle)
+        set continuationDirY = Sin(continuationAngle)
+        set AC_RT_PLAN_EXIT_ANGLE = continuationAngle
+        if remainingRouteDistance > 1.0 then
+            set straightEndX = continuationX + continuationDirX * remainingRouteDistance
+            set straightEndY = continuationY + continuationDirY * remainingRouteDistance
+            if AC_RT_RouteSegmentClear(continuationX, continuationY, straightEndX, straightEndY) then
+                call AC_RT_RouteAppendPoint(straightEndX, straightEndY)
+                set AC_RT_ROUTE_CONTINUATION_MODE = 1
+                set AC_RT_ROUTE_JOB_PHASE = 11
+                return
+            endif
+            set nodeLimit = AC_RT_PathBudgetedLimit(AC_RT_PATH_FRONTIER_MAX_NODES)
+            if nodeLimit >= 64 then
+                set frontierCount = AC_RT_PathFrontierPlan(continuationX, continuationY, continuationDirX, continuationDirY, remainingRouteDistance, nodeLimit)
+                call AC_RT_PathConsumeNodes(AC_RT_PATH_EXPLORED)
+            else
+                set frontierCount = 0
+            endif
+            if frontierCount > 1 then
+                call AC_RT_RouteAppendPlan()
+                set AC_RT_ROUTE_CONTINUATION_MODE = 2
+                set remainingFrontierDistance = remainingRouteDistance - AC_RT_PATH_LENGTH
+                if remainingFrontierDistance > 1.0 then
+                    call AC_RT_RouteContinueFrontier(AC_RT_ROUTE_PATH_X[AC_RT_ROUTE_PATH_COUNT - 1], AC_RT_ROUTE_PATH_Y[AC_RT_ROUTE_PATH_COUNT - 1], continuationDirX, continuationDirY, remainingFrontierDistance)
+                    set AC_RT_PATH_FAILURE = 0
+                endif
+                set AC_RT_ROUTE_JOB_PHASE = 11
+                return
+            endif
+            set edgeLegs = AC_RT_RouteAppendEdgeContinuation(continuationX, continuationY, continuationAngle, remainingRouteDistance)
+            if edgeLegs > 0 then
+                set AC_RT_ROUTE_CONTINUATION_MODE = 4
+                set AC_RT_ROUTE_JOB_PHASE = 11
+                return
+            endif
+        endif
+        set AC_RT_ROUTE_CONTINUATION_MODE = 3
+        set AC_RT_ROUTE_JOB_PHASE = 11
+        return
+    endif
+    if AC_RT_PLAN_PATH_TO_TARGET then
+        set AC_RT_ROUTE_REMAINING_AFTER_B = 0.0
+        set AC_RT_ROUTE_CONTINUATION_MODE = 5
+        set AC_RT_ROUTE_JOB_PHASE = 11
+        return
+    endif
+    set AC_RT_ROUTE_REMAINING_AFTER_B = 0.0
+    set AC_RT_ROUTE_CONTINUATION_MODE = 0
+    set AC_RT_ROUTE_JOB_PHASE = 11
+endfunction
+
+function AC_RT_RouteFinalizeJob takes nothing returns nothing
+    local timer job = AC_RT_ROUTE_ACTIVE_JOB
+    local integer timerId
+    local integer pathWaypointCount = AC_RT_ROUTE_PATH_COUNT
+    local real firstWaypointX = 0.0
+    local real firstWaypointY = 0.0
+    local real lastWaypointX = 0.0
+    local real lastWaypointY = 0.0
+    local real dx
+    local real dy
+    local real effectiveDistance
+    local real initialFacingAngle = AC_RT_PLAN_INITIAL_FACING
+    local real planElapsed = 0.0
+    if job == null then
+        return
+    endif
+    set timerId = GetHandleId(job)
+    if AC_RT_ROUTE_DEBUG and AC_RT_COOLDOWN_CLOCK != null then
+        set planElapsed = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK) - AC_RT_PLAN_START_TIME
+    endif
+    set AC_RT_PLAN_ELAPSED = planElapsed
+    set AC_RT_ROUTE_PASSED_TARGET = AC_RT_PLAN_PASSED_TARGET
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 20, AC_RT_PATH_FAILURE)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 21, AC_RT_PATH_EXPLORED)
+    if AC_RT_PLAN_PASSED_TARGET then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 22, 1)
+    else
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 22, 0)
+    endif
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 23, AC_RT_ROUTE_CONTINUATION_MODE)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 24, AC_RT_ROUTE_REMAINING_AFTER_B)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 18, pathWaypointCount)
+    if pathWaypointCount > 0 then
+        set firstWaypointX = AC_RT_ROUTE_PATH_X[0]
+        set firstWaypointY = AC_RT_ROUTE_PATH_Y[0]
+        set lastWaypointX = AC_RT_ROUTE_PATH_X[pathWaypointCount - 1]
+        set lastWaypointY = AC_RT_ROUTE_PATH_Y[pathWaypointCount - 1]
+        if pathWaypointCount > 1 then
+            set firstWaypointX = AC_RT_ROUTE_PATH_X[1]
+            set firstWaypointY = AC_RT_ROUTE_PATH_Y[1]
+            set dx = firstWaypointX - AC_RT_PLAN_START_X
+            set dy = firstWaypointY - AC_RT_PLAN_START_Y
+            set effectiveDistance = SquareRoot(dx * dx + dy * dy)
+            if effectiveDistance > 0.5 then
+                set initialFacingAngle = Atan2(dy, dx)
+            endif
+        endif
+    endif
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 33, initialFacingAngle)
+    if AC_RT_ROUTE_DEBUG then
+        call AC_RT_LogRoute("event=STAGE2 sealed=" + AC_RT_DebugBool(LoadInteger(AC_RT_CHARGE_HT, timerId, 11) != 0) + " continuation=" + I2S(AC_RT_ROUTE_CONTINUATION_MODE) + " grid=" + I2S(AC_RT_PATH_MIN_X) + "," + I2S(AC_RT_PATH_MIN_Y) + " " + I2S(AC_RT_PATH_WIDTH) + "x" + I2S(AC_RT_PATH_HEIGHT) + " explored=" + I2S(AC_RT_PATH_EXPLORED) + " maxNodes=" + I2S(AC_RT_PATH_MAX_NODES) + " failure=" + I2S(AC_RT_PATH_FAILURE))
+        call AC_RT_LogRoute("event=ROUTE sealed=" + AC_RT_DebugBool(LoadInteger(AC_RT_CHARGE_HT, timerId, 11) != 0) + " passesB=" + AC_RT_DebugBool(AC_RT_PLAN_PASSED_TARGET) + " routeLength=" + R2S(AC_RT_ROUTE_PATH_LENGTH) + " remainingAfterB=" + R2S(AC_RT_ROUTE_REMAINING_AFTER_B) + " continuation=" + I2S(AC_RT_ROUTE_CONTINUATION_MODE) + " exitAngle=" + R2S(AC_RT_PLAN_EXIT_ANGLE) + " initialFacing=" + R2S(initialFacingAngle * bj_RADTODEG) + " grid=" + I2S(AC_RT_PATH_MIN_X) + "," + I2S(AC_RT_PATH_MIN_Y) + " " + I2S(AC_RT_PATH_WIDTH) + "x" + I2S(AC_RT_PATH_HEIGHT) + " explored=" + I2S(AC_RT_PATH_EXPLORED) + " maxNodes=" + I2S(AC_RT_PATH_MAX_NODES) + " waypoints=" + I2S(pathWaypointCount) + " first=" + R2S(firstWaypointX) + "," + R2S(firstWaypointY) + " last=" + R2S(lastWaypointX) + "," + R2S(lastWaypointY) + " stage1Failure=" + I2S(AC_RT_ROUTE_STAGE1_FAILURE) + " failure=" + I2S(AC_RT_PATH_FAILURE) + " planSeconds=" + R2S(planElapsed))
+    endif
+    call AC_RT_PerfFinishJob(pathWaypointCount > 0)
+    set AC_RT_ROUTE_ACTIVE_JOB = null
+    set AC_RT_ROUTE_JOB_PHASE = 0
+    call AC_RT_CompleteChargePlan(job)
+    set job = null
+endfunction
+
+function AC_RT_RouteJobProcessPhase takes nothing returns nothing
+    // 1 setup, 2 exact A* search, 3 search result handoff, 6 target commit,
+    // 7 straight continuation check, 11 finalize.
+    if AC_RT_ROUTE_ACTIVE_JOB == null then
+        return
+    endif
+    if AC_RT_ROUTE_JOB_PHASE == 1 then
+        call AC_RT_RouteJobSetup(AC_RT_ROUTE_ACTIVE_JOB)
+    elseif AC_RT_ROUTE_JOB_PHASE == 2 then
+        if AC_RT_ASTAR_STATUS == 0 then
+            set AC_RT_ASTAR_STATUS = AC_RT_AStarStepExact(AC_RT_PATH_SLICE_NODES)
+        endif
+        if AC_RT_ROUTE_JOB_PHASE == 2 then
+            call AC_RT_RouteFinishSearch()
+        endif
+    elseif AC_RT_ROUTE_JOB_PHASE == 3 then
+        call AC_RT_RouteHandleStage1Search()
+    elseif AC_RT_ROUTE_JOB_PHASE == 6 then
+        call AC_RT_RouteStage1Done()
+    elseif AC_RT_ROUTE_JOB_PHASE == 7 then
+        call AC_RT_RouteStage2Start()
+    elseif AC_RT_ROUTE_JOB_PHASE == 11 then
+        call AC_RT_RouteFinalizeJob()
+    endif
+endfunction
+
+function AC_RT_RouteJobTick takes nothing returns nothing
+    local timer worker = GetExpiredTimer()
+    local integer phases = 0
+    local integer currentPhase
+    local timer finishedJob
+    local unit activeCaster
+    set AC_RT_ROUTE_JOB_SCHEDULED = false
+    if AC_RT_ROUTE_ACTIVE_JOB == null then
+        call AC_RT_RouteJobActivate()
+    else
+        call AC_RT_PerfBeginTick()
+    endif
+    if AC_RT_ROUTE_ACTIVE_JOB != null then
+        set activeCaster = LoadUnitHandle(AC_RT_CHARGE_HT, GetHandleId(AC_RT_ROUTE_ACTIVE_JOB), 0)
+        if activeCaster == null or GetUnitTypeId(activeCaster) == 0 or GetWidgetLife(activeCaster) <= 0.405 then
+            set finishedJob = AC_RT_ROUTE_ACTIVE_JOB
+            set AC_RT_ROUTE_ACTIVE_JOB = null
+            set AC_RT_ROUTE_JOB_PHASE = 0
+            call AC_RT_PerfFinishJob(false)
+            call AC_RT_CompleteChargePlan(finishedJob)
+            set finishedJob = null
+        else
+            loop
+                exitwhen AC_RT_ROUTE_ACTIVE_JOB == null or phases >= 8
+                set currentPhase = AC_RT_ROUTE_JOB_PHASE
+                call AC_RT_RouteJobProcessPhase()
+                set phases = phases + 1
+                exitwhen AC_RT_ROUTE_ACTIVE_JOB == null
+            exitwhen AC_RT_ROUTE_JOB_PHASE == 2
+                exitwhen currentPhase == 1
+            endloop
+        endif
+    endif
+    if AC_RT_ROUTE_ACTIVE_JOB != null and AC_RT_PERF_JOB_AUTO then
+        set AC_RT_PERF_PREVIOUS_TICK_WORKED = true
+    endif
+    if AC_RT_ROUTE_ACTIVE_JOB != null or AC_RT_ROUTE_JOB_QUEUE_COUNT > 0 then
+        call TimerStart(worker, AC_RT_ROUTE_JOB_INTERVAL, false, function AC_RT_RouteJobTick)
+        set AC_RT_ROUTE_JOB_SCHEDULED = true
+    endif
+    set activeCaster = null
+    set worker = null
+endfunction
+
+function AC_RT_RouteJobSchedule takes real delay returns nothing
+    if AC_RT_ROUTE_JOB_TIMER == null then
+        set AC_RT_ROUTE_JOB_TIMER = CreateTimer()
+    endif
+    if not AC_RT_ROUTE_JOB_SCHEDULED then
+        set AC_RT_ROUTE_JOB_SCHEDULED = true
+        call TimerStart(AC_RT_ROUTE_JOB_TIMER, delay, false, function AC_RT_RouteJobTick)
+    endif
+endfunction
+
+function AC_RT_RouteJobEnqueue takes timer job returns nothing
+    if job == null or AC_RT_ROUTE_JOB_QUEUE_COUNT >= AC_RT_ROUTE_JOB_QUEUE_MAX then
+        return
+    endif
+    set AC_RT_ROUTE_JOB_QUEUE[AC_RT_ROUTE_JOB_QUEUE_COUNT] = job
+    set AC_RT_ROUTE_JOB_QUEUE_COUNT = AC_RT_ROUTE_JOB_QUEUE_COUNT + 1
+    call AC_RT_RouteJobSchedule(0.0)
+endfunction
+
+function AC_RT_OnChargePoint takes unit caster, real targetX, real targetY, boolean sealedCharge returns nothing
+    local integer unitId
+    local integer timerId
+    local integer abilityId
+    local integer manaCost
+    local integer terrainMode
+    local timer previous
+    local timer t
+    local timer planWatchdog
+    local group hitGroup
+    local real startX
+    local real startY
+    local real dx
+    local real dy
+    local real angle
+    local real chargeDistance
+    local real chargeDistanceCap
+    local real originalChargeDistance
+    local real chargeCooldown
+    local real chargeRadius
+    local real planningDistance
+    local real chargeDamage
+    local real clickDistance
+    local boolean treeBreaking
+    local boolean stopAtTarget
+    local real planStartTime = 0.0
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        return
+    endif
+    if sealedCharge and not AC_RT_HasSealedWarglaive(caster) then
+        return
+    endif
+    set unitId = GetHandleId(caster)
+    set previous = LoadTimerHandle(AC_RT_CASTER_HT, unitId, 0)
+    if previous != null then
+        call AC_RT_LogRoute("event=CAST_REJECTED reason=ACTIVE_TIMER sealed=" + AC_RT_DebugBool(sealedCharge) + " unit=" + I2S(unitId))
+        set previous = null
+        return
+    endif
+    set startX = GetUnitX(caster)
+    set startY = GetUnitY(caster)
+    set dx = targetX - startX
+    set dy = targetY - startY
+    set clickDistance = SquareRoot(dx * dx + dy * dy)
+    if dx * dx + dy * dy < 1.0 then
+        set angle = GetUnitFacing(caster) * bj_DEGTORAD
+    else
+        set angle = Atan2(dy, dx)
+    endif
+    if sealedCharge then
+        set abilityId = AC_RT_SEALED_CHARGE_ABILITY
+        set manaCost = AC_RT_SEALED_CHARGE_MANA_COST
+        set chargeDamage = I2R(GetHeroAgi(caster, true)) * AC_RT_SEALED_CHARGE_DAMAGE_MULT
+        set chargeDistance = RMinBJ(AC_RT_SEALED_CHARGE_MAX_DISTANCE, AC_RT_SEALED_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * AC_RT_SEALED_CHARGE_AGI_MULT)
+    else
+        set abilityId = 'A113'
+        set manaCost = AC_RT_CHARGE_MANA_COST
+        if AC_RT_HasAgilityTalent(caster) and not AC_RT_HasFullWarglaive(caster) then
+            set chargeDamage = 40.0 + I2R(GetHeroAgi(caster, true)) * 1.5
+            set chargeDistanceCap = 1800.0
+            if AC_RT_AgilityNode(caster, 'T616') then
+                set chargeDistanceCap = AC_RT_CHARGE_MAX_DISTANCE
+            endif
+            set chargeDistance = RMinBJ(chargeDistanceCap, RMaxBJ(450.0, 200.0 + I2R(GetHeroAgi(caster, true)) * 6.0))
+        else
+            set chargeDamage = I2R(GetHeroAgi(caster, true)) * 3.0
+            set chargeDistance = RMinBJ(AC_RT_CHARGE_MAX_DISTANCE, RMaxBJ(AC_RT_CHARGE_MIN_DISTANCE, AC_RT_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * AC_RT_CHARGE_AGI_MULT))
+        endif
+        if AC_RT_AgilityNode(caster, 'T603') then
+            if AC_RT_HasFullWarglaive(caster) then
+                set chargeDistance = RMinBJ(AC_RT_CHARGE_MAX_DISTANCE + 300.0, RMaxBJ(AC_RT_CHARGE_MIN_DISTANCE, AC_RT_CHARGE_BASE_DISTANCE + 200.0 + I2R(GetHeroAgi(caster, true)) * (AC_RT_CHARGE_AGI_MULT + 2.0)))
+            else
+                set chargeDistanceCap = 2100.0
+                if AC_RT_AgilityNode(caster, 'T616') then
+                    set chargeDistanceCap = AC_RT_CHARGE_MAX_DISTANCE
+                endif
+                set chargeDistance = RMinBJ(chargeDistanceCap, RMaxBJ(450.0, 400.0 + I2R(GetHeroAgi(caster, true)) * 8.0))
+            endif
+        endif
+        if AC_RT_AgilityNode(caster, 'T612') then
+            set chargeDamage = chargeDamage + I2R(GetHeroAgi(caster, true)) * 2.0
+        endif
+    endif
+    if AC_RT_AgilityNode(caster, 'T608') then
+        set chargeDamage = chargeDamage * 1.15
+    endif
+    set chargeCooldown = AC_RT_GetChargeCooldown(caster, abilityId, sealedCharge)
+    set chargeRadius = AC_RT_CHARGE_RADIUS
+    if AC_RT_AgilityNode(caster, 'T606') then
+        set chargeRadius = chargeRadius + 60.0
+    endif
+    set originalChargeDistance = chargeDistance
+    set terrainMode = AC_RT_GetTerrainMode(caster)
+    set stopAtTarget = (AC_RT_StopsAtTarget(caster) or AC_RT_AgilityNode(caster, 'T610')) and clickDistance > 0.5 and clickDistance <= chargeDistance + 0.5
+    if stopAtTarget and not AC_RT_IsRouteMode(terrainMode) then
+        set chargeDistance = clickDistance
+    endif
+    if AC_RT_IsRouteMode(terrainMode) then
+        set planningDistance = AC_RT_CHARGE_PLANNING_DISTANCE
+    else
+        set planningDistance = chargeDistance
+    endif
+    set treeBreaking = AC_RT_UsesTreeBreaking(caster)
+    set t = CreateTimer()
+    set timerId = GetHandleId(t)
+    set hitGroup = CreateGroup()
+    call SaveUnitHandle(AC_RT_CHARGE_HT, timerId, 0, caster)
+    call SaveGroupHandle(AC_RT_CHARGE_HT, timerId, 1, hitGroup)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 2, 0)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 3, startX)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 4, startY)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 5, angle)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 6, chargeDamage)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 7, chargeDistance)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 48, chargeCooldown)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 49, chargeRadius)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 50, originalChargeDistance)
+    if AC_RT_AgilityNode(caster, 'T610') and not sealedCharge and clickDistance <= originalChargeDistance + 0.5 then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 51, 1)
+    else
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 51, 0)
+    endif
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 8, GetUnitAcquireRange(caster))
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 10, unitId)
+    if sealedCharge then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 11, 1)
+    else
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 11, 0)
+    endif
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 12, abilityId)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 13, terrainMode)
+    if stopAtTarget then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 40, 1)
+    else
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 40, 0)
+    endif
+    if treeBreaking then
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 14, 1)
+    else
+        call SaveInteger(AC_RT_CHARGE_HT, timerId, 14, 0)
+    endif
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 30, targetX)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 31, targetY)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 32, planningDistance)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 33, angle)
+    if AC_RT_ROUTE_DEBUG and AC_RT_COOLDOWN_CLOCK != null then
+        set planStartTime = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    endif
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 34, planStartTime)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 46, 0)
+    call SaveReal(AC_RT_CHARGE_HT, timerId, 47, 0.0)
+    set planWatchdog = CreateTimer()
+    call SaveUnitHandle(AC_RT_PLAN_HT, GetHandleId(planWatchdog), 0, caster)
+    call SaveTimerHandle(AC_RT_PLAN_HT, GetHandleId(planWatchdog), 1, t)
+    call SaveGroupHandle(AC_RT_PLAN_HT, GetHandleId(planWatchdog), 2, hitGroup)
+    call SaveInteger(AC_RT_PLAN_HT, GetHandleId(planWatchdog), 3, abilityId)
+    call SaveInteger(AC_RT_PLAN_HT, GetHandleId(planWatchdog), 4, manaCost)
+    call SaveInteger(AC_RT_PLAN_HT, GetHandleId(planWatchdog), 5, unitId)
+    call SaveTimerHandle(AC_RT_CHARGE_HT, timerId, 28, planWatchdog)
+    set planWatchdog = null
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 42, AC_RT_CHARGE_STATE_CASTING)
+    call AC_RT_SetChargeState(caster, AC_RT_CHARGE_STATE_CASTING)
+    call SaveTimerHandle(AC_RT_CASTER_HT, unitId, 0, t)
+    call PauseUnit(caster, true)
+    call SaveInteger(AC_RT_CHARGE_HT, timerId, 44, 1)
+    call SetUnitPathing(caster, false)
+    call SetUnitAcquireRange(caster, 0.0)
+    if AC_RT_IsRouteMode(terrainMode) then
+        call AC_RT_RouteJobEnqueue(t)
+    else
+        set AC_RT_ROUTE_PATH_COUNT = 0
+        set AC_RT_ROUTE_PATH_LENGTH = 0.0
+        set AC_RT_PLAN_START_X = startX
+        set AC_RT_PLAN_START_Y = startY
+        call AC_RT_CompleteChargePlan(t)
+    endif
+    set previous = null
+    set t = null
+    set hitGroup = null
+endfunction
+
+// END PORTED REFORGED ROUTE TASKS
+
+function AC_WarglaiveFinishCharge takes timer t, boolean completed returns nothing
     local integer timerId = GetHandleId(t)
     local integer unitId
     local unit caster = LoadUnitHandle(AC_WGL_CHARGE_TABLE, timerId, 0)
     local group hitGroup = LoadGroupHandle(AC_WGL_CHARGE_TABLE, timerId, 1)
+    local effect chargeEffect = LoadEffectHandle(AC_WGL_CHARGE_TABLE, timerId, 12)
     if caster != null and GetUnitTypeId(caster) != 0 then
         set unitId = GetHandleId(caster)
         if LoadTimerHandle(AC_WGL_CASTER_TABLE, unitId, 0) == t then
@@ -537,16 +7027,28 @@ function AC_WarglaiveFinishCharge takes timer t returns nothing
         endif
         call PauseUnit(caster, false)
         call SetUnitPathing(caster, true)
+        call SetUnitTimeScale(caster, 1.0)
         call IssueImmediateOrder(caster, "stop")
         call ResetUnitAnimation(caster)
+        if completed and GetWidgetLife(caster) > 0.405 and AC_HasItem(caster, AC_WARGLAIVE_ITEM) then
+            call AC_WarglaiveApplyTrueMan(caster)
+        endif
     endif
     if hitGroup != null then
         call DestroyGroup(hitGroup)
+    endif
+    if chargeEffect != null then
+        call DestroyEffect(chargeEffect)
     endif
     call FlushChildHashtable(AC_WGL_CHARGE_TABLE, timerId)
     call DestroyTimer(t)
     set caster = null
     set hitGroup = null
+    set chargeEffect = null
+endfunction
+
+function AC_WarglaiveCancelChargeForUnit takes unit u returns nothing
+    call AC_RT_CancelChargeForUnit(u)
 endfunction
 
 function AC_WarglaiveChargeTick takes nothing returns nothing
@@ -557,56 +7059,129 @@ function AC_WarglaiveChargeTick takes nothing returns nothing
     local group candidates
     local unit victim
     local integer step = LoadInteger(AC_WGL_CHARGE_TABLE, timerId, 2)
-    local real startX = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 3)
-    local real startY = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 4)
-    local real angle = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 5)
+    local integer waypointCount = LoadInteger(AC_WGL_CHARGE_TABLE, timerId, 8)
+    local integer waypointIndex = LoadInteger(AC_WGL_CHARGE_TABLE, timerId, 9)
     local real damage = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 6)
-    local real chargeDistance = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 7)
-    local real traveled
+    local real pathRemaining = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 10)
+    local real lastAngle = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 5)
+    local real moveRemaining = RMinBJ(AC_WGL_CHARGE_STEP, pathRemaining)
+    local real currentX
+    local real currentY
+    local real targetX
+    local real targetY
+    local real dx
+    local real dy
+    local real segmentDistance
+    local real moved = 0.0
+    local real ratio
+    local real proposedMove
     local real x
     local real y
+    local integer nextWaypointIndex
+    local boolean treeBreaking = LoadInteger(AC_WGL_CHARGE_TABLE, timerId, 11) != 0
+    local boolean routeBlocked = false
+    local boolean scanTargets
+    local boolean finalStep
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or not AC_HasItem(caster, AC_WARGLAIVE_ITEM) then
-        call AC_WarglaiveFinishCharge(t)
+        call AC_WarglaiveFinishCharge(t, false)
         set caster = null
         set hitGroup = null
         set t = null
         return
     endif
-    if not IsUnitPaused(caster) or IsUnitType(caster, UNIT_TYPE_STUNNED) then
-        call AC_WarglaiveFinishCharge(t)
+    if LoadTimerHandle(AC_WGL_CASTER_TABLE, GetHandleId(caster), 0) != t or IsUnitType(caster, UNIT_TYPE_STUNNED) then
+        call AC_WarglaiveFinishCharge(t, false)
         set caster = null
         set hitGroup = null
         set t = null
         return
     endif
+    set currentX = GetUnitX(caster)
+    set currentY = GetUnitY(caster)
+    set x = currentX
+    set y = currentY
     set step = step + 1
-    set traveled = I2R(step) * AC_WGL_CHARGE_STEP
-    if traveled > chargeDistance then
-        set traveled = chargeDistance
-    endif
-    set x = startX + traveled * Cos(angle)
-    set y = startY + traveled * Sin(angle)
-    call SetUnitX(caster, x)
-    call SetUnitY(caster, y)
-    call SetUnitFacing(caster, angle * bj_RADTODEG)
-    call AC_ShowTimedEffect("StormfallRed.mdx", x, y, 0.55)
-    set candidates = CreateGroup()
-    call GroupEnumUnitsInRange(candidates, x, y, AC_WGL_CHARGE_RADIUS, null)
     loop
-        set victim = FirstOfGroup(candidates)
-        exitwhen victim == null
-        call GroupRemoveUnit(candidates, victim)
-        if not IsUnitInGroup(victim, hitGroup) and AC_WarglaiveIsChargeTarget(caster, victim) then
-            call GroupAddUnit(hitGroup, victim)
-            call AC_WarglaiveAddStack(caster)
-            call UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
-            call AC_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+        exitwhen moveRemaining <= 0.001 or waypointIndex > waypointCount
+        set targetX = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 100 + waypointIndex)
+        set targetY = LoadReal(AC_WGL_CHARGE_TABLE, timerId, 200 + waypointIndex)
+        set dx = targetX - currentX
+        set dy = targetY - currentY
+        set segmentDistance = SquareRoot(dx * dx + dy * dy)
+        if segmentDistance <= 0.5 then
+            set waypointIndex = waypointIndex + 1
+        else
+            set lastAngle = Atan2(dy, dx)
+            if segmentDistance <= moveRemaining then
+                set x = targetX
+                set y = targetY
+                set proposedMove = segmentDistance
+                set nextWaypointIndex = waypointIndex + 1
+            else
+                set ratio = moveRemaining / segmentDistance
+                set x = currentX + dx * ratio
+                set y = currentY + dy * ratio
+                set proposedMove = moveRemaining
+                set nextWaypointIndex = waypointIndex
+            endif
+            if treeBreaking then
+                call AC_WarglaiveBreakTreesOnPath(currentX, currentY, x, y)
+            elseif AC_WarglaiveTreeSegmentBlocked(currentX, currentY, x, y) then
+                set routeBlocked = true
+                set moveRemaining = 0.0
+            endif
+            if not routeBlocked then
+                set currentX = x
+                set currentY = y
+                set moved = moved + proposedMove
+                set moveRemaining = moveRemaining - proposedMove
+                set waypointIndex = nextWaypointIndex
+            endif
         endif
     endloop
-    call DestroyGroup(candidates)
+    if routeBlocked then
+        set x = currentX
+        set y = currentY
+    endif
+    if moved <= 0.001 then
+        call AC_WarglaiveFinishCharge(t, false)
+        set candidates = null
+        set victim = null
+        set caster = null
+        set hitGroup = null
+        set t = null
+        return
+    endif
+    set pathRemaining = RMaxBJ(0.0, pathRemaining - moved)
+    call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 9, waypointIndex)
+    call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 10, pathRemaining)
+    call SetUnitX(caster, x)
+    call SetUnitY(caster, y)
+    call SetUnitFacing(caster, lastAngle * bj_RADTODEG)
+    set finalStep = pathRemaining <= 0.001 or waypointIndex > waypointCount or routeBlocked
+    set scanTargets = ModuloInteger(step - 1, 3) == 0 or finalStep
+    if scanTargets then
+        set candidates = CreateGroup()
+        call GroupEnumUnitsInRange(candidates, x, y, AC_WGL_CHARGE_RADIUS, null)
+        loop
+            set victim = FirstOfGroup(candidates)
+            exitwhen victim == null
+            call GroupRemoveUnit(candidates, victim)
+            if not IsUnitInGroup(victim, hitGroup) and AC_WarglaiveIsChargeTarget(caster, victim) then
+                call GroupAddUnit(hitGroup, victim)
+                call AC_WarglaiveAddStack(caster)
+                call UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, WEAPON_TYPE_WHOKNOWS)
+                call AC_WarglaiveStunVictim(caster, victim)
+                call AC_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+            endif
+        endloop
+        call DestroyGroup(candidates)
+    endif
     call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 2, step)
-    if traveled >= chargeDistance then
-        call AC_WarglaiveFinishCharge(t)
+    if routeBlocked then
+        call AC_WarglaiveFinishCharge(t, false)
+    elseif pathRemaining <= 0.001 or waypointIndex > waypointCount then
+        call AC_WarglaiveFinishCharge(t, true)
     endif
     set candidates = null
     set victim = null
@@ -621,12 +7196,17 @@ function AC_WarglaiveStartCharge takes unit caster, real targetX, real targetY r
     local timer previous
     local timer t
     local group hitGroup
+    local effect chargeEffect
     local real startX
     local real startY
     local real dx
     local real dy
     local real angle
+    local real directionX
+    local real directionY
     local real chargeDistance
+    local integer waypointCount
+    local boolean breakTrees
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
         return
     endif
@@ -639,7 +7219,6 @@ function AC_WarglaiveStartCharge takes unit caster, real targetX, real targetY r
         set previous = null
         return
     endif
-    call PlaySound("Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.wav")
     set startX = GetUnitX(caster)
     set startY = GetUnitY(caster)
     set dx = targetX - startX
@@ -649,6 +7228,30 @@ function AC_WarglaiveStartCharge takes unit caster, real targetX, real targetY r
     else
         set angle = Atan2(dy, dx)
     endif
+    set directionX = Cos(angle)
+    set directionY = Sin(angle)
+    set chargeDistance = RMinBJ(AC_WGL_CHARGE_MAX_DISTANCE, RMaxBJ(AC_WGL_CHARGE_MIN_DISTANCE, AC_WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * AC_WGL_CHARGE_AGI_MULT))
+    set breakTrees = AC_WGL_UsesTreeBreaking(caster)
+    call PauseUnit(caster, true)
+    call SetUnitPathing(caster, false)
+    set waypointCount = AC_WGL_PlanChargePath(startX, startY, targetX, targetY, directionX, directionY, chargeDistance, breakTrees)
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or not AC_HasItem(caster, AC_WARGLAIVE_ITEM) then
+        if caster != null and GetUnitTypeId(caster) != 0 then
+            call PauseUnit(caster, false)
+            call SetUnitPathing(caster, true)
+            call ResetUnitAnimation(caster)
+        endif
+        return
+    endif
+    if waypointCount < 2 then
+        call PauseUnit(caster, false)
+        call SetUnitPathing(caster, true)
+        call SetUnitTimeScale(caster, 1.0)
+        call ResetUnitAnimation(caster)
+        call DisplayTimedTextToPlayer(GetOwningPlayer(caster), 0.0, 0.0, 3.0, "|cff66ccff[ALAS Classic]|r 附近没有可冲锋路径")
+        return
+    endif
+    call PlaySound("Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.wav")
     set t = CreateTimer()
     set timerId = GetHandleId(t)
     set hitGroup = CreateGroup()
@@ -659,24 +7262,45 @@ function AC_WarglaiveStartCharge takes unit caster, real targetX, real targetY r
     call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 4, startY)
     call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 5, angle)
     call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 6, I2R(GetHeroAgi(caster, true)) * AC_WGL_CHARGE_DAMAGE_MULT)
-    set chargeDistance = RMinBJ(AC_WGL_CHARGE_MAX_DISTANCE, AC_WGL_CHARGE_BASE_DISTANCE + I2R(GetHeroAgi(caster, true)) * AC_WGL_CHARGE_AGI_MULT)
     call SaveReal(AC_WGL_CHARGE_TABLE, timerId, 7, chargeDistance)
+    if breakTrees then
+        call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 11, 1)
+    else
+        call SaveInteger(AC_WGL_CHARGE_TABLE, timerId, 11, 0)
+    endif
+    if not AC_WGL_StoreChargePath(timerId, waypointCount, chargeDistance) then
+        call FlushChildHashtable(AC_WGL_CHARGE_TABLE, timerId)
+        call DestroyGroup(hitGroup)
+        call DestroyTimer(t)
+        call PauseUnit(caster, false)
+        call SetUnitPathing(caster, true)
+        call ResetUnitAnimation(caster)
+        set previous = null
+        set t = null
+        set hitGroup = null
+        return
+    endif
+    if AC_WARGLAIVE_CHARGE_EFFECT != "" then
+        set chargeEffect = AddSpecialEffectTarget(AC_WARGLAIVE_CHARGE_EFFECT, caster, "origin")
+        call SaveEffectHandle(AC_WGL_CHARGE_TABLE, timerId, 12, chargeEffect)
+    endif
     call SaveTimerHandle(AC_WGL_CASTER_TABLE, unitId, 0, t)
-    call SetUnitPathing(caster, false)
     call SetUnitFacing(caster, angle * bj_RADTODEG)
-    call SetUnitAnimation(caster, "attack slam")
-    call PauseUnit(caster, true)
+    call PauseUnit(caster, false)
+    call SetUnitTimeScale(caster, 2.0)
+    call SetUnitAnimation(caster, "walk")
     call TimerStart(t, AC_WGL_CHARGE_INTERVAL, true, function AC_WarglaiveChargeTick)
     set previous = null
     set t = null
     set hitGroup = null
+    set chargeEffect = null
 endfunction
 
 function AC_OnWarglaiveCharge takes nothing returns nothing
     if GetSpellAbilityId() != AC_WARGLAIVE_CHARGE then
         return
     endif
-    call AC_WarglaiveStartCharge(GetTriggerUnit(), GetSpellTargetX(), GetSpellTargetY())
+    call AC_RT_OnChargePoint(GetTriggerUnit(), GetSpellTargetX(), GetSpellTargetY(), false)
 endfunction
 
 function AC_WarglaiveJudgment takes unit attacker, unit victim returns nothing
@@ -995,6 +7619,10 @@ function AC_OnDeath takes nothing returns nothing
     local unit killer = GetKillingUnit()
     local unit source = killer
     local real chance
+    if victim != null then
+        call AC_WarglaiveCancelChargeForUnit(victim)
+        call AC_WarglaiveClearTrueMan(victim)
+    endif
     if victim == null or killer == null then
         set victim = null
         set killer = null
@@ -1354,6 +7982,79 @@ function AC_OnWingChat takes nothing returns nothing
     endif
 endfunction
 
+function AC_WGL_ConfigBoolName takes boolean value returns string
+    if value then
+        return "开启"
+    endif
+    return "关闭"
+endfunction
+
+function AC_WGL_RenderConfigDialog takes integer playerId returns nothing
+    local dialog dlg = AC_WGL_CONFIG_DIALOG[playerId]
+    if dlg == null then
+        return
+    endif
+    call DialogDisplay(Player(playerId), dlg, false)
+    call DialogClear(dlg)
+    call DialogSetMessage(dlg, "破树：" + AC_WGL_ConfigBoolName(AC_WGL_TREE_CONFIG_TEMP[playerId]))
+    set AC_WGL_CONFIG_TREE_BUTTON[playerId] = DialogAddButton(dlg, "破树：" + AC_WGL_ConfigBoolName(AC_WGL_TREE_CONFIG_TEMP[playerId]) + "（点击切换）", 0)
+    set AC_WGL_CONFIG_CONFIRM_BUTTON[playerId] = DialogAddButton(dlg, "确认并关闭", 0)
+    set dlg = null
+endfunction
+
+function AC_WGL_ShowConfigDialog takes player p returns nothing
+    local integer playerId
+    if p == null then
+        return
+    endif
+    set playerId = GetPlayerId(p)
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS then
+        return
+    endif
+    set AC_WGL_TREE_CONFIG_TEMP[playerId] = AC_WGL_TREE_BREAKING[playerId]
+    call AC_WGL_RenderConfigDialog(playerId)
+    call DialogDisplay(p, AC_WGL_CONFIG_DIALOG[playerId], true)
+endfunction
+
+function AC_WGL_OnConfigDialog takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    local integer playerId = GetPlayerId(p)
+    local button clicked = GetClickedButton()
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS then
+        return
+    endif
+    if clicked == AC_WGL_CONFIG_TREE_BUTTON[playerId] then
+        set AC_WGL_TREE_CONFIG_TEMP[playerId] = not AC_WGL_TREE_CONFIG_TEMP[playerId]
+    elseif clicked == AC_WGL_CONFIG_CONFIRM_BUTTON[playerId] then
+        set AC_WGL_TREE_BREAKING[playerId] = AC_WGL_TREE_CONFIG_TEMP[playerId]
+        call DialogDisplay(p, AC_WGL_CONFIG_DIALOG[playerId], false)
+        call DisplayTimedTextToPlayer(p, 0.0, 0.0, 8.0, "|cff66ccff[ALAS Classic]|r 蛋刀破树：" + AC_WGL_ConfigBoolName(AC_WGL_TREE_BREAKING[playerId]))
+        return
+    endif
+    call AC_WGL_RenderConfigDialog(playerId)
+    call DialogDisplay(p, AC_WGL_CONFIG_DIALOG[playerId], true)
+endfunction
+
+function AC_WGL_OnConfigCommand takes nothing returns nothing
+    call AC_WGL_ShowConfigDialog(GetTriggerPlayer())
+endfunction
+
+function AC_WGL_InitConfig takes nothing returns nothing
+    local integer i = 0
+    local trigger t = CreateTrigger()
+    loop
+        exitwhen i >= bj_MAX_PLAYERS
+        set AC_WGL_TREE_BREAKING[i] = true
+        set AC_WGL_TREE_CONFIG_TEMP[i] = true
+        set AC_WGL_CONFIG_DIALOG[i] = DialogCreate()
+        call AC_WGL_RenderConfigDialog(i)
+        call TriggerRegisterDialogEvent(t, AC_WGL_CONFIG_DIALOG[i])
+        set i = i + 1
+    endloop
+    call TriggerAddAction(t, function AC_WGL_OnConfigDialog)
+    set t = null
+endfunction
+
 function AC_InitData takes nothing returns nothing
     set AC_WING_COUNT = 4
     set AC_WING_ITEMS[0] = 'I100'
@@ -1367,6 +8068,9 @@ function AC_InitData takes nothing returns nothing
     set AC_WING_NAMES[2] = "恶魔之翼"
     set AC_WING_ITEMS[3] = 'I104'
     set AC_WING_BOOKS[3] = 0
+    call AC_WGL_InitTreeTypes()
+    call AC_WGL_InitBuildingTypes()
+    call AC_WGL_InitConfig()
     set AC_WING_NAMES[3] = "星魂之力"
 endfunction
 
@@ -1393,7 +8097,10 @@ function AC_Init takes nothing returns nothing
     set AC_WGL_CASTER_TABLE = InitHashtable()
     set AC_WGL_STACK_TABLE = InitHashtable()
     set AC_WGL_STACK_TIMER_TABLE = InitHashtable()
+    set AC_WGL_TRUE_MAN_TABLE = InitHashtable()
+    set AC_WGL_TRUE_MAN_TIMER_TABLE = InitHashtable()
     set AC_FX_TABLE = InitHashtable()
+    call AC_RT_Init()
 
     set t = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(t, EVENT_PLAYER_UNIT_PICKUP_ITEM)
@@ -1446,6 +8153,16 @@ function AC_Init takes nothing returns nothing
         set i = i + 1
     endloop
     call TriggerAddAction(t, function AC_OnWingChat)
+    set t = null
+
+    set i = 0
+    set t = CreateTrigger()
+    loop
+        exitwhen i >= bj_MAX_PLAYERS
+        call TriggerRegisterPlayerChatEvent(t, Player(i), "wgl config", true)
+        set i = i + 1
+    endloop
+    call TriggerAddAction(t, function AC_WGL_OnConfigCommand)
     set t = null
 
     set AC_TRACK_TIMER = CreateTimer()

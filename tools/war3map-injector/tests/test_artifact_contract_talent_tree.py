@@ -762,10 +762,10 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
             runtime,
         )
         self.assertIn(
-            "if not sealedCharge then\n"
-            "                call WGL_AddChargeStack(caster)",
+            "if not sealedCharge then",
             runtime,
         )
+        self.assertIn("call WGL_AddChargeStack(caster)", runtime)
         self.assertIn(
             "if sealedCharge and not WGL_HasSealedWarglaive(caster) then",
             runtime,

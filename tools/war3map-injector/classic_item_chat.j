@@ -28,6 +28,8 @@ function IB_OnChat takes nothing returns nothing
         call IB_Search(p, arg)
     elseif IB_StrEqCI(cmd, "additem") then
         call IB_ParseAddItem(p, arg)
+    elseif IB_StrEqCI(cmd, "addskill") then
+        call IB_ParseAddSkill(p, arg)
     elseif IB_StrEqCI(cmd, "itembrowser") then
         call IB_Message(p, "经典版物品浏览器：共 " + I2S(ib_itemCount) + " 件物品")
         call IB_Message(p, "search <关键词> [页码]  搜索物品，例如 search 影之玉 2")
@@ -46,6 +48,7 @@ function IB_RegisterItemChat takes nothing returns nothing
         call TriggerRegisterPlayerChatEvent(t, Player(i), "search", false)
         call TriggerRegisterPlayerChatEvent(t, Player(i), "listitem", false)
         call TriggerRegisterPlayerChatEvent(t, Player(i), "additem", false)
+        call TriggerRegisterPlayerChatEvent(t, Player(i), "addskill", false)
         call TriggerRegisterPlayerChatEvent(t, Player(i), "itembrowser", false)
         call TriggerRegisterPlayerChatEvent(t, Player(i), "ibcount", false)
         set i = i + 1

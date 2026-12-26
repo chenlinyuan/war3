@@ -38,6 +38,8 @@ import port_item_skill_campaign as ITEM  # noqa: E402
 import port_wings as WINGS  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.data import objects as OBJECTS  # noqa: E402
+from doctor.data import slk as SLK  # noqa: E402
+from doctor.data.casc_wc3 import CascWC3  # noqa: E402
 from doctor.data.objects import GameBase  # noqa: E402
 
 
@@ -169,6 +171,233 @@ def inspect_source(source: Path) -> tuple[str, bytes]:
     finally:
         archive.close()
     return script_name, script
+
+
+def _decode_object_value(value: object) -> str:
+    if isinstance(value, bytes):
+        return value.decode("ascii", "ignore")
+    return str(value)
+
+
+def _is_tree_target(value: object) -> bool:
+    targets = {
+        token.strip().lower()
+        for token in _decode_object_value(value).split(",")
+        if token.strip()
+    }
+    return "tree" in targets
+
+
+def _standard_tree_types() -> set[str]:
+    casc = CascWC3()
+    raw = casc.read_wc3(r"units\destructabledata.slk")
+    _header, rows = SLK.parse_slk_bytes(raw)
+    return {
+        ident
+        for ident, row in rows.items()
+        if _is_tree_target(row.get("targType", ""))
+    }
+
+
+def _apply_tree_object_data(
+    tree_types: set[str],
+    data: bytes,
+    extension: str = "w3b",
+) -> set[str]:
+    result = set(tree_types)
+    if not data or not data.strip(b"\0"):
+        return result
+    _version, entries, _end = OBJECTS.read_objects_bytes(
+        data,
+        False,
+        with_end=True,
+    )
+    for table, old, new, mods in entries:
+        old_id = old.replace("\0", "")
+        new_id = new.replace("\0", "")
+        ident = new_id or old_id
+        is_tree = (
+            old_id in result
+            if table == 1
+            else ident in result
+        )
+        for mod in mods:
+            if mod[0] == "btar":
+                is_tree = _is_tree_target(mod[4])
+        if is_tree:
+            result.add(ident)
+        else:
+            result.discard(ident)
+    return result
+
+
+def detect_tree_types(source: Path) -> tuple[str, ...]:
+    archive = W.MPQArchive(str(source))
+    try:
+        data = archive.read_file("war3map.w3b") or b""
+    finally:
+        archive.close()
+    result = _apply_tree_object_data(
+        _standard_tree_types(),
+        data,
+    )
+    return tuple(sorted(result))
+
+
+def _pathing_size(value: object) -> tuple[int, int] | None:
+    match = re.search(
+        r"(\d+)x(\d+)",
+        _decode_object_value(value),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    width = int(match.group(1))
+    height = int(match.group(2))
+    if not (1 <= width <= 64 and 1 <= height <= 64):
+        return None
+    return width, height
+
+
+def _standard_building_sizes() -> dict[str, tuple[int, int]]:
+    game = GameBase(balance="custom_v1", locale="zhcn")
+    result = {}
+    for ident, row in game.table("unit").items():
+        size = _pathing_size(row.get("pathtex", ""))
+        if size is not None:
+            result[ident] = size
+    return result
+
+
+def _apply_building_object_data(
+    standard: dict[str, tuple[int, int]],
+    data: bytes,
+) -> dict[str, tuple[int, int]]:
+    result = dict(standard)
+    if not data or not data.strip(b"\0"):
+        return result
+    _version, entries, _end = OBJECTS.read_objects_bytes(
+        data,
+        False,
+        with_end=True,
+    )
+    for table, old, new, mods in entries:
+        old_id = old.replace("\0", "")
+        new_id = new.replace("\0", "")
+        ident = new_id or old_id
+        size = (
+            result.get(old_id)
+            if table == 1
+            else result.get(ident)
+        )
+        for mod in mods:
+            if mod[0] == "upat":
+                size = _pathing_size(mod[4])
+        if size is None:
+            result.pop(ident, None)
+        else:
+            result[ident] = size
+    return result
+
+
+def detect_building_sizes(
+    source: Path,
+) -> dict[str, tuple[int, int]]:
+    archive = W.MPQArchive(str(source))
+    try:
+        data = archive.read_file("war3map.w3u") or b""
+    finally:
+        archive.close()
+    return _apply_building_object_data(
+        _standard_building_sizes(),
+        data,
+    )
+
+
+def _rawcode_integer(ident: str) -> int:
+    encoded = ident.encode("ascii")
+    if len(encoded) != 4:
+        raise RuntimeError("invalid tree rawcode: %r" % ident)
+    value = int.from_bytes(encoded, "big")
+    return value - 0x100000000 if value >= 0x80000000 else value
+
+
+def _replace_jass_initializer(
+    script_path: Path,
+    name: str,
+    lines: list[str],
+) -> None:
+    text = script_path.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"function " + re.escape(name)
+        + r" takes nothing returns nothing"
+        + r".*?\nendfunction",
+        re.DOTALL,
+    )
+    updated, count = pattern.subn(
+        "\n".join(lines),
+        text,
+        count=1,
+    )
+    if count != 1:
+        raise RuntimeError(
+            "classic Warglaive initializer anchor is not unique: " + name
+        )
+    script_path.write_text(updated, encoding="utf-8")
+
+
+def prepare_warglaive_map_data(
+    source: Path,
+    bundle: ClassicBundle,
+) -> tuple[tuple[str, ...], dict[str, tuple[int, int]]]:
+    tree_types = detect_tree_types(source)
+    if len(tree_types) > 8192:
+        raise RuntimeError(
+            "tree type table exceeds the JASS array limit: %d"
+            % len(tree_types)
+        )
+    tree_lines = [
+        "function AC_WGL_InitTreeTypes takes nothing returns nothing",
+        "    set AC_WGL_TREE_TYPE_COUNT = %d" % len(tree_types),
+    ]
+    for index, ident in enumerate(tree_types):
+        tree_lines.append(
+            "    set AC_WGL_TREE_TYPES[%d] = %d"
+            % (index, _rawcode_integer(ident))
+        )
+    tree_lines.append("endfunction")
+    script_path = bundle.script_dir / "f.j"
+    _replace_jass_initializer(
+        script_path,
+        "AC_WGL_InitTreeTypes",
+        tree_lines,
+    )
+    building_sizes = detect_building_sizes(source)
+    building_lines = [
+        "function AC_WGL_InitBuildingTypes takes nothing returns nothing",
+        "    set AC_WGL_BUILDING_TYPE_COUNT = %d"
+        % len(building_sizes),
+    ]
+    for index, (ident, size) in enumerate(sorted(building_sizes.items())):
+        building_lines.append(
+            "    set AC_WGL_BUILDING_TYPES[%d] = %d"
+            % (index, _rawcode_integer(ident))
+        )
+        building_lines.append(
+            "    set AC_WGL_BUILDING_WIDTHS[%d] = %d"
+            % (index, size[0])
+        )
+        building_lines.append(
+            "    set AC_WGL_BUILDING_HEIGHTS[%d] = %d"
+            % (index, size[1])
+        )
+    building_lines.append("endfunction")
+    _replace_jass_initializer(
+        script_path,
+        "AC_WGL_InitBuildingTypes",
+        building_lines,
+    )
+    return tree_types, building_sizes
 
 
 def _read_object(archive: W.MPQArchive, extension: str) -> bytes:
@@ -411,6 +640,8 @@ def prepare_browser(
     for token in (
         "function IB_Init takes",
         "function IB_RegisterItemChat takes",
+        "function IB_ParseAddSkill takes",
+        '"addskill", false',
         "set ib_itemCount",
     ):
         if token not in text:
@@ -509,6 +740,28 @@ def _validate_script(
         b"function AC_SyncEngineeringAuthorization takes",
         b"function AC_OnWarglaiveAttack takes",
         b"function AC_OnWarglaiveCharge takes",
+        b"function AC_WarglaiveBreakTreesOnPath takes",
+        b"function AC_WarglaiveStunVictim takes",
+        b"function AC_WarglaiveApplyTrueMan takes",
+        b"function AC_WGL_InitTreeTypes takes",
+        b"function AC_WGL_InitBuildingTypes takes",
+        b"function AC_WGL_PlanChargePath takes",
+        b"function AC_WGL_StoreChargePath takes",
+        b"function AC_WGL_OnConfigCommand takes",
+        b"function AC_WarglaiveTreeSegmentBlocked takes",
+        b"function AC_RT_InitBuildingFootprints takes",
+        b"function AC_RT_OnChargePoint takes",
+        b"call AC_RT_UpdateChargeFacing(caster, movementAngle)",
+        b"set AC_RT_PERF_ACTIVE_SLICE_NODES = "
+        b"AC_RT_PERF_HIGH_SLICE_NODES",
+        b"real AC_RT_CHARGE_MAX_DISTANCE = 1200.0",
+        b"set AC_RT_BUILDING_BLOCK_GRID_7[slot] = "
+        b"AC_RT_BUILDING_GRID_STAMP",
+        b"function AC_RT_SafeStraightFallbackDistance takes",
+        b"set fallbackDistance = AC_RT_SafeStraightFallbackDistance(",
+        b"call AC_RT_Init()",
+        b"return AC_WGL_IsTreeType(typeId)",
+        b'"addskill", false',
         b"EVENT_PLAYER_UNIT_ATTACKED",
     ):
         if token not in script:
@@ -605,6 +858,7 @@ def _validate_objects(
     include_warglaive: bool = True,
     include_terminals: bool = True,
     include_shops: bool = False,
+    standalone_warglaive_skill: bool = False,
 ) -> None:
     if include_wings:
         for ident in WING_ITEMS:
@@ -613,8 +867,6 @@ def _validate_objects(
         _entry(output, "w3t", HAND_ITEM)
     if include_frostmourne:
         _entry(output, "w3t", FROST_ITEM)
-    if include_warglaive:
-        _entry(output, "w3t", WARGLAIVE_ITEM)
     if include_terminals:
         for ident in (
             TERMINAL_ITEM,
@@ -662,6 +914,31 @@ def _validate_objects(
 
     if not include_warglaive:
         pass
+    elif standalone_warglaive_skill:
+        charge = _entry(output, "w3a", "A113")
+        charge_fields = _field_map(charge[3])
+        if charge[1] != "ANcl":
+            raise RuntimeError("A113 must use the classic ANcl shell")
+        if charge_fields.get("Ncl2") != 2:
+            raise RuntimeError("A113 is not a point-target ability")
+        if charge_fields.get("Ncl3") != 1:
+            raise RuntimeError("A113 target cursor is not visible")
+        if charge_fields.get("Ncl6") != b"warglaivecharge":
+            raise RuntimeError("A113 order ID is incorrect")
+        if charge_fields.get("aite") != 0:
+            raise RuntimeError(
+                "standalone A113 is still marked as an item ability"
+            )
+        for ident in (
+            "A116",
+            "A117",
+            "A11A",
+            "A1C0",
+            "A1C1",
+            "A1C2",
+        ):
+            _entry(output, "w3a", ident)
+        _entry(output, "w3h", "B660")
     else:
         warglaive = _entry(output, "w3t", WARGLAIVE_ITEM)
         warglaive_fields = _field_map(warglaive[3])
@@ -681,7 +958,7 @@ def _validate_objects(
             raise RuntimeError("A113 must use the classic ANcl shell")
         if charge_fields.get("Ncl2") != 2:
             raise RuntimeError("A113 is not a point-target ability")
-        if charge_fields.get("Ncl3") != 3:
+        if charge_fields.get("Ncl3") != 1:
             raise RuntimeError("A113 target cursor is not visible")
         if charge_fields.get("Ncl6") != b"warglaivecharge":
             raise RuntimeError("A113 order ID is incorrect")
@@ -691,8 +968,16 @@ def _validate_objects(
             )
         for ident in ("A110", "A111"):
             _entry(output, "w3a", ident)
-        for ident in ("A116", "A117"):
+        for ident in (
+            "A116",
+            "A117",
+            "A11A",
+            "A1C0",
+            "A1C1",
+            "A1C2",
+        ):
             _entry(output, "w3a", ident)
+        _entry(output, "w3h", "B660")
 
     if not include_terminals:
         pass
@@ -960,6 +1245,7 @@ def build(
     include_warglaive: bool = True,
     include_terminals: bool = True,
     include_shops: bool = True,
+    standalone_warglaive_skill: bool = False,
     run_doctor: bool = True,
 ) -> BuildReport:
     source = source.resolve()
@@ -973,6 +1259,13 @@ def build(
         raise RuntimeError("output already exists: " + str(output))
     if work.exists() and any(work.iterdir()):
         raise RuntimeError("work directory must be empty: " + str(work))
+    if standalone_warglaive_skill:
+        include_wings = False
+        include_hand = False
+        include_frostmourne = False
+        include_warglaive = True
+        include_terminals = False
+        include_shops = False
     work.mkdir(parents=True, exist_ok=True)
     inspect_source(source)
     bundle = build_bundle(
@@ -984,7 +1277,10 @@ def build(
         include_warglaive=include_warglaive,
         include_terminals=include_terminals,
         include_shops=include_shops,
+        standalone_warglaive_skill=standalone_warglaive_skill,
     )
+    if include_warglaive:
+        prepare_warglaive_map_data(source, bundle)
     validate_generated_bundle(bundle)
     _validate_classic_heritage(bundle)
     objects = merge_object_data(source, work, bundle)
@@ -1008,6 +1304,7 @@ def build(
         include_warglaive=include_warglaive,
         include_terminals=include_terminals,
         include_shops=include_shops,
+        standalone_warglaive_skill=standalone_warglaive_skill,
     )
     _validate_assets_deployed(output, bundle)
     verdict, blockers = (

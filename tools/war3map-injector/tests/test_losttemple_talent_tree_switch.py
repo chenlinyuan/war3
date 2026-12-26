@@ -272,8 +272,18 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertNotIn("距离上限提升至3000", value("T610", "aub1"))
         self.assertIn("攻击速度+200%", value("T615", "aub1"))
         self.assertIn("法术免疫", value("T615", "aub1"))
+        self.assertEqual(
+            BUILDER.ICON_TRUE_MAN,
+            r"ReplaceableTextures\CommandButtons\BTNAvatarOn.blp",
+        )
+        self.assertEqual(
+            value(BUILDER.agility_node_id(5, 0), "aart"),
+            BUILDER.ICON_TRUE_MAN,
+        )
         self.assertEqual(entries["T619"]["old"], "AOae")
         self.assertEqual(value("T619", "Oae2"), 2.0)
+        self.assertEqual(value("T619", "aart"), BUILDER.ICON_TRUE_MAN)
+        self.assertEqual(value("T619", "arar"), BUILDER.ICON_TRUE_MAN)
         self.assertEqual(
             value("T619", "abuf"),
             BUILDER.AGILITY_FINISH_BUFF_ID,
@@ -290,6 +300,10 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             mod[0]: mod[4]
             for mod in finish_buffs[BUILDER.AGILITY_FINISH_BUFF_ID]["mods"]
         }
+        self.assertEqual(
+            finish_buff_mods["fart"],
+            BUILDER.ICON_TRUE_MAN,
+        )
         self.assertEqual(finish_buff_mods["fnam"], "真男人")
         self.assertEqual(finish_buff_mods["ftip"], "真男人")
         self.assertEqual(

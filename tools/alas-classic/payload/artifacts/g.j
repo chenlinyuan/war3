@@ -1,12 +1,365 @@
 // ALAS_CLASSIC_ARTIFACTS_V1
 integer AC_HAND_ITEM = 'I103'
 integer AC_FROST_ITEM = 'I105'
+
+// BEGIN PORTED REFORGED ROUTE GLOBALS
+boolean AC_RT_ITEM_ACTIVE = false
+    boolean AC_RT_USE_EQUIPMENT_SLOTS = true
+    boolean AC_RT_INITED = false
+    boolean AC_RT_APPLYING_JUDGMENT_DAMAGE = false
+    boolean AC_RT_ROUTE_DEBUG = false
+    string AC_RT_ROUTE_LOG_FILE = "ALAS-ClassicWarglaiveRouteLog.txt"
+    integer AC_RT_ROUTE_LOG_SIZE = 256
+    integer AC_RT_ROUTE_LOG_COUNT = 0
+    integer AC_RT_ROUTE_LOG_SEQ = 0
+    string array AC_RT_ROUTE_LOG_LINES
+    timer AC_RT_ROUTE_LOG_TIMER = null
+    real AC_RT_ROUTE_LOG_FLUSH_DELAY = 0.75
+    string AC_RT_EXCEPTION_LOG_FILE = "ALAS-WarglaiveExceptionLog.txt"
+    integer AC_RT_EXCEPTION_LOG_SIZE = 64
+    integer AC_RT_EXCEPTION_LOG_COUNT = 0
+    integer AC_RT_EXCEPTION_LOG_SEQ = 0
+    string array AC_RT_EXCEPTION_LOG_LINES
+    string AC_RT_DAMAGE_LOG_FILE = "ALAS-WarglaiveDamageLog.txt"
+    integer AC_RT_DAMAGE_LOG_SIZE = 512
+    integer AC_RT_DAMAGE_LOG_COUNT = 0
+    integer AC_RT_DAMAGE_LOG_SEQ = 0
+    string array AC_RT_DAMAGE_LOG_LINES
+    timer AC_RT_DAMAGE_LOG_TIMER = null
+    real AC_RT_DAMAGE_LOG_FLUSH_DELAY = 0.75
+    trigger AC_RT_CAST_TRIGGER = null
+    trigger AC_RT_ORDER_TRIGGER = null
+    trigger AC_RT_IMMEDIATE_ORDER_TRIGGER = null
+    trigger AC_RT_GROWTH_TRIGGER = null
+    trigger AC_RT_LEVEL_TRIGGER = null
+    trigger AC_RT_JUDGMENT_TRIGGER = null
+    trigger AC_RT_COMMAND_TRIGGER = null
+    trigger AC_RT_TREE_COMMAND_TRIGGER = null
+    trigger AC_RT_PHANTOM_COMMAND_TRIGGER = null
+    trigger AC_RT_CONFIG_COMMAND_TRIGGER = null
+    trigger AC_RT_CONFIG_TRIGGER = null
+    hashtable AC_RT_FX_HT = null
+    hashtable AC_RT_CHARGE_HT = null
+    hashtable AC_RT_CASTER_HT = null
+    hashtable AC_RT_DUMMY_HT = null
+    hashtable AC_RT_STACK_HT = null
+    hashtable AC_RT_STACK_TIMER_HT = null
+    hashtable AC_RT_COOLDOWN_HT = null
+    hashtable AC_RT_SKILL_GRANT_HT = null
+    hashtable AC_RT_GROWTH_HT = null
+    hashtable AC_RT_DEFERRED_HT = null
+    hashtable AC_RT_PLAN_HT = null
+    hashtable AC_RT_AGILITY_BUFF_HT = null
+    hashtable AC_RT_ORDER_GUARD_HT = null
+    hashtable AC_RT_JUDGMENT_HT = null
+    hashtable AC_RT_JUDGMENT_CAST_HT = null
+    hashtable AC_RT_CAST_REGISTER_HT = null
+    timer AC_RT_COOLDOWN_CLOCK = null
+    integer AC_RT_GROWTH_CHANCE_PERCENT = 2
+    real AC_RT_GROWTH_ATTACK_GUARD = 0.12
+    real AC_RT_CHARGE_BASE_DISTANCE = 200.0
+    real AC_RT_CHARGE_AGI_MULT = 10.0
+    real AC_RT_CHARGE_MAX_DISTANCE = 1200.0
+    real AC_RT_CHARGE_PLANNING_DISTANCE = 1200.0
+    real AC_RT_CHARGE_MIN_DISTANCE = 600.0
+    real AC_RT_CHARGE_STEP = 20.0
+    real AC_RT_CHARGE_INTERVAL = 0.02
+    real AC_RT_CHARGE_PREFLIGHT_STEP = 50.0
+    integer AC_RT_CHARGE_EFFECT_TICK_INTERVAL = 3
+    real AC_RT_CHARGE_WALK_TIME_SCALE = 2.0
+    real AC_RT_CHARGE_RADIUS = 150.0
+    real AC_RT_HUNTING_STEP = 50.0
+    real AC_RT_HUNTING_INTERVAL = 0.05
+    real AC_RT_HUNTING_MAX_RADIUS = 160.0
+    real AC_RT_HUNTING_MIN_RADIUS = 80.0
+    real AC_RT_HUNTING_RADIUS_STEP = 20.0
+    real AC_RT_HUNTING_CONTACT_SCAN_RADIUS = 320.0
+    real AC_RT_HUNTING_CONTACT_PADDING = 8.0
+    integer AC_RT_CHARGE_MANA_COST = 70
+    integer AC_RT_SEALED_CHARGE_MANA_COST = 60
+    real AC_RT_BUILDING_SCAN_RADIUS = 384.0
+    integer AC_RT_BUILDING_GRID_MAX_CELLS = 60000
+    integer AC_RT_BUILDING_FOOTPRINT_MAX_HEIGHT = 20
+    integer AC_RT_BUILDING_FOOTPRINT_PATTERN_COUNT = 0
+    integer array AC_RT_BUILDING_FOOTPRINT_WIDTH
+    integer array AC_RT_BUILDING_FOOTPRINT_HEIGHT
+    integer array AC_RT_BUILDING_FOOTPRINT_ROWS
+    integer array AC_RT_BUILDING_BIT_VALUES
+    hashtable AC_RT_BUILDING_FOOTPRINT_HT = null
+    boolean AC_RT_BUILDING_BLOCK_ACTIVE = false
+    integer AC_RT_BUILDING_GRID_STAMP = 0
+    integer AC_RT_BUILDING_GRID_MIN_X = 0
+    integer AC_RT_BUILDING_GRID_MIN_Y = 0
+    integer AC_RT_BUILDING_GRID_WIDTH = 0
+    integer AC_RT_BUILDING_GRID_HEIGHT = 0
+    integer array AC_RT_BUILDING_BLOCK_GRID_0
+    integer array AC_RT_BUILDING_BLOCK_GRID_1
+    integer array AC_RT_BUILDING_BLOCK_GRID_2
+    integer array AC_RT_BUILDING_BLOCK_GRID_3
+    integer array AC_RT_BUILDING_BLOCK_GRID_4
+    integer array AC_RT_BUILDING_BLOCK_GRID_5
+    integer array AC_RT_BUILDING_BLOCK_GRID_6
+    integer array AC_RT_BUILDING_BLOCK_GRID_7
+    real AC_RT_CHARGE_COOLDOWN = 5.0
+    real AC_RT_CHARGE_PLAN_WATCHDOG_DELAY = 1.30
+    real AC_RT_CHARGE_PLAN_SOFT_DEADLINE = 0.70
+    real AC_RT_CHARGE_PLAN_MID_DEADLINE = 1.00
+    real AC_RT_CHARGE_RUNTIME_WATCHDOG_MARGIN = 1.0
+    integer AC_RT_TERRAIN_MODE_STOP = 0
+    integer AC_RT_TERRAIN_MODE_THROUGH = 1
+    integer AC_RT_TERRAIN_MODE_ROUTE = 2
+    integer AC_RT_CHARGE_STATE_NONE = 0
+    integer AC_RT_CHARGE_STATE_CASTING = 1
+    integer AC_RT_CHARGE_STATE_CHARGING = 2
+    integer AC_RT_INTERNAL_ORDER_GUARD_UNIT = 0
+    integer AC_RT_MAX_PLAYERS = 24
+    integer array AC_RT_TERRAIN_MODES
+    boolean array AC_RT_TREE_BREAKING
+    boolean array AC_RT_PHANTOM_ENABLED
+    boolean array AC_RT_STOP_AT_TARGET
+    integer array AC_RT_PERF_MODES
+    dialog array AC_RT_CONFIG_DIALOG
+    button array AC_RT_CONFIG_BTN_MODE
+    button array AC_RT_CONFIG_BTN_TREE
+    button array AC_RT_CONFIG_BTN_PHANTOM
+    button array AC_RT_CONFIG_BTN_STOP_TARGET
+    button array AC_RT_CONFIG_BTN_PERF
+    button array AC_RT_CONFIG_BTN_CONFIRM
+    integer array AC_RT_CONFIG_MODE_TEMP
+    boolean array AC_RT_CONFIG_TREE_TEMP
+    boolean array AC_RT_CONFIG_PHANTOM_TEMP
+    boolean array AC_RT_CONFIG_STOP_TARGET_TEMP
+    integer array AC_RT_CONFIG_PERF_TEMP
+    boolean AC_RT_TREE_BLOCK_ACTIVE = false
+    real AC_RT_TREE_PATH_RADIUS = 64.0
+    real AC_RT_TREE_SCAN_TILE = 1024.0
+    integer AC_RT_TREE_GRID_MAX_CELLS = 8000
+    integer AC_RT_TREE_GRID_STAMP = 0
+    integer AC_RT_TREE_GRID_MIN_X = 0
+    integer AC_RT_TREE_GRID_MIN_Y = 0
+    integer AC_RT_TREE_GRID_WIDTH = 0
+    integer AC_RT_TREE_GRID_HEIGHT = 0
+    integer array AC_RT_TREE_BLOCK_GRID
+    integer AC_RT_TREE_BLOCK_CELLS = 0
+    real AC_RT_TREE_LOAD_CLEARANCE = 0.0
+    real AC_RT_ROUTE_TANGENT_LOOKBACK = 96.0
+    integer AC_RT_PATH_CELL_SIZE = 32
+    integer AC_RT_PATH_BOUND_MARGIN = 8
+    integer AC_RT_PATH_RETRY_BOUND_MARGIN = 16
+    integer AC_RT_PATH_RETRY2_BOUND_MARGIN = 32
+    integer AC_RT_PATH_GOAL_SNAP_CELLS = 8
+    integer AC_RT_PATH_RETRY_GOAL_SNAP_CELLS = 16
+    integer AC_RT_PATH_FALLBACK_GOAL_CELLS = 16
+    integer AC_RT_PATH_FALLBACK_EARLY_NODES = 384
+    integer AC_RT_PATH_RETRY_FALLBACK_EARLY_NODES = 768
+    real AC_RT_PATH_FALLBACK_EARLY_DISTANCE = 128.0
+    real AC_RT_PATH_PARTIAL_MIN_GAIN = 64.0
+    real AC_RT_PATH_PARTIAL_EXTEND_MIN_GAIN = 96.0
+    real AC_RT_PATH_PARTIAL_EXTEND_RATIO = 0.70
+    real AC_RT_PATH_PARTIAL_EXTEND_NEXT_GAIN = 64.0
+    integer AC_RT_PATH_MAX_NODES = 1024
+    integer AC_RT_PATH_RETRY_MAX_NODES = 2048
+    integer AC_RT_PATH_RETRY2_MAX_NODES = 4096
+    integer AC_RT_PATH_FRONTIER_MAX_NODES = 256
+    integer AC_RT_ROUTE_FRONTIER_MAX_PASSES = 4
+    real AC_RT_ROUTE_DIRECTION_LATERAL_RATIO = 2.0
+    real AC_RT_ROUTE_FRONTIER_MIN_PROGRESS = 8.0
+    integer AC_RT_ROUTE_PLAN_NODE_BUDGET = 8192
+    integer AC_RT_ROUTE_PLAN_NODES_LEFT = 0
+    integer AC_RT_PATH_SLICE_NODES = 48
+    integer AC_RT_PATH_INIT_SLICE_CELLS = 256
+    integer AC_RT_PERF_MODE_AUTO = 0
+    integer AC_RT_PERF_MODE_LOW = 1
+    integer AC_RT_PERF_MODE_DEFAULT = 2
+    integer AC_RT_PERF_MODE_HIGH = 3
+    integer AC_RT_PERF_MODE_ULTRA = 4
+    integer AC_RT_DEFAULT_PERF_MODE = AC_RT_PERF_MODE_HIGH
+    integer AC_RT_PERF_LEVEL_LOW = 0
+    integer AC_RT_PERF_LEVEL_DEFAULT = 1
+    integer AC_RT_PERF_LEVEL_HIGH = 2
+    integer AC_RT_PERF_LEVEL_ULTRA = 3
+    integer AC_RT_PERF_LOW_SLICE_NODES = 32
+    integer AC_RT_PERF_LOW_INIT_CELLS = 128
+    integer AC_RT_PERF_DEFAULT_SLICE_NODES = 48
+    integer AC_RT_PERF_DEFAULT_INIT_CELLS = 256
+    integer AC_RT_PERF_HIGH_SLICE_NODES = 54
+    integer AC_RT_PERF_ULTRA_SLICE_NODES = 72
+    integer AC_RT_PERF_HIGH_INIT_CELLS = 256
+    integer AC_RT_PERF_ACTIVE_SLICE_NODES = 32
+    integer AC_RT_PERF_ACTIVE_INIT_CELLS = 128
+    integer AC_RT_PERF_EFFECTIVE_LEVEL = 0
+    integer AC_RT_PERF_JOB_LEVEL = AC_RT_PERF_LEVEL_LOW
+    integer AC_RT_PERF_JOB_SLOW_TICKS = 0
+    integer AC_RT_PERF_JOB_SAMPLES = 0
+    integer AC_RT_PERF_STABLE_JOBS = 0
+    real AC_RT_PERF_SLOW_TICK_THRESHOLD = 0.022
+    real AC_RT_PERF_CHANGE_COOLDOWN = 30.0
+    real AC_RT_PERF_LAST_CHANGE_TIME = -999.0
+    real AC_RT_PERF_LAST_TICK_TIME = 0.0
+    boolean AC_RT_PERF_JOB_AUTO = false
+    boolean AC_RT_PERF_PREVIOUS_TICK_WORKED = false
+    integer AC_RT_EDGE_CONTINUATION_MAX_LEGS = 8
+    real AC_RT_EDGE_CONTINUATION_LEG_LENGTH = 128.0
+    real AC_RT_EDGE_CONTINUATION_MIN_LEG = 16.0
+    real AC_RT_EDGE_CONTINUATION_CLEARANCE = 12.0
+    real AC_RT_ROUTE_JOB_INTERVAL = 0.01
+    integer AC_RT_ROUTE_JOB_QUEUE_MAX = 64
+    integer AC_RT_ROUTE_JOB_QUEUE_COUNT = 0
+    timer array AC_RT_ROUTE_JOB_QUEUE
+    timer AC_RT_ROUTE_JOB_TIMER = null
+    boolean AC_RT_ROUTE_JOB_SCHEDULED = false
+    timer AC_RT_ROUTE_ACTIVE_JOB = null
+    integer AC_RT_ROUTE_JOB_PHASE = 0
+    integer AC_RT_ASTAR_STATUS = 0
+    integer AC_RT_ASTAR_EXPLORED = 0
+    integer AC_RT_ASTAR_MAX_NODES = 0
+    integer AC_RT_ASTAR_START_NODE = -1
+    integer AC_RT_ASTAR_GOAL_NODE = -1
+    integer AC_RT_ASTAR_START_GRID_X = 0
+    integer AC_RT_ASTAR_START_GRID_Y = 0
+    integer AC_RT_ASTAR_GOAL_GRID_X = 0
+    integer AC_RT_ASTAR_GOAL_GRID_Y = 0
+    integer AC_RT_ASTAR_OUTER_MIN_X = 0
+    integer AC_RT_ASTAR_OUTER_MAX_X = 0
+    integer AC_RT_ASTAR_OUTER_MIN_Y = 0
+    integer AC_RT_ASTAR_OUTER_MAX_Y = 0
+    integer AC_RT_ASTAR_BOUND_MIN_X = 0
+    integer AC_RT_ASTAR_BOUND_MAX_X = 0
+    integer AC_RT_ASTAR_BOUND_MIN_Y = 0
+    integer AC_RT_ASTAR_BOUND_MAX_Y = 0
+    integer AC_RT_ASTAR_CURRENT_MARGIN = 0
+    integer AC_RT_ASTAR_OUTER_MARGIN = 0
+    integer AC_RT_ASTAR_EXPANSION_COUNT = 0
+    integer AC_RT_ASTAR_SNAP_RADIUS = 0
+    integer AC_RT_ASTAR_REQUEST_SNAP_RADIUS = 0
+    integer AC_RT_ASTAR_CLICK_GRID_X = 0
+    integer AC_RT_ASTAR_CLICK_GRID_Y = 0
+    integer AC_RT_ASTAR_CLICK_LAYER = 0
+    integer AC_RT_ASTAR_FALLBACK_NODE = -1
+    integer AC_RT_ASTAR_PARTIAL_NODE = -1
+    real AC_RT_ASTAR_CLICK_X = 0.0
+    real AC_RT_ASTAR_CLICK_Y = 0.0
+    real AC_RT_ASTAR_FALLBACK_DISTANCE = 999999999.0
+    real AC_RT_ASTAR_PARTIAL_DISTANCE_SQ = 999999999.0
+    real AC_RT_ASTAR_START_CLICK_DISTANCE = 0.0
+    real AC_RT_PLAN_BEST_PARTIAL_GAIN = 0.0
+    boolean AC_RT_ASTAR_TARGET_BLOCKED = false
+    real AC_RT_ASTAR_START_X = 0.0
+    real AC_RT_ASTAR_START_Y = 0.0
+    real AC_RT_ASTAR_TARGET_X = 0.0
+    real AC_RT_ASTAR_TARGET_Y = 0.0
+    real AC_RT_PLAN_START_X = 0.0
+    real AC_RT_PLAN_START_Y = 0.0
+    real AC_RT_PLAN_TARGET_X = 0.0
+    real AC_RT_PLAN_TARGET_Y = 0.0
+    real AC_RT_PLAN_CLICK_X = 0.0
+    real AC_RT_PLAN_CLICK_Y = 0.0
+    real AC_RT_PLAN_CHARGE_DISTANCE = 0.0
+    real AC_RT_PLAN_PLANNING_DISTANCE = 0.0
+    real AC_RT_PLAN_CLICK_DISTANCE = 0.0
+    real AC_RT_PLAN_ANGLE = 0.0
+    real AC_RT_PLAN_EXIT_ANGLE = 0.0
+    real AC_RT_PLAN_DIRECTION_X = 0.0
+    real AC_RT_PLAN_DIRECTION_Y = 0.0
+    boolean AC_RT_PLAN_CLICK_BLOCKED = false
+    real AC_RT_PLAN_INITIAL_FACING = 0.0
+    real AC_RT_PLAN_START_TIME = 0.0
+    real AC_RT_PLAN_ELAPSED = 0.0
+    integer AC_RT_PLAN_OWNER = 0
+    integer AC_RT_PLAN_SEARCH_RESULT = 0
+    integer AC_RT_PLAN_PATH_COUNT = 0
+    real AC_RT_PLAN_PATH_LENGTH = 0.0
+    boolean AC_RT_PLAN_PATH_TO_TARGET = false
+    boolean AC_RT_PLAN_PASSED_TARGET = false
+    integer AC_RT_PATH_MAX_CELLS = 8000
+    integer AC_RT_PATH_HEAP_CAP = 8192
+    integer AC_RT_PATH_MIN_X = 0
+    integer AC_RT_PATH_MIN_Y = 0
+    integer AC_RT_PATH_WIDTH = 0
+    integer AC_RT_PATH_HEIGHT = 0
+    integer AC_RT_PATH_GOAL_X = 0
+    integer AC_RT_PATH_GOAL_Y = 0
+    integer AC_RT_PATH_HEAP_SIZE = 0
+    integer AC_RT_PATH_WAYPOINT_COUNT = 0
+    integer AC_RT_PATH_FAILURE = 0
+    integer AC_RT_PATH_EXPLORED = 0
+    real AC_RT_PATH_LENGTH = 0.0
+    integer array AC_RT_PATH_G
+    integer array AC_RT_PATH_PARENT
+    integer array AC_RT_PATH_STATE
+    integer array AC_RT_PATH_PASSABLE
+    integer array AC_RT_PATH_STAMP
+    integer AC_RT_PATH_SEARCH_STAMP = 0
+    integer array AC_RT_PATH_HEAP_NODE
+    integer array AC_RT_PATH_HEAP_F
+    integer array AC_RT_PATH_RESULT_X
+    integer array AC_RT_PATH_RESULT_Y
+    integer array AC_RT_PATH_COMP_X
+    integer array AC_RT_PATH_COMP_Y
+    integer array AC_RT_PATH_DIR_X
+    integer array AC_RT_PATH_DIR_Y
+    integer array AC_RT_PATH_DIR_COST
+    real array AC_RT_PATH_WAYPOINT_X
+    real array AC_RT_PATH_WAYPOINT_Y
+    integer AC_RT_ROUTE_PATH_COUNT = 0
+    real AC_RT_ROUTE_PATH_LENGTH = 0.0
+    real array AC_RT_ROUTE_PATH_X
+    real array AC_RT_ROUTE_PATH_Y
+    boolean AC_RT_ROUTE_PASSED_TARGET = false
+    integer AC_RT_ROUTE_STAGE1_FAILURE = 0
+    integer AC_RT_ROUTE_STAGE1_EXPLORED = 0
+    integer AC_RT_ROUTE_STAGE1_MAX_NODES = 0
+    integer AC_RT_ROUTE_STAGE1_MARGIN = 0
+    integer AC_RT_ROUTE_STAGE1_MIN_X = 0
+    integer AC_RT_ROUTE_STAGE1_MIN_Y = 0
+    integer AC_RT_ROUTE_STAGE1_WIDTH = 0
+    integer AC_RT_ROUTE_STAGE1_HEIGHT = 0
+    integer AC_RT_ROUTE_STAGE1_EXPANSIONS = 0
+    integer AC_RT_ROUTE_CONTINUATION_MODE = 0
+    integer AC_RT_ROUTE_CONTINUATION_PARTIAL = 8
+    real AC_RT_ROUTE_REMAINING_AFTER_B = 0.0
+    integer AC_RT_SEALED_CHARGE_ABILITY = 'A190'
+    integer AC_RT_SEALED_STUN_ABILITY = 'A192'
+    integer AC_RT_SEALED_AGILITY_ABILITY = 'A183'
+    real AC_RT_SEALED_CHARGE_BASE_DISTANCE = 400.0
+    real AC_RT_SEALED_CHARGE_AGI_MULT = 5.0
+    real AC_RT_SEALED_CHARGE_MAX_DISTANCE = 800.0
+    real AC_RT_SEALED_CHARGE_DAMAGE_MULT = 1.5
+    real AC_RT_SEALED_CHARGE_COOLDOWN = 20.0
+    integer AC_RT_STUN_DUMMY_TYPE = 'n100'
+    integer AC_RT_CHARGE_STUN_ABILITY = 'A11A'
+    real AC_RT_TREE_CLEAR_RADIUS = 128.0
+    real AC_RT_TRAIL_BACK_DISTANCE = 55.0
+    real AC_RT_STACK_DURATION = 7.0
+    integer AC_RT_STACK_MAX = 20
+    real AC_RT_JUDGMENT_BASE_DAMAGE = 100.0
+    real AC_RT_JUDGMENT_AGI_MULT = 1.0
+    real AC_RT_JUDGMENT_DAMAGE_WINDOW = 1.0
+    real AC_RT_JUDGMENT_PATH_LENGTH = 900.0
+    real AC_RT_JUDGMENT_PATH_RADIUS = 300.0
+    timer AC_RT_FADE_TIMER = null
+    boolean AC_RT_FADE_RUNNING = false
+    group AC_RT_CHARGE_CANDIDATE_GROUP = null
+    rect AC_RT_BREAK_TREE_AREA = null
+    boolexpr AC_RT_BREAK_TREE_FILTER = null
+    unit array AC_RT_TRAIL_UNITS
+    integer array AC_RT_TRAIL_ALPHA
+    real AC_RT_SEG_X1 = 0.0
+    real AC_RT_SEG_Y1 = 0.0
+    real AC_RT_SEG_X2 = 0.0
+    real AC_RT_SEG_Y2 = 0.0
+// END PORTED REFORGED ROUTE GLOBALS
+
 integer AC_WARGLAIVE_ITEM = 'I106'
 integer AC_FINGER_ABILITY = 'A100'
 integer AC_FROST_ABILITY = 'A105'
 integer AC_WARGLAIVE_CHARGE = 'A113'
 integer AC_WARGLAIVE_BOOK = 'A116'
 integer AC_WARGLAIVE_STACK_ATTACK = 'A117'
+integer AC_WARGLAIVE_STUN_ABILITY = 'A11A'
+integer AC_WARGLAIVE_TRUE_MAN_BOOK = 'A1C0'
+integer AC_WARGLAIVE_TRUE_MAN_BUFF = 'B660'
+string AC_WARGLAIVE_CHARGE_EFFECT = "war3campImported\\ChargerWindCasterArt.mdx"
 integer AC_FROST_NOVA_ABILITY = 'A170'
 integer AC_STAR_ITEM = 'I104'
 integer AC_ASH_ABILITY = 'W089'
@@ -41,6 +394,8 @@ hashtable AC_WGL_CHARGE_TABLE = null
 hashtable AC_WGL_CASTER_TABLE = null
 hashtable AC_WGL_STACK_TABLE = null
 hashtable AC_WGL_STACK_TIMER_TABLE = null
+hashtable AC_WGL_TRUE_MAN_TABLE = null
+hashtable AC_WGL_TRUE_MAN_TIMER_TABLE = null
 hashtable AC_FX_TABLE = null
 boolean AC_INITED = false
 
@@ -81,12 +436,70 @@ integer AC_WGL_JUDGMENT_HERO_CHANCE = 45
 real AC_WGL_JUDGMENT_BASE_DAMAGE = 100.0
 real AC_WGL_JUDGMENT_PATH_LENGTH = 900.0
 real AC_WGL_JUDGMENT_PATH_RADIUS = 300.0
-real AC_WGL_CHARGE_BASE_DISTANCE = 100.0
+real AC_WGL_CHARGE_BASE_DISTANCE = 200.0
 real AC_WGL_CHARGE_AGI_MULT = 10.0
-real AC_WGL_CHARGE_MAX_DISTANCE = 2000.0
-real AC_WGL_CHARGE_STEP = 50.0
-real AC_WGL_CHARGE_INTERVAL = 0.05
+real AC_WGL_CHARGE_MIN_DISTANCE = 600.0
+real AC_WGL_CHARGE_MAX_DISTANCE = 1200.0
+real AC_WGL_CHARGE_STEP = 20.0
+real AC_WGL_CHARGE_INTERVAL = 0.02
 real AC_WGL_CHARGE_RADIUS = 150.0
 real AC_WGL_CHARGE_DAMAGE_MULT = 3.0
 real AC_WGL_STACK_DURATION = 7.0
 integer AC_WGL_STACK_MAX = 20
+real AC_WGL_TRUE_MAN_DURATION = 3.0
+real AC_WGL_TREE_CLEAR_RADIUS = 128.0
+real AC_WGL_TREE_PATH_RADIUS = 64.0
+real AC_WGL_SEG_X1 = 0.0
+real AC_WGL_SEG_Y1 = 0.0
+real AC_WGL_SEG_X2 = 0.0
+real AC_WGL_SEG_Y2 = 0.0
+integer array AC_WGL_TREE_TYPES
+integer AC_WGL_TREE_TYPE_COUNT = 0
+rect AC_WGL_TREE_AREA = null
+boolexpr AC_WGL_TREE_FILTER = null
+integer array AC_WGL_BUILDING_TYPES
+integer array AC_WGL_BUILDING_WIDTHS
+integer array AC_WGL_BUILDING_HEIGHTS
+integer AC_WGL_BUILDING_TYPE_COUNT = 0
+integer AC_WGL_PATH_CELL_SIZE = 32
+integer AC_WGL_PATH_BOUND_MARGIN = 32
+integer AC_WGL_PATH_MAX_NODES = 4096
+integer AC_WGL_PATH_MAX_CELLS = 65536
+integer AC_WGL_PATH_HEAP_CAP = 65536
+integer AC_WGL_PATH_MIN_X = 0
+integer AC_WGL_PATH_MIN_Y = 0
+integer AC_WGL_PATH_WIDTH = 0
+integer AC_WGL_PATH_HEIGHT = 0
+integer AC_WGL_PATH_GOAL_X = 0
+integer AC_WGL_PATH_GOAL_Y = 0
+integer AC_WGL_PATH_HEAP_SIZE = 0
+integer AC_WGL_PATH_STAMP = 0
+integer AC_WGL_PATH_SEARCH_STAMP = 0
+integer AC_WGL_BUILD_STAMP = 0
+boolean AC_WGL_PLAN_BUSY = false
+integer AC_WGL_DEBUG_REASON = 0
+integer AC_WGL_DEBUG_EXPLORED = 0
+integer AC_WGL_DEBUG_CELLS = 0
+real AC_WGL_DEBUG_GOAL_X = 0.0
+real AC_WGL_DEBUG_GOAL_Y = 0.0
+integer array AC_WGL_PATH_G
+integer array AC_WGL_PATH_PARENT
+integer array AC_WGL_PATH_STATE
+integer array AC_WGL_PATH_PASSABLE
+integer array AC_WGL_PATH_STAMP_DATA
+integer array AC_WGL_PATH_BLOCK
+integer array AC_WGL_PATH_HEAP_NODE
+integer array AC_WGL_PATH_HEAP_F
+integer array AC_WGL_PATH_RESULT_X
+integer array AC_WGL_PATH_RESULT_Y
+real array AC_WGL_PATH_WP_X
+real array AC_WGL_PATH_WP_Y
+integer array AC_WGL_PATH_DIR_X
+integer array AC_WGL_PATH_DIR_Y
+integer array AC_WGL_PATH_DIR_COST
+boolean array AC_WGL_TREE_BREAKING
+boolean array AC_WGL_TREE_CONFIG_TEMP
+dialog array AC_WGL_CONFIG_DIALOG
+button array AC_WGL_CONFIG_TREE_BUTTON
+button array AC_WGL_CONFIG_CONFIRM_BUTTON
+boolean AC_WGL_SEGMENT_BLOCKED = false

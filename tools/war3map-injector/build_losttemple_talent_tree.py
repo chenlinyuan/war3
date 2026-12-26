@@ -222,6 +222,9 @@ ICON_SPELL_VAMP = (
 ICON_METAMORPHOSIS = (
     r"ReplaceableTextures\CommandButtons\BTNMetamorphosis.dds"
 )
+ICON_TRUE_MAN = (
+    r"ReplaceableTextures\CommandButtons\BTNAvatarOn.blp"
+)
 ICON_HAND = (
     r"ReplaceableTextures\CommandButtons"
     r"\BTNArchimondeHand_30HD.blp"
@@ -704,9 +707,6 @@ def agility_node_entries() -> list[dict[str, object]]:
     icon_vampire = (
         r"ReplaceableTextures\CommandButtons\BTNPotionOfVampirism.blp"
     )
-    icon_burst = (
-        r"ReplaceableTextures\CommandButtons\BTNUnholyFrenzy.blp"
-    )
     icon_hunting = (
         r"ReplaceableTextures\CommandButtons\BTNSylvanusWindRunner.blp"
     )
@@ -831,7 +831,7 @@ def agility_node_entries() -> list[dict[str, object]]:
         marker_talent_entry(
             agility_node_id(5, 0),
             "雷霆万钧",
-            icon_burst,
+            ICON_TRUE_MAN,
             "雷霆冲锋结束后3秒内攻击速度+200%并法术免疫。",
         ),
         marker_talent_entry(
@@ -861,7 +861,7 @@ def agility_node_entries() -> list[dict[str, object]]:
             "AOae",
             "雷霆万钧·真男人",
             "攻击速度+200%，法术免疫。",
-            icon=icon_burst,
+            icon=ICON_TRUE_MAN,
             extra=[
                 mod("aare", 1.0, O.T_UNREAL, level=1),
                 mod("atar", "self", O.T_STRING, level=1),
@@ -1071,7 +1071,7 @@ def agility_finish_buff_entries() -> list[dict[str, object]]:
                 mod("fube", "攻击速度+200%，法术免疫。"),
                 mod(
                     "fart",
-                    r"ReplaceableTextures\CommandButtons\BTNUnholyFrenzy.blp",
+                    ICON_TRUE_MAN,
                 ),
             ],
         }

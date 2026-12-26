@@ -104,6 +104,8 @@ def validate_classic_script(
         b"function IB_RegisterItemChat takes",
         b"ib_searchPageSize",
         b"additem",
+        b"addskill",
+        b"IB_ParseAddSkill",
         b"search",
     ):
         if token not in module_bytes:

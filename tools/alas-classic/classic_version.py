@@ -1,2 +1,2 @@
-APP_VERSION = "classic-v13"
-BUILD_DATE = "2026-12-16"
+APP_VERSION = "classic-v35"
+BUILD_DATE = "2026-12-26"

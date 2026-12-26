@@ -1114,6 +1114,7 @@ endfunction
 function WGL_ChargeAnimationName takes unit u returns string
     local integer unitType
     local integer skinType
+    local integer animationKey = 0
     local string animation = ""
     if u == null or GetUnitTypeId(u) == 0 then
         return "attack"
@@ -1121,30 +1122,56 @@ function WGL_ChargeAnimationName takes unit u returns string
     set unitType = GetUnitTypeId(u)
     set skinType = BlzGetUnitSkin(u)
     if skinType != 0 and HaveSavedString(WGL_DUMMY_HT, skinType, 2) then
-        set animation = LoadStr(WGL_DUMMY_HT, skinType, 2)
+        set animationKey = skinType
     elseif HaveSavedString(WGL_DUMMY_HT, unitType, 2) then
-        set animation = LoadStr(WGL_DUMMY_HT, unitType, 2)
+        set animationKey = unitType
     endif
+    if animationKey == 0 then
+        return "attack"
+    endif
+    set animation = LoadStr(WGL_DUMMY_HT, animationKey, 2)
     if animation == "" then
-        set animation = "attack"
-    endif
-    if WGL_UsesAlternateAnimations(u) then
-        return animation + " alternate"
+        return "attack"
     endif
     return animation
 endfunction
 
 function WGL_PlayChargeCastAnimation takes unit caster returns nothing
     local string chargeAnimation
+    local string followAnimation
     if caster == null or GetUnitTypeId(caster) == 0 then
         return
     endif
     set chargeAnimation = WGL_ChargeAnimationName(caster)
+    if SubString(chargeAnimation, 0, 4) == "walk" then
+        call SetUnitTimeScale(caster, WGL_CHARGE_WALK_TIME_SCALE)
+        call SetUnitAnimation(caster, chargeAnimation)
+        return
+    endif
     call SetUnitAnimation(caster, chargeAnimation)
     if WGL_UsesAlternateAnimations(caster) then
-        call QueueUnitAnimation(caster, "stand alternate")
+        set followAnimation = "stand alternate"
     else
-        call QueueUnitAnimation(caster, "stand")
+        set followAnimation = "stand"
+    endif
+    call QueueUnitAnimation(caster, followAnimation)
+endfunction
+
+function WGL_RestoreChargeStandAnimation takes unit caster returns nothing
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    call SetUnitTimeScale(caster, 1.0)
+    if GetWidgetLife(caster) <= 0.405 then
+        return
+    endif
+    if IsUnitType(caster, UNIT_TYPE_STUNNED) then
+        return
+    endif
+    if WGL_UsesAlternateAnimations(caster) then
+        call SetUnitAnimation(caster, "stand alternate")
+    else
+        call SetUnitAnimation(caster, "stand")
     endif
 endfunction
 
@@ -2036,6 +2063,7 @@ function WGL_FinishCharge takes timer t returns nothing
     endif
     if caster != null and GetUnitTypeId(caster) != 0 then
         call WGL_ReleaseChargeUnit(t)
+        call WGL_RestoreChargeStandAnimation(caster)
         if abilityId == 0 then
             set abilityId = 'A113'
         endif
@@ -4636,7 +4664,7 @@ function WGL_HuntingTick takes nothing returns nothing
         set orbitAngle = radialAngle
         set lapDistance = 0.0
     endif
-    set moveStep = RMinBJ(WGL_CHARGE_STEP, remaining)
+    set moveStep = RMinBJ(WGL_HUNTING_STEP, remaining)
     if diveState == 1 then
         set diveTargetX = GetUnitX(diveTarget)
         set diveTargetY = GetUnitY(diveTarget)
@@ -4646,14 +4674,14 @@ function WGL_HuntingTick takes nothing returns nothing
         else
             set movementAngle = radialAngle
         endif
-        set moveStep = RMinBJ(WGL_CHARGE_STEP, RMaxBJ(diveDistance, 0.5))
+        set moveStep = RMinBJ(WGL_HUNTING_STEP, RMaxBJ(diveDistance, 0.5))
         set nextX = previousX + moveStep * Cos(movementAngle)
         set nextY = previousY + moveStep * Sin(movementAngle)
         set actualStep = moveStep
         set radius = SquareRoot((nextX - centerX) * (nextX - centerX) + (nextY - centerY) * (nextY - centerY))
         set radialAngle = Atan2(nextY - centerY, nextX - centerX)
     elseif diveState == 2 then
-        set radialStep = RMinBJ(WGL_CHARGE_STEP, desiredRadius - radius)
+        set radialStep = RMinBJ(WGL_HUNTING_STEP, desiredRadius - radius)
         set radius = radius + radialStep
         set movementAngle = radialAngle
         set nextX = centerX + radius * Cos(radialAngle)
@@ -4767,7 +4795,7 @@ function WGL_HuntingTick takes nothing returns nothing
     call SaveReal(WGL_CHARGE_HT, timerId, 72, lapDistance)
     if remaining <= 0.001 then
         if lap < WGL_HuntingRequiredLaps(caster) then
-            set remaining = RMaxBJ(WGL_CHARGE_STEP, 2.0 * bj_PI * desiredRadius - lapDistance + 0.001)
+            set remaining = RMaxBJ(WGL_HUNTING_STEP, 2.0 * bj_PI * desiredRadius - lapDistance + 0.001)
             call SaveReal(WGL_CHARGE_HT, timerId, 61, remaining)
             call WGL_LogRoute("event=HUNTING_EXTEND lap=" + I2S(lap) + " lapDistance=" + R2S(lapDistance) + " remaining=" + R2S(remaining))
         else
@@ -4828,7 +4856,7 @@ function WGL_BeginHuntingOrbit takes timer t, real movedDistance returns boolean
     call SaveGroupHandle(WGL_CHARGE_HT, timerId, 75, CreateGroup())
     call WGL_CancelChargeRuntimeWatchdog(timerId)
     call WGL_LogRoute("event=HUNTING_START radius=" + R2S(orbitRadius) + " remaining=" + R2S(remaining) + " damageRadius=" + R2S(damageRadius) + " treeBreaking=" + WGL_DebugBool(treeBreaking))
-    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_HuntingTick)
+    call TimerStart(t, WGL_HUNTING_INTERVAL, true, function WGL_HuntingTick)
     set caster = null
     return true
 endfunction
@@ -4872,6 +4900,8 @@ function WGL_ChargeTick takes nothing returns nothing
     local boolean blockedByTree = false
     local boolean treeBreaking = LoadInteger(WGL_CHARGE_HT, timerId, 14) != 0
     local boolean treeEscape = LoadInteger(WGL_CHARGE_HT, timerId, 16) != 0
+    local boolean scanTargets = false
+    local boolean finalStep = false
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
         if WGL_IsRouteMode(terrainMode) then
             call WGL_LogRouteStop(t, "CASTER_INVALID", 0.0, 0.0)
@@ -5033,27 +5063,37 @@ function WGL_ChargeTick takes nothing returns nothing
     endif
     call SetUnitX(caster, x)
     call SetUnitY(caster, y)
-    call WGL_CreateAfterimage(caster, x, y)
-    if WGL_CHARGE_CANDIDATE_GROUP == null then
-        set WGL_CHARGE_CANDIDATE_GROUP = CreateGroup()
-    else
-        call GroupClear(WGL_CHARGE_CANDIDATE_GROUP)
+    if ModuloInteger(step, WGL_CHARGE_EFFECT_TICK_INTERVAL) == 0 then
+        call WGL_CreateAfterimage(caster, x, y)
     endif
-    call GroupEnumUnitsInRange(WGL_CHARGE_CANDIDATE_GROUP, x, y, LoadReal(WGL_CHARGE_HT, timerId, 49), null)
-    loop
-        set victim = FirstOfGroup(WGL_CHARGE_CANDIDATE_GROUP)
-        exitwhen victim == null
-        call GroupRemoveUnit(WGL_CHARGE_CANDIDATE_GROUP, victim)
-        if not IsUnitInGroup(victim, hitGroup) and WGL_IsChargeTarget(caster, victim) then
-            call GroupAddUnit(hitGroup, victim)
-            if not sealedCharge then
-                call WGL_AddChargeStack(caster)
-            endif
-            call WGL_DealChargeDamage("CHARGE", timerId, caster, victim, damage)
-            call WGL_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
-            call WGL_StunChargeVictim(caster, victim, sealedCharge)
+    if WGL_IsRouteMode(terrainMode) then
+        set finalStep = routeFinished
+    else
+        set finalStep = traveled >= chargeDistance or blockedByPathing or blockedByTree
+    endif
+    set scanTargets = ModuloInteger(step - 1, WGL_CHARGE_EFFECT_TICK_INTERVAL) == 0 or finalStep
+    if scanTargets then
+        if WGL_CHARGE_CANDIDATE_GROUP == null then
+            set WGL_CHARGE_CANDIDATE_GROUP = CreateGroup()
+        else
+            call GroupClear(WGL_CHARGE_CANDIDATE_GROUP)
         endif
-    endloop
+        call GroupEnumUnitsInRange(WGL_CHARGE_CANDIDATE_GROUP, x, y, LoadReal(WGL_CHARGE_HT, timerId, 49), null)
+        loop
+            set victim = FirstOfGroup(WGL_CHARGE_CANDIDATE_GROUP)
+            exitwhen victim == null
+            call GroupRemoveUnit(WGL_CHARGE_CANDIDATE_GROUP, victim)
+            if not IsUnitInGroup(victim, hitGroup) and WGL_IsChargeTarget(caster, victim) then
+                call GroupAddUnit(hitGroup, victim)
+                if not sealedCharge then
+                    call WGL_AddChargeStack(caster)
+                endif
+                call WGL_DealChargeDamage("CHARGE", timerId, caster, victim, damage)
+                call WGL_ShowTimedEffect("war3campImported\\DemonBoltImpactSilent.mdx", GetUnitX(victim), GetUnitY(victim), 0.8)
+                call WGL_StunChargeVictim(caster, victim, sealedCharge)
+            endif
+        endloop
+    endif
     call SaveInteger(WGL_CHARGE_HT, timerId, 2, step)
     if WGL_IsRouteMode(terrainMode) then
         if routeFinished then
@@ -5118,7 +5158,7 @@ function WGL_CanBeginCharge takes unit caster, real targetX, real targetY return
     set WGL_TREE_BLOCK_ACTIVE = false
     set WGL_TREE_BLOCK_CELLS = 0
     if not WGL_UsesTreeBreaking(caster) then
-        call WGL_LoadTreeBlocks(caster, startX, startY, WGL_CHARGE_STEP)
+        call WGL_LoadTreeBlocks(caster, startX, startY, WGL_CHARGE_PREFLIGHT_STEP)
     endif
     call WGL_LoadBuildingBlocks(startX, startY, RMinBJ(distance, WGL_CHARGE_MAX_DISTANCE + 300.0))
     if distance < 1.0 then
@@ -5128,7 +5168,7 @@ function WGL_CanBeginCharge takes unit caster, real targetX, real targetY return
         set directionX = dx / distance
         set directionY = dy / distance
     endif
-    return WGL_RouteSegmentClear(startX, startY, startX + directionX * WGL_CHARGE_STEP, startY + directionY * WGL_CHARGE_STEP)
+    return WGL_RouteSegmentClear(startX, startY, startX + directionX * WGL_CHARGE_PREFLIGHT_STEP, startY + directionY * WGL_CHARGE_PREFLIGHT_STEP)
 endfunction
 
 function WGL_CompleteChargePlan takes timer t returns nothing

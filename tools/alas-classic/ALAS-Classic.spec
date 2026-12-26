@@ -86,6 +86,16 @@ wing_names = (
     "fwind.mdx",
     "fwing.blp",
     "doomgguardwings.mdx",
+    "Wings (6).mdx",
+    "Wings (6)_1.blp",
+    "Wings (6)_2.blp",
+    "Wings (6)_3.blp",
+    "Wings (6)_4.blp",
+    "Wings (6)_5.blp",
+    "Wings (6)_6.blp",
+    "Wings (6)_7.blp",
+    "Wings (12).mdx",
+    "Wings (12).blp",
     "anchibang0100.mdx",
     "anchibang01.blp",
     "anchibang02.blp",
@@ -111,6 +121,17 @@ for name in wing_names:
 
 for source in offline.glob("*.py"):
     datas.append((str(source), "tools/alas-offline"))
+for name in (
+    "BTNDemonicWarglaives.blp",
+    "BTNGarrekCharge.blp",
+    "DemonAvatarCasterSilent.mdx",
+    "DISBTNDemonicWarglaives.blp",
+    "DISBTNGarrekCharge.blp",
+):
+    datas.append((
+        str(offline / "assets" / "generated" / name),
+        "tools/alas-offline/assets/generated",
+    ))
 for name in ("pjass.exe", "game_item_catalog_classic.tsv"):
     datas.append((str(offline / "assets" / name), "tools/alas-offline/assets"))
 

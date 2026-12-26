@@ -243,10 +243,22 @@ def _model_path_candidates(model: str) -> tuple[str, ...]:
     return tuple(candidates)
 
 
-def _charge_animation_from_mdx(data: bytes | None) -> str:
+CHARGE_ANIMATION_PRIORITY = (
+    "walk",
+    "spell",
+    "attack slam",
+    "stand ready",
+    "stand",
+    "attack",
+)
+
+
+def _mdx_sequence_records(
+    data: bytes | None,
+) -> list[tuple[str, bool]]:
     if not data or data[:4] != b"MDLX":
-        return "attack"
-    names = set()
+        return []
+    records = []
     pos = 4
     while pos + 8 <= len(data):
         tag = data[pos:pos + 4]
@@ -265,35 +277,94 @@ def _charge_animation_from_mdx(data: bytes | None) -> str:
                 .strip()
                 .lower()
             )
-            if name:
-                names.add(name)
+            if not name:
+                continue
+            non_looping = (
+                struct.unpack_from("<I", body, offset + 92)[0] != 0
+            )
+            records.append((name, non_looping))
         break
+    return records
 
-    def has(prefix: str) -> bool:
-        return any(
-            name == prefix
-            or name.startswith(prefix + " ")
-            or name.startswith(prefix + " -")
-            for name in names
-        )
 
-    if has("attack slam"):
-        return "attack slam"
-    if has("attack"):
+def _is_alternate_sequence(name: str) -> bool:
+    return name.endswith(" alternate")
+
+
+def _sequence_base_name(name: str) -> str:
+    if _is_alternate_sequence(name):
+        return name[: -len(" alternate")]
+    return name
+
+
+def _matches_sequence_category(base_name: str, category: str) -> bool:
+    return (
+        base_name == category
+        or base_name.startswith(category + " ")
+        or base_name.startswith(category + " -")
+    )
+
+
+def _select_charge_record(
+    records: list[tuple[str, bool]],
+) -> tuple[str, bool] | None:
+    for category in CHARGE_ANIMATION_PRIORITY:
+        candidates = [
+            record
+            for record in records
+            if _matches_sequence_category(
+                _sequence_base_name(record[0]), category
+            )
+        ]
+        if not candidates:
+            continue
+        non_looping = [record for record in candidates if record[1]]
+        looping = [record for record in candidates if not record[1]]
+        for group in (non_looping, looping):
+            exact = [
+                record
+                for record in group
+                if _sequence_base_name(record[0]) == category
+            ]
+            if exact:
+                return exact[0]
+            if group:
+                return group[0]
+    return None
+
+
+def _charge_animation_from_mdx(
+    data: bytes | None,
+    use_alternate: bool = False,
+) -> str:
+    records = _mdx_sequence_records(data)
+    if not records:
         return "attack"
-    if has("spell"):
-        return "spell"
-    if has("stand ready"):
-        return "stand ready"
-    if has("stand"):
-        return "stand"
-    return "attack"
+    alternate_records = [
+        record for record in records if _is_alternate_sequence(record[0])
+    ]
+    base_records = [
+        record for record in records
+        if not _is_alternate_sequence(record[0])
+    ]
+    pool = (
+        alternate_records
+        if use_alternate and alternate_records
+        else base_records
+    )
+    charge = _select_charge_record(pool)
+    if charge is None and use_alternate:
+        charge = _select_charge_record(records)
+    if charge is None:
+        return "attack"
+    return charge[0]
 
 
 def _model_charge_animation(
     model: str,
     game: object,
     packaged_data: bytes | None = None,
+    use_alternate: bool = False,
 ) -> str:
     data = packaged_data
     if not data:
@@ -301,7 +372,7 @@ def _model_charge_animation(
             data = game.casc.read_wc3(model)
         except Exception:
             return "attack"
-    return _charge_animation_from_mdx(data)
+    return _charge_animation_from_mdx(data, use_alternate)
 
 
 def _read_packaged_models(
@@ -417,17 +488,18 @@ def prepare_trail_dummies(
         ])
         entries.append((1, "ewsp", dummy_id, tuple(mods)))
         mapping[hero_id] = dummy_id
-        alternate_animations[hero_id] = (
-            1 if _uses_alternate_animation(visual_fields) else 0
-        )
+        uses_alternate = _uses_alternate_animation(visual_fields)
+        alternate_animations[hero_id] = 1 if uses_alternate else 0
         model_key = _model_lookup_key(model)
-        if model_key not in animation_cache:
-            animation_cache[model_key] = _model_charge_animation(
+        cache_key = (model_key, uses_alternate)
+        if cache_key not in animation_cache:
+            animation_cache[cache_key] = _model_charge_animation(
                 model,
                 game,
                 packaged_models.get(model_key),
+                uses_alternate,
             )
-        charge_animations[hero_id] = animation_cache[model_key]
+        charge_animations[hero_id] = animation_cache[cache_key]
     w3u_path = out_dir / "trail_dummy_units.w3u"
     w3u_path.write_bytes(DOBJ.write_objects_bytes(2, entries, False))
     table_path = out_dir / "warglaive_dummy_table.j"
@@ -440,9 +512,8 @@ def prepare_trail_dummies(
             f"    call SaveInteger(WGL_DUMMY_HT, '{hero_id}', 1, "
             f"{alternate_animations[hero_id]})"
         )
-        animation = charge_animations[hero_id].replace("\\", "\\\\").replace(
-            '"', '\\"'
-        )
+        animation = charge_animations[hero_id]
+        animation = animation.replace("\\", "\\\\").replace('"', '\\"')
         lines.append(
             f"    call SaveStr(WGL_DUMMY_HT, '{hero_id}', 2, "
             f'"{animation}")'

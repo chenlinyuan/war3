@@ -62,8 +62,31 @@ TERMINAL_BUFFS = ("B64E", "B650")
 FROST_ITEM_ABILITIES = "A105,A108,A109"
 HAND_ITEM_ABILITIES = "A100,A101,A102,W091"
 WARGLAIVE_ITEM_ABILITIES = "A113,A110,A111"
+WARGLAIVE_STUN_ABILITY = "A11A"
+WARGLAIVE_TRUE_MAN_BOOK = "A1C0"
+WARGLAIVE_TRUE_MAN_SPEED = "A1C1"
+WARGLAIVE_TRUE_MAN_IMMUNITY = "A1C2"
+WARGLAIVE_TRUE_MAN_BUFF = "B660"
+WARGLAIVE_STUN_DUMMY = "n100"
+WARGLAIVE_CHARGE_EFFECT = (
+    r"war3campImported\ChargerWindCasterArt.mdx"
+)
+WARGLAIVE_CHARGE_EFFECT_ASSETS = (
+    ("ChargerWindCasterArt.mdx", WARGLAIVE_CHARGE_EFFECT),
+)
 WARGLAIVE_ICON = (
     r"ReplaceableTextures\CommandButtons\BTNDemonicWarglaives.blp"
+)
+TRUE_MAN_ICON = (
+    r"ReplaceableTextures\CommandButtons\BTNAvatarOn.blp"
+)
+WARGLAIVE_CHARGE_DESCRIPTION = (
+    "向目标方向雷霆冲锋，自动绕开悬崖、深水和建筑，按破树设置处理路径上的树木，"
+    "对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒，"
+    "每个敌人每次冲锋只眩晕一次。"
+    "冲锋距离为200+敏捷×10，最低600，最高1200。"
+    "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
+    "冲锋结束后获得3秒真男人：攻击速度+200%，法术免疫。"
 )
 
 FROST_ICON = r"ReplaceableTextures\CommandButtons\BTNFrostMourne.blp"
@@ -111,6 +134,7 @@ class ClassicBundle:
     assets: tuple[tuple[Path, str], ...]
     item_names: dict[str, tuple[str, ...]]
     skill_names: dict[str, str]
+    standalone_warglaive_skill: bool = False
 
 
 def _mod(
@@ -444,10 +468,15 @@ def _build_frostmourne(work: Path) -> tuple[Path, Path]:
     return item_path, ability_path
 
 
-def _build_warglaive(work: Path) -> tuple[Path, Path]:
+def _build_warglaive(
+    work: Path,
+    *,
+    standalone_skill_only: bool = False,
+) -> tuple[Path, Path, Path]:
     item_path = work / "warglaive.w3t"
     ability_path = work / "warglaive.w3a"
-    charge_tooltip = "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600，最高1200。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
+    buff_path = work / "warglaive.w3h"
+    charge_tooltip = WARGLAIVE_CHARGE_DESCRIPTION
     item_tooltip = (
         "|cffff8c00神器|r|n|n"
         "+15敏捷，攻击速度+100%。|n"
@@ -504,6 +533,7 @@ def _build_warglaive(work: Path) -> tuple[Path, Path]:
             )
         )
 
+    charge_item_flag = 0 if standalone_skill_only else 1
     abilities = [
         (
             1,
@@ -548,13 +578,13 @@ def _build_warglaive(work: Path) -> tuple[Path, Path]:
                 _string("aart", WARGLAIVE_ICON),
                 _string("arar", WARGLAIVE_ICON),
                 _string("ahky", "C"),
-                _string("aani", "attack slam"),
-                _integer("aite", 1),
+                _string("aani", "attack"),
+                _integer("aite", charge_item_flag),
                 _integer("aher", 0),
                 _integer("alev", 1),
                 _real("Ncl1", 0.0, level=1, column=1),
                 _integer("Ncl2", 2, level=1, column=2),
-                _integer("Ncl3", 3, level=1, column=3),
+                _integer("Ncl3", 1, level=1, column=3),
                 _real("Ncl4", 0.0, level=1, column=4),
                 _integer("Ncl5", 0, level=1, column=5),
                 _string(
@@ -565,7 +595,7 @@ def _build_warglaive(work: Path) -> tuple[Path, Path]:
                 ),
                 _real("aran", 100000.0, level=1),
                 _real("aare", 150.0, level=1),
-                _real("acdn", 16.0, level=1),
+                _real("acdn", 5.0, level=1),
                 _integer("amcs", 70, level=1),
                 _string("acat", ""),
             ),
@@ -597,10 +627,140 @@ def _build_warglaive(work: Path) -> tuple[Path, Path]:
             "A117",
             tuple(stack_attack),
         ),
+        (
+            1,
+            "AOws",
+            WARGLAIVE_STUN_ABILITY,
+            (
+                _string("anam", "雷霆冲锋眩晕"),
+                _string("atp1", "雷霆冲锋眩晕", level=1),
+                _string("aub1", "", level=1),
+                _string("aart", ""),
+                _string("arar", ""),
+                _integer("aite", 0),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _string(
+                    "atar",
+                    "ground,air,enemy,neutral,vulnerable",
+                    level=1,
+                ),
+                _real("aare", 10.0, level=1),
+                _real("Wrs1", 0.0, level=1, column=1),
+                _real("adur", 5.0, level=1),
+                _real("ahdu", 5.0, level=1),
+                _real("acdn", 0.0, level=1),
+                _integer("amcs", 0, level=1),
+                _string("acat", "", level=1),
+                _string("aeat", "", level=1),
+                _string("amat", "", level=1),
+                _string("ahky", ""),
+                _string("arhk", ""),
+            ),
+        ),
+        (
+            1,
+            "AOae",
+            WARGLAIVE_TRUE_MAN_SPEED,
+            (
+                _string("anam", "雷霆万钧·真男人"),
+                _string("atp1", "雷霆万钧·真男人", level=1),
+                _string("aub1", "攻击速度+200%。", level=1),
+                _string("aart", TRUE_MAN_ICON),
+                _string("arar", TRUE_MAN_ICON),
+                _integer("aite", 0),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _real("aare", 1.0, level=1),
+                _real("Oae1", 0.0, level=1, column=1),
+                _real("Oae2", 2.0, level=1, column=2),
+                _string("atar", "self", level=1),
+                _string("abuf", WARGLAIVE_TRUE_MAN_BUFF, level=1),
+            ),
+        ),
+        (
+            1,
+            "Amim",
+            WARGLAIVE_TRUE_MAN_IMMUNITY,
+            (
+                _string("anam", "雷霆万钧·法术免疫"),
+                _string("atp1", "雷霆万钧·法术免疫", level=1),
+                _string("aub1", "法术免疫。", level=1),
+                _integer("aite", 0),
+                _integer("aher", 0),
+                _integer("alev", 1),
+            ),
+        ),
+        (
+            1,
+            "Aspb",
+            WARGLAIVE_TRUE_MAN_BOOK,
+            (
+                _string("anam", "真男人"),
+                _string("atp1", "真男人", level=1),
+                _string("aub1", "攻击速度+200%，法术免疫。", level=1),
+                _integer("aite", 0),
+                _integer("aher", 0),
+                _integer("alev", 1),
+                _string(
+                    "spb1",
+                    WARGLAIVE_TRUE_MAN_SPEED + "," + WARGLAIVE_TRUE_MAN_IMMUNITY,
+                    level=1,
+                    column=1,
+                ),
+                _string("spb5", "spellbook", level=1, column=5),
+                _integer("spb3", 2, level=1, column=3),
+                _integer("spb4", 2, level=1, column=4),
+            ),
+        ),
+    ]
+    if standalone_skill_only:
+        abilities = [
+            entry
+            for entry in abilities
+            if entry[2] not in ("A110", "A111")
+        ]
+    buffs = [
+        (
+            1,
+            "BOae",
+            WARGLAIVE_TRUE_MAN_BUFF,
+            (
+                _string("fnam", "真男人"),
+                _string("ftip", "真男人"),
+                _string("fube", "攻击速度+200%，法术免疫。"),
+                _string("fart", TRUE_MAN_ICON),
+            ),
+        ),
     ]
     _write_entries(item_path, "w3t", [item])
     _write_entries(ability_path, "w3a", abilities)
-    return item_path, ability_path
+    _write_entries(buff_path, "w3h", buffs)
+    return item_path, ability_path, buff_path
+
+
+def _build_warglaive_stun_dummy(
+    work: Path,
+    wing_w3u: Path,
+) -> Path:
+    version, entries = ITEM.read_objects_from_path(wing_w3u, "w3u")
+    dummy_entries = [
+        entry
+        for entry in entries
+        if entry[2].replace("\0", "") == WARGLAIVE_STUN_DUMMY
+    ]
+    if len(dummy_entries) != 1:
+        raise RuntimeError(
+            "classic Warglaive stun dummy object is missing"
+        )
+    output = work / "warglaive_dummy.w3u"
+    _write_entries(
+        output,
+        "w3u",
+        dummy_entries,
+        version=version,
+    )
+    return output
 
 
 def _talent_entry_list() -> tuple[list[dict], list[dict]]:
@@ -787,7 +947,15 @@ def build_bundle(
     include_warglaive: bool = True,
     include_terminals: bool = True,
     include_shops: bool = True,
+    standalone_warglaive_skill: bool = False,
 ) -> ClassicBundle:
+    if standalone_warglaive_skill:
+        include_wings = False
+        include_hand = False
+        include_frostmourne = False
+        include_warglaive = True
+        include_terminals = False
+        include_shops = False
     if include_shops and not include_wings:
         raise RuntimeError(
             "classic item shops require the four-wing artifact category"
@@ -826,7 +994,10 @@ def build_bundle(
     )
 
     frost_item, frost_ability = _build_frostmourne(work)
-    warglaive_item, warglaive_ability = _build_warglaive(work)
+    warglaive_item, warglaive_ability, warglaive_buff = _build_warglaive(
+        work,
+        standalone_skill_only=standalone_warglaive_skill,
+    )
     object_inputs: dict[str, list[Path]] = {
         "w3a": [],
         "w3t": [],
@@ -848,8 +1019,19 @@ def build_bundle(
         object_inputs["w3a"].append(frost_ability)
         object_inputs["w3u"].append(wing_dir / "wing.w3u")
     if include_warglaive:
-        object_inputs["w3t"].append(warglaive_item)
+        if not standalone_warglaive_skill:
+            object_inputs["w3t"].append(warglaive_item)
         object_inputs["w3a"].append(warglaive_ability)
+        object_inputs["w3h"].append(warglaive_buff)
+        if standalone_warglaive_skill:
+            object_inputs["w3u"].append(
+                _build_warglaive_stun_dummy(
+                    work,
+                    wing_dir / "wing.w3u",
+                )
+            )
+        elif not include_wings and not include_frostmourne:
+            object_inputs["w3u"].append(wing_dir / "wing.w3u")
     if include_terminals:
         terminal = _build_terminal_objects(work, source)
         for extension, path in terminal.items():
@@ -910,6 +1092,19 @@ def build_bundle(
         if impact_internal not in asset_internals:
             assets.append((impact, impact_internal))
             asset_internals.add(impact_internal)
+        charge_effect_dir = (
+            ROOT / "tools" / "alas-classic" / "assets" / "warglaive"
+        )
+        for filename, internal in WARGLAIVE_CHARGE_EFFECT_ASSETS:
+            if internal in asset_internals:
+                continue
+            asset = charge_effect_dir / filename
+            if not asset.is_file():
+                raise RuntimeError(
+                    "classic charge effect asset missing: " + str(asset)
+                )
+            assets.append((asset, internal))
+            asset_internals.add(internal)
     if include_frostmourne:
         for filename, internal in ITEM.FR_ASSETS:
             path = HEROES / "frostmourne" / "assets" / filename
@@ -986,6 +1181,7 @@ def build_bundle(
         assets=tuple(assets),
         item_names=item_names,
         skill_names=skill_names,
+        standalone_warglaive_skill=standalone_warglaive_skill,
     )
 
 
@@ -1008,7 +1204,7 @@ def _check_no_duplicate_ids(path: Path, extension: str) -> None:
 
 
 def validate_generated_bundle(bundle: ClassicBundle) -> None:
-    if not bundle.item_names:
+    if not bundle.item_names and not bundle.standalone_warglaive_skill:
         raise RuntimeError("generated artifact bundle contains no items")
     script = bundle.script_dir / "f.j"
     text = script.read_text(encoding="utf-8")
@@ -1023,9 +1219,110 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
         "function AC_SyncEngineeringAuthorization",
         "function AC_OnWarglaiveAttack",
         "function AC_OnWarglaiveCharge",
+        "function AC_WarglaiveBreakTreesOnPath",
+        "function AC_WarglaiveStunVictim",
+        "function AC_WarglaiveApplyTrueMan",
+        "function AC_WGL_InitTreeTypes",
+        "function AC_WGL_InitBuildingTypes",
+        "function AC_WGL_LoadTreeBlocks",
+        "function AC_WGL_OnConfigCommand",
+        "// BEGIN PORTED REFORGED ROUTE TASKS",
+        "// END PORTED REFORGED ROUTE TASKS",
+        "function AC_RT_Init takes",
+        "function AC_RT_InitBuildingFootprints takes",
+        "function AC_RT_UpdateChargeFacing takes",
+        "function AC_RT_MarkBuildingGridCell takes",
+        "function AC_RT_BuildingCellBlocked takes",
+        "set AC_RT_PERF_EFFECTIVE_LEVEL = AC_RT_PERF_LEVEL_HIGH",
+        "set AC_RT_PERF_ACTIVE_SLICE_NODES = "
+        "AC_RT_PERF_HIGH_SLICE_NODES",
+        "set AC_RT_PERF_MODES[i] = AC_RT_PERF_MODE_HIGH",
+        "set AC_RT_BUILDING_BLOCK_GRID_0[slot] = "
+        "AC_RT_BUILDING_GRID_STAMP",
+        "set AC_RT_BUILDING_BLOCK_GRID_7[slot] = "
+        "AC_RT_BUILDING_GRID_STAMP",
+        "return AC_RT_BUILDING_BLOCK_GRID_0[slot] == "
+        "AC_RT_BUILDING_GRID_STAMP",
+        "return AC_RT_BUILDING_BLOCK_GRID_7[slot] == "
+        "AC_RT_BUILDING_GRID_STAMP",
+        "function AC_RT_SafeStraightFallbackDistance takes",
+        "if IsTerrainPathable(x, y, PATHING_TYPE_WALKABILITY) "
+        "or AC_RT_BuildingPointBlocked(x, y) then",
+        "set fallbackDistance = AC_RT_SafeStraightFallbackDistance("
+        "startX, startY, angle, fallbackDistance)",
+        "if AC_RT_ASTAR_STATUS == 0 and "
+        "AC_RT_ASTAR_EXPLORED > 0 and stage < 2 then",
+        "set AC_RT_BUILDING_FOOTPRINT_PATTERN_COUNT = 29",
+        "set AC_RT_BUILDING_FOOTPRINT_ROWS[22] = 252",
+        "call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, "
+        "'ncbd', 0, 22)",
+        "function AC_RT_OnChargePoint takes",
+        "function AC_RT_RouteJobEnqueue takes",
+        "function AC_RT_RouteJobTick takes",
+        "function AC_RT_RouteFinalizeJob takes",
+        "function AC_RT_RouteStage2Start takes",
+        "function AC_RT_ChargePlanWatchdog takes",
+        "function AC_RT_PathFrontierPlan takes",
+        "function AC_RT_AStarUseReachableFallback takes",
+        "function AC_RT_RoutePrepareBestPartialFallback takes",
+        "call AC_RT_Init()",
+        "call AC_RT_OnChargePoint("
+        "GetTriggerUnit(), GetSpellTargetX(), GetSpellTargetY(), false)",
+        "call AC_RT_RouteJobEnqueue(t)",
+        "call AC_RT_UpdateChargeFacing(caster, movementAngle)",
+        "return AC_WGL_UsesTreeBreaking(u)",
+        "return AC_WGL_IsTreeType(typeId)",
+        "return AC_RT_CHARGE_COOLDOWN",
+        "call AC_WarglaiveStunVictim(caster, victim)",
+        "call AC_WarglaiveAddStack(u)",
+        "call AC_WarglaiveApplyTrueMan(caster)",
+        "call DestroyEffect(chargeEffect)",
     ):
         if token not in text:
             raise RuntimeError("classic artifact runtime missing: " + token)
+    globals_text = script.with_name("g.j").read_text(encoding="utf-8")
+    if "integer array AC_RT_BUILDING_BLOCK_GRID_0" not in globals_text:
+        raise RuntimeError(
+            "classic route globals missing chunked building grid arrays"
+        )
+    for distance_contract in (
+        "real AC_RT_CHARGE_MAX_DISTANCE = 1200.0",
+        "real AC_RT_CHARGE_PLANNING_DISTANCE = 1200.0",
+        "real AC_WGL_CHARGE_MAX_DISTANCE = 1200.0",
+    ):
+        if distance_contract not in globals_text:
+            raise RuntimeError(
+                "classic Warglaive charge distance contract is not 1200"
+            )
+    if "integer array AC_RT_BUILDING_BLOCK_GRID\n" in globals_text:
+        raise RuntimeError(
+            "classic route globals still use bounded building grid array"
+        )
+    for deadline in (
+        "real AC_RT_CHARGE_PLAN_SOFT_DEADLINE = 0.70",
+        "real AC_RT_CHARGE_PLAN_MID_DEADLINE = 1.00",
+        "real AC_RT_CHARGE_PLAN_WATCHDOG_DELAY = 1.30",
+    ):
+        if deadline not in globals_text:
+            raise RuntimeError(
+                "classic route planning deadline is not configured"
+            )
+    ported_begin = text.index(
+        "// BEGIN PORTED REFORGED ROUTE TASKS"
+    )
+    ported_end = text.index(
+        "// END PORTED REFORGED ROUTE TASKS",
+        ported_begin,
+    )
+    ported_runtime = text[ported_begin:ported_end]
+    leaked_namespace = re.search(
+        r"(?<![A-Za-z0-9_])WGL_",
+        ported_runtime,
+    )
+    if leaked_namespace is not None:
+        raise RuntimeError(
+            "classic route runtime contains a Reforged WGL_ symbol"
+        )
     for forbidden in (
         "Blz",
         "ConvertLoadoutSlot",
@@ -1038,6 +1335,45 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
                 "classic artifact runtime contains forbidden API: "
                 + forbidden
             )
+    if 'call AC_ShowTimedEffect("StormfallRed.mdx", x, y, 0.55)' in text:
+        raise RuntimeError(
+            "classic Warglaive charge still creates per-tick lightning"
+        )
+    if "if not IsUnitPaused(caster)" in text:
+        raise RuntimeError(
+            "classic Warglaive charge still trusts engine pause state"
+        )
+    charge_tick_start = text.index("function AC_RT_ChargeTick takes")
+    charge_tick_end = text.index(
+        "function AC_RT_BeginChargeMove takes",
+        charge_tick_start,
+    )
+    if (
+        "call SetUnitFacing(caster, movementAngle * bj_RADTODEG)"
+        in text[charge_tick_start:charge_tick_end]
+    ):
+        raise RuntimeError(
+            "classic Warglaive charge still resets animation every tick"
+        )
+    if (
+        "AC_RT_BUILDING_BLOCK_GRID_0[slot]" not in text
+        or "AC_RT_BUILDING_BLOCK_GRID_7[slot]" not in text
+    ):
+        raise RuntimeError(
+            "classic Warglaive runtime did not preserve chunked "
+            "building grid access"
+        )
+    expected_assets = {
+        internal
+        for _filename, internal in WARGLAIVE_CHARGE_EFFECT_ASSETS
+    }
+    available_assets = {internal for _path, internal in bundle.assets}
+    missing_assets = sorted(expected_assets - available_assets)
+    if missing_assets:
+        raise RuntimeError(
+            "classic Warglaive charge effect assets are missing: "
+            + ", ".join(missing_assets)
+        )
     ability_file = bundle.object_files.get("w3a")
     if ability_file is not None:
         _version, entries = ITEM.read_objects_from_path(
@@ -1075,10 +1411,21 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
                 "classic wing ability copy is invalid:\n"
                 + "\n".join(failures)
             )
-    failures = _classic_warglaive_object_failures(
-        bundle.object_files.get("w3t"),
-        ability_file,
-    )
+    if bundle.standalone_warglaive_skill:
+        failures = _classic_standalone_warglaive_skill_failures(
+            ability_file,
+            bundle.object_files.get("w3h"),
+        )
+        if bundle.skill_names.get("A113") != "雷霆冲锋":
+            failures.append(
+                "standalone A113 is not registered as 雷霆冲锋"
+            )
+    else:
+        failures = _classic_warglaive_object_failures(
+            bundle.object_files.get("w3t"),
+            ability_file,
+            bundle.object_files.get("w3h"),
+        )
     if failures:
         raise RuntimeError(
             "classic Warglaive objects are invalid:\n"
@@ -1102,9 +1449,92 @@ def _object_fields(path: Path, extension: str) -> dict[str, dict]:
     return result
 
 
+def _classic_standalone_warglaive_skill_failures(
+    ability_file: Path | None,
+    buff_file: Path | None,
+) -> list[str]:
+    if ability_file is None:
+        return ["standalone Warglaive skill abilities are missing"]
+    _version, entries = ITEM.read_objects_from_path(
+        ability_file,
+        "w3a",
+    )
+    by_id = {
+        entry[2].replace("\0", ""): entry
+        for entry in entries
+        if entry[2].replace("\0", "")
+    }
+    failures: list[str] = []
+    expected_bases = {
+        "A113": "ANcl",
+        "A116": "Aspb",
+        "A117": "AIat",
+        WARGLAIVE_STUN_ABILITY: "AOws",
+        WARGLAIVE_TRUE_MAN_BOOK: "Aspb",
+        WARGLAIVE_TRUE_MAN_SPEED: "AOae",
+        WARGLAIVE_TRUE_MAN_IMMUNITY: "Amim",
+    }
+    for ident, expected in expected_bases.items():
+        entry = by_id.get(ident)
+        if entry is None:
+            failures.append(ident + " is missing")
+        elif entry[1].strip("\0") != expected:
+            failures.append(
+                "%s base is %s, expected %s"
+                % (ident, entry[1].strip("\0"), expected)
+            )
+    for ident in ("A110", "A111"):
+        if ident in by_id:
+            failures.append(
+                "standalone Warglaive skill contains item passive " + ident
+            )
+    if failures:
+        return failures
+    fields = {
+        ident: {mod[0]: mod[4] for mod in by_id[ident][3]}
+        for ident in expected_bases
+    }
+    charge = fields["A113"]
+    expected_charge = {
+        "anam": "雷霆冲锋".encode("utf-8"),
+        "aart": WARGLAIVE_ICON.encode("utf-8"),
+        "arar": WARGLAIVE_ICON.encode("utf-8"),
+        "aani": b"attack",
+        "aite": 0,
+        "Ncl2": 2,
+        "Ncl3": 1,
+        "Ncl6": b"warglaivecharge",
+        "acdn": 5.0,
+        "amcs": 70,
+    }
+    for field_id, expected in expected_charge.items():
+        if charge.get(field_id) != expected:
+            failures.append(
+                "A113.%s is %r, expected %r"
+                % (field_id, charge.get(field_id), expected)
+            )
+    speed = fields[WARGLAIVE_TRUE_MAN_SPEED]
+    for field_id in ("aart", "arar"):
+        if speed.get(field_id) != TRUE_MAN_ICON.encode("utf-8"):
+            failures.append(
+                "true-man ability %s is not the Avatar icon" % field_id
+            )
+    if buff_file is None:
+        failures.append("standalone true-man buff is missing")
+        return failures
+    buffs = _object_fields(buff_file, "w3h")
+    buff = buffs.get(WARGLAIVE_TRUE_MAN_BUFF)
+    if buff is None:
+        failures.append("standalone true-man buff object is missing")
+    elif buff.get("fart") != TRUE_MAN_ICON.encode("utf-8"):
+        failures.append("true-man buff does not use the Avatar icon")
+    return failures
+
+
 def _classic_warglaive_object_failures(
     item_file: Path | None,
     ability_file: Path | None,
+    buff_file: Path | None = None,
 ) -> list[str]:
     if item_file is None:
         return []
@@ -1141,6 +1571,10 @@ def _classic_warglaive_object_failures(
         "A113": "ANcl",
         "A116": "Aspb",
         "A117": "AIat",
+        WARGLAIVE_STUN_ABILITY: "AOws",
+        WARGLAIVE_TRUE_MAN_BOOK: "Aspb",
+        WARGLAIVE_TRUE_MAN_SPEED: "AOae",
+        WARGLAIVE_TRUE_MAN_IMMUNITY: "Amim",
     }
     for ident, expected in expected_bases.items():
         entry = entries_by_id.get(ident)
@@ -1164,9 +1598,9 @@ def _classic_warglaive_object_failures(
     charge = fields["A113"]
     for field_id, expected in {
         "Ncl2": 2,
-        "Ncl3": 3,
+        "Ncl3": 1,
         "Ncl6": b"warglaivecharge",
-        "acdn": 16.0,
+        "acdn": 5.0,
         "amcs": 70,
         "aite": 1,
     }.items():
@@ -1175,6 +1609,40 @@ def _classic_warglaive_object_failures(
                 "A113.%s is %r, expected %r"
                 % (field_id, charge.get(field_id), expected)
             )
+    if charge.get("aub1") != WARGLAIVE_CHARGE_DESCRIPTION.encode("utf-8"):
+        failures.append("A113 tooltip does not match the classic charge contract")
+    for field_id in ("utub", "ides"):
+        tooltip = item.get(field_id)
+        if not isinstance(tooltip, bytes):
+            failures.append("I106.%s is missing" % field_id)
+            continue
+        text = tooltip.decode("utf-8", "replace")
+        if WARGLAIVE_CHARGE_DESCRIPTION not in text:
+            failures.append(
+                "I106.%s is missing the classic charge contract" % field_id
+            )
+        if any(token in text for token in ("\r", "\n", "\\n")):
+            failures.append("I106.%s contains raw line-break text" % field_id)
+        color_count = len(re.findall(r"\|c[0-9a-fA-F]{8}", text))
+        if color_count != text.count("|r"):
+            failures.append("I106.%s has unbalanced color tags" % field_id)
+        for token in (" +", "+ ", " -", "- ", " ×", "× "):
+            if token in text:
+                failures.append(
+                    "I106.%s has forbidden spacing around a number" % field_id
+                )
+                break
+    if any(
+        token in WARGLAIVE_CHARGE_DESCRIPTION
+        for token in ("\r", "\n", "\\n", "|n")
+    ):
+        failures.append("A113 tooltip contains a forbidden line break")
+    for token in (" +", "+ ", " -", "- ", " ×", "× "):
+        if token in WARGLAIVE_CHARGE_DESCRIPTION:
+            failures.append(
+                "A113 tooltip has forbidden spacing around a number"
+            )
+            break
     book = fields["A116"]
     if book.get("spb1") != b"A117":
         failures.append("A116 does not contain only A117")
@@ -1193,6 +1661,64 @@ def _classic_warglaive_object_failures(
     }
     if attack_levels != expected_attack_levels:
         failures.append("A117 stack attack growth is incorrect")
+    stun = fields[WARGLAIVE_STUN_ABILITY]
+    for field_id, expected in {
+        "aare": 10.0,
+        "Wrs1": 0.0,
+        "adur": 5.0,
+        "ahdu": 5.0,
+        "acdn": 0.0,
+        "amcs": 0,
+        "aite": 0,
+    }.items():
+        if stun.get(field_id) != expected:
+            failures.append(
+                "%s.%s is %r, expected %r"
+                % (
+                    WARGLAIVE_STUN_ABILITY,
+                    field_id,
+                    stun.get(field_id),
+                    expected,
+                )
+            )
+    speed = fields[WARGLAIVE_TRUE_MAN_SPEED]
+    if speed.get("Oae1") != 0.0 or speed.get("Oae2") != 2.0:
+        failures.append("true-man endurance aura is not +200% attack speed")
+    if speed.get("abuf") != WARGLAIVE_TRUE_MAN_BUFF.encode("ascii"):
+        failures.append("true-man endurance aura has the wrong buff")
+    for field_id in ("aart", "arar"):
+        if speed.get(field_id) != TRUE_MAN_ICON.encode("utf-8"):
+            failures.append(
+                "true-man ability %s is not the Avatar icon" % field_id
+            )
+    true_man_book = fields[WARGLAIVE_TRUE_MAN_BOOK]
+    expected_children = (
+        WARGLAIVE_TRUE_MAN_SPEED + "," + WARGLAIVE_TRUE_MAN_IMMUNITY
+    ).encode("ascii")
+    if true_man_book.get("spb1") != expected_children:
+        failures.append("true-man spellbook children are incorrect")
+    if true_man_book.get("spb3") != 2 or true_man_book.get("spb4") != 2:
+        failures.append("true-man spellbook min/max is not 2")
+    if buff_file is None:
+        failures.append("Warglaive true-man buff is missing")
+    else:
+        buffs = _object_fields(buff_file, "w3h")
+        buff = buffs.get(WARGLAIVE_TRUE_MAN_BUFF)
+        if buff is None:
+            failures.append("Warglaive true-man buff object is missing")
+        else:
+            for field_id, expected in {
+                "fnam": "真男人".encode("utf-8"),
+                "ftip": "真男人".encode("utf-8"),
+                "fube": "攻击速度+200%，法术免疫。".encode("utf-8"),
+            }.items():
+                if buff.get(field_id) != expected:
+                    failures.append(
+                        "%s.%s is not synchronized"
+                        % (WARGLAIVE_TRUE_MAN_BUFF, field_id)
+                    )
+            if buff.get("fart") != TRUE_MAN_ICON.encode("utf-8"):
+                failures.append("true-man buff does not use the Avatar icon")
     return failures
 
 

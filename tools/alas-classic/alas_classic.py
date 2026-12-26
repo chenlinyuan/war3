@@ -35,16 +35,18 @@ def run_cli(args: argparse.Namespace) -> int:
         if args.work
         else _default_work(source)
     )
+    standalone = bool(getattr(args, "warglaive_skill_only", False))
     report = build(
         source,
         output,
         work,
-        include_wings=not args.no_wings,
-        include_hand=not args.no_hand,
-        include_frostmourne=not args.no_frostmourne,
-        include_warglaive=not args.no_warglaive,
-        include_terminals=not args.no_terminals,
-        include_shops=not args.no_shops,
+        include_wings=not args.no_wings and not standalone,
+        include_hand=not args.no_hand and not standalone,
+        include_frostmourne=not args.no_frostmourne and not standalone,
+        include_warglaive=standalone or not args.no_warglaive,
+        include_terminals=not args.no_terminals and not standalone,
+        include_shops=not args.no_shops and not standalone,
+        standalone_warglaive_skill=standalone,
         run_doctor=not args.no_doctor,
     )
     print("ALAS Classic", APP_VERSION)
@@ -77,6 +79,7 @@ def run_gui() -> int:
     hand_var = tk.BooleanVar(value=True)
     frost_var = tk.BooleanVar(value=True)
     warglaive_var = tk.BooleanVar(value=True)
+    warglaive_skill_var = tk.BooleanVar(value=False)
     terminal_var = tk.BooleanVar(value=True)
     shops_var = tk.BooleanVar(value=True)
     doctor_var = tk.BooleanVar(value=True)
@@ -188,6 +191,11 @@ def run_gui() -> int:
         text="运行 Map Doctor 1.27",
         variable=doctor_var,
     ).grid(row=2, column=0, sticky="w", pady=(8, 0))
+    ttk.Checkbutton(
+        options,
+        text="仅移植雷霆冲锋技能（忽略其他选项）",
+        variable=warglaive_skill_var,
+    ).grid(row=2, column=1, sticky="w", padx=24, pady=(8, 0))
 
     ttk.Label(
         frame,
@@ -239,7 +247,8 @@ def run_gui() -> int:
         if not source_var.get() or not output_var.get():
             messagebox.showwarning("ALAS Classic", "请选择源地图和输出路径。")
             return
-        if shops_var.get() and not wings_var.get():
+        standalone = warglaive_skill_var.get()
+        if not standalone and shops_var.get() and not wings_var.get():
             messagebox.showwarning(
                 "ALAS Classic",
                 "宝库包含四翼合成配方，请同时启用四翼。",
@@ -259,12 +268,13 @@ def run_gui() -> int:
                     source,
                     output,
                     _default_work(source),
-                    include_wings=wings_var.get(),
-                    include_hand=hand_var.get(),
-                    include_frostmourne=frost_var.get(),
-                    include_warglaive=warglaive_var.get(),
-                    include_terminals=terminal_var.get(),
-                    include_shops=shops_var.get(),
+                    include_wings=wings_var.get() and not standalone,
+                    include_hand=hand_var.get() and not standalone,
+                    include_frostmourne=frost_var.get() and not standalone,
+                    include_warglaive=standalone or warglaive_var.get(),
+                    include_terminals=terminal_var.get() and not standalone,
+                    include_shops=shops_var.get() and not standalone,
+                    standalone_warglaive_skill=standalone,
                     run_doctor=doctor_var.get(),
                 )
                 events.put((
@@ -296,6 +306,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-hand", action="store_true")
     parser.add_argument("--no-frostmourne", action="store_true")
     parser.add_argument("--no-warglaive", action="store_true")
+    parser.add_argument("--warglaive-skill-only", action="store_true")
     parser.add_argument("--no-terminals", action="store_true")
     parser.add_argument("--no-shops", action="store_true")
     parser.add_argument("--no-doctor", action="store_true")
@@ -305,6 +316,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.warglaive_skill_only and args.no_warglaive:
+        parser.error("--warglaive-skill-only conflicts with --no-warglaive")
     if args.cli:
         if not args.source:
             parser.error("--cli requires --source")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,31 @@ import port_wings as WINGS  # noqa: E402
 
 
 SOURCE = ROOT / "maps" / "TwistedMeadows" / "(4)TwistedMeadows.w3x"
+
+
+def mdx_with_sequences(*entries: object) -> bytes:
+    records = []
+    for entry in entries:
+        if isinstance(entry, str):
+            name = entry
+            duration_ms = 1000
+            non_looping = True
+        else:
+            name, duration_ms, non_looping = entry
+        encoded = name.encode("latin1")
+        record = bytearray(
+            encoded + b"\0" * (80 - len(encoded)) + b"\0" * 52
+        )
+        struct.pack_into("<II", record, 80, 0, int(duration_ms))
+        struct.pack_into(
+            "<I",
+            record,
+            92,
+            1 if non_looping else 0,
+        )
+        records.append(bytes(record))
+    body = b"".join(records)
+    return b"MDLXSEQS" + struct.pack("<I", len(body)) + body
 
 
 def fields(path: Path, extension: str, ident: str) -> dict:
@@ -271,6 +297,86 @@ class ClassicArtifactTests(unittest.TestCase):
                 "set AC_WGL_BUILDING_HEIGHTS[%d] = 4" % hhou_index,
                 script,
             )
+            dummy_map = dict(
+                re.findall(
+                    r"call SaveInteger\(AC_RT_DUMMY_HT, "
+                    r"'([^']+)', 0, '([^']+)'\)",
+                    script,
+                )
+            )
+            self.assertGreaterEqual(len(dummy_map), 80)
+            self.assertIn("Hmkg", dummy_map)
+            animations = dict(
+                re.findall(
+                    r'call SaveStr\(AC_RT_DUMMY_HT, '
+                    r'\'([^\']+)\', 2, "([^"]+)"\)',
+                    script,
+                )
+            )
+            for hero_id, dummy_id in dummy_map.items():
+                unit_fields = fields(
+                    bundle.object_files["w3u"],
+                    "w3u",
+                    dummy_id,
+                )
+                self.assertIn(b"Aloc", unit_fields["uabi"])
+                self.assertIn(b"Avul", unit_fields["uabi"])
+                self.assertEqual(unit_fields.get("umvt"), b"hover")
+                animation = animations[hero_id]
+                self.assertNotEqual(animation, "walk")
+                self.assertTrue(
+                    animation.startswith("spell")
+                    or animation.startswith("attack slam")
+                    or animation.startswith("attack splash"),
+                    animation,
+                )
+            self.assertIn("n100", {
+                entry[2].replace("\0", "")
+                for entry in ITEM.read_objects_from_path(
+                    bundle.object_files["w3u"],
+                    "w3u",
+                )[1]
+            })
+
+    def test_classic_charge_animation_prefers_spell_then_attack(
+        self,
+    ) -> None:
+        self.assertEqual(
+            BUILD._classic_charge_animation_from_mdx(
+                mdx_with_sequences(
+                    ("walk", 800, False),
+                    ("spell", 1200, True),
+                    ("attack slam", 1000, True),
+                )
+            ),
+            "spell",
+        )
+        self.assertEqual(
+            BUILD._classic_charge_animation_from_mdx(
+                mdx_with_sequences(
+                    ("walk", 800, False),
+                    ("attack splash", 1000, True),
+                )
+            ),
+            "attack splash",
+        )
+        self.assertEqual(
+            BUILD._classic_charge_animation_from_mdx(
+                mdx_with_sequences(("walk", 800, False))
+            ),
+            "attack slam",
+        )
+        self.assertEqual(
+            BUILD._classic_charge_animation_from_mdx(
+                mdx_with_sequences(
+                    ("spell", 1200, True),
+                    ("spell alternate", 900, True),
+                    ("attack slam", 1000, True),
+                ),
+                True,
+            ),
+            "spell alternate",
+        )
 
     def test_warglaive_only_bundle_keeps_stun_dummy(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
@@ -918,10 +1024,16 @@ class ClassicArtifactTests(unittest.TestCase):
             "function AC_RT_RestoreChargeStandAnimation takes",
         )
         self.assertIn(
-            "call SetUnitTimeScale(caster, AC_RT_CHARGE_WALK_TIME_SCALE)",
+            "call SetUnitTimeScale(caster, 1.0)",
             cast_animation,
         )
-        self.assertIn('call SetUnitAnimation(caster, "walk")', cast_animation)
+        self.assertIn(
+            "call SetUnitAnimation(caster, "
+            "AC_RT_ChargeAnimationName(caster))",
+            cast_animation,
+        )
+        self.assertNotIn('"walk"', cast_animation)
+        self.assertNotIn("QueueUnitAnimation", cast_animation)
         facing_update = section(
             "function AC_RT_UpdateChargeFacing takes",
             "function AC_RT_RestoreChargeStandAnimation takes",
@@ -931,23 +1043,62 @@ class ClassicArtifactTests(unittest.TestCase):
             facing_update,
         )
         self.assertIn(
+            "call SetUnitFacingTimed(caster, "
+            "facingAngle * bj_RADTODEG, 0.0)",
+            facing_update,
+        )
+        self.assertNotIn(
             "call SetUnitFacing(caster, facingAngle * bj_RADTODEG)",
             facing_update,
         )
-        self.assertIn(
-            "call AC_RT_PlayChargeCastAnimation(caster)",
-            facing_update,
-        )
+        self.assertNotIn("PlayChargeCastAnimation", facing_update)
         phantom = section(
             "function AC_RT_UsesPhantom takes",
             "function AC_RT_FadeTick takes",
         )
-        self.assertIn("return false", phantom)
+        self.assertIn(
+            "return AC_RT_PHANTOM_ENABLED[playerId]",
+            phantom,
+        )
         afterimage = section(
             "function AC_RT_CreateAfterimage takes",
             "function AC_RT_UsesAlternateAnimations takes",
         )
-        self.assertIn("return", afterimage)
+        self.assertIn(
+            "set trailUnit = CreateUnit(GetOwningPlayer(u), dummyType, "
+            "spawnX, spawnY, facing * bj_RADTODEG)",
+            afterimage,
+        )
+        self.assertIn(
+            "call SetUnitVertexColor(trailUnit, 255, 255, 255, 180)",
+            afterimage,
+        )
+        self.assertIn(
+            "call SetUnitFacingTimed(trailUnit, "
+            "facing * bj_RADTODEG, 0.0)",
+            afterimage,
+        )
+        self.assertIn(
+            "call TimerStart(AC_RT_FADE_TIMER, 0.04, true, "
+            "function AC_RT_FadeTick)",
+            afterimage,
+        )
+        self.assertNotIn("Blz", afterimage)
+        self.assertIn(
+            "function AC_RT_InitDummyTable takes nothing returns nothing",
+            runtime,
+        )
+        self.assertIn("call AC_RT_InitDummyTable()", runtime)
+        self.assertEqual(
+            runtime.count(
+                "call AC_RT_PlayChargeCastAnimation(caster)"
+            ),
+            1,
+        )
+        self.assertNotIn(
+            "AC_RT_CHARGE_WALK_TIME_SCALE",
+            globals_text,
+        )
         agility = section(
             "function AC_RT_ApplyAgilityFinish takes",
             "function AC_RT_DealChargeDamage takes",
@@ -1083,6 +1234,37 @@ class ClassicArtifactTests(unittest.TestCase):
             "call SetUnitFacing(caster, movementAngle * bj_RADTODEG)",
             charge_tick,
         )
+        self.assertNotIn(
+            "call SetUnitFacingTimed(caster, "
+            "movementAngle * bj_RADTODEG, 0.0)",
+            charge_tick,
+        )
+        complete_plan = runtime[
+            runtime.index("function AC_RT_CompleteChargePlan takes"):
+            runtime.index("function AC_RT_RouteJobDiscard takes")
+        ]
+        self.assertNotIn(
+            "call SetUnitFacing(caster, "
+            "initialFacingAngle * bj_RADTODEG)",
+            complete_plan,
+        )
+        self.assertIn(
+            "call SetUnitFacingTimed(caster, "
+            "initialFacingAngle * bj_RADTODEG, 0.0)",
+            complete_plan,
+        )
+        pause_index = complete_plan.index(
+            "call PauseUnit(caster, false)"
+        )
+        stop_index = complete_plan.index(
+            "call AC_RT_IssueChargeInternalStop(caster)"
+        )
+        facing_index = complete_plan.index(
+            "call SetUnitFacingTimed(caster, "
+            "initialFacingAngle * bj_RADTODEG, 0.0)"
+        )
+        self.assertLess(pause_index, stop_index)
+        self.assertLess(stop_index, facing_index)
         self.assertIn(
             "if treeBreaking then\n"
             "            call AC_RT_BreakTreesOnPath("

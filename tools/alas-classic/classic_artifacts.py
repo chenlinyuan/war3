@@ -1230,7 +1230,19 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
         "// END PORTED REFORGED ROUTE TASKS",
         "function AC_RT_Init takes",
         "function AC_RT_InitBuildingFootprints takes",
+        "function AC_RT_InitDummyTable takes",
+        "call AC_RT_InitDummyTable()",
         "function AC_RT_UpdateChargeFacing takes",
+        "call SetUnitFacingTimed(caster, "
+        "facingAngle * bj_RADTODEG, 0.0)",
+        "function AC_RT_CreateAfterimage takes",
+        "call SetUnitVertexColor(trailUnit, 255, 255, 255, 180)",
+        "call SetUnitFacingTimed(trailUnit, "
+        "facing * bj_RADTODEG, 0.0)",
+        "call TimerStart(AC_RT_FADE_TIMER, 0.04, true, "
+        "function AC_RT_FadeTick)",
+        "call SetUnitAnimation(caster, "
+        "AC_RT_ChargeAnimationName(caster))",
         "function AC_RT_MarkBuildingGridCell takes",
         "function AC_RT_BuildingCellBlocked takes",
         "set AC_RT_PERF_EFFECTIVE_LEVEL = AC_RT_PERF_LEVEL_HIGH",
@@ -1269,6 +1281,8 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
         "call AC_RT_OnChargePoint("
         "GetTriggerUnit(), GetSpellTargetX(), GetSpellTargetY(), false)",
         "call AC_RT_RouteJobEnqueue(t)",
+        "call SetUnitFacingTimed(caster, "
+        "initialFacingAngle * bj_RADTODEG, 0.0)",
         "call AC_RT_UpdateChargeFacing(caster, movementAngle)",
         "return AC_WGL_UsesTreeBreaking(u)",
         "return AC_WGL_IsTreeType(typeId)",
@@ -1297,6 +1311,78 @@ def validate_generated_bundle(bundle: ClassicBundle) -> None:
     if "integer array AC_RT_BUILDING_BLOCK_GRID\n" in globals_text:
         raise RuntimeError(
             "classic route globals still use bounded building grid array"
+        )
+    cast_start = text.index(
+        "function AC_RT_PlayChargeCastAnimation takes"
+    )
+    cast_end = text.index(
+        "function AC_RT_UpdateChargeFacing takes",
+        cast_start,
+    )
+    cast_animation = text[cast_start:cast_end]
+    if "SetUnitAnimation(caster, \"walk\")" in cast_animation:
+        raise RuntimeError(
+            "classic charge animation still uses walk"
+        )
+    if cast_animation.count("SetUnitAnimation(caster,") != 1:
+        raise RuntimeError(
+            "classic charge animation must play exactly once"
+        )
+    facing_start = text.index(
+        "function AC_RT_UpdateChargeFacing takes"
+    )
+    facing_end = text.index(
+        "function AC_RT_RestoreChargeStandAnimation takes",
+        facing_start,
+    )
+    if "AC_RT_PlayChargeCastAnimation" in text[
+        facing_start:facing_end
+    ]:
+        raise RuntimeError(
+            "classic charge facing update replays cast animation"
+        )
+    facing_update = text[facing_start:facing_end]
+    if "call SetUnitFacing(caster," in facing_update:
+        raise RuntimeError(
+            "classic charge facing update still uses slow facing"
+        )
+    if (
+        "call SetUnitFacingTimed(caster, "
+        "facingAngle * bj_RADTODEG, 0.0)"
+        not in facing_update
+    ):
+        raise RuntimeError(
+            "classic charge facing update is not instant"
+        )
+    complete_start = text.index(
+        "function AC_RT_CompleteChargePlan takes"
+    )
+    complete_end = text.index(
+        "function AC_RT_RouteJobDiscard takes",
+        complete_start,
+    )
+    complete_plan = text[complete_start:complete_end]
+    if "call SetUnitFacing(caster, initialFacingAngle" in complete_plan:
+        raise RuntimeError(
+            "classic charge still sets initial facing with slow native"
+        )
+    pause_index = complete_plan.index(
+        "call PauseUnit(caster, false)"
+    )
+    stop_index = complete_plan.index(
+        "call AC_RT_IssueChargeInternalStop(caster)"
+    )
+    facing_index = complete_plan.index(
+        "call SetUnitFacingTimed(caster, "
+        "initialFacingAngle * bj_RADTODEG, 0.0)"
+    )
+    if not (pause_index < stop_index < facing_index):
+        raise RuntimeError(
+            "classic charge initial facing is not after unpause/stop"
+        )
+    if text.count("call AC_RT_PlayChargeCastAnimation(caster)") != 1:
+        raise RuntimeError(
+            "classic charge cast animation call is not unique"
         )
     for deadline in (
         "real AC_RT_CHARGE_PLAN_SOFT_DEADLINE = 0.70",

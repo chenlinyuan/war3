@@ -35,6 +35,7 @@ if str(INJECTOR) not in sys.path:
 import merge_w3obj  # noqa: E402
 import port_classic_item_browser_map as CLASSIC  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
+import port_weapon_campaign as WPN  # noqa: E402
 import port_wings as WINGS  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.data import objects as OBJECTS  # noqa: E402
@@ -346,6 +347,236 @@ def _replace_jass_initializer(
     script_path.write_text(updated, encoding="utf-8")
 
 
+CLASSIC_CHARGE_ANIMATION_PRIORITY = (
+    "spell",
+    "attack slam",
+    "attack splash",
+)
+
+
+def _select_classic_charge_record(
+    records: list[tuple[str, bool]],
+) -> tuple[str, bool] | None:
+    for category in CLASSIC_CHARGE_ANIMATION_PRIORITY:
+        candidates = [
+            record
+            for record in records
+            if WPN._matches_sequence_category(
+                WPN._sequence_base_name(record[0]),
+                category,
+            )
+        ]
+        if not candidates:
+            continue
+        selected = WPN._select_charge_record(candidates)
+        if selected is not None:
+            return selected
+    return None
+
+
+def _classic_charge_animation_from_mdx(
+    data: bytes | None,
+    use_alternate: bool = False,
+) -> str:
+    records = WPN._mdx_sequence_records(data)
+    if not records:
+        return "attack slam"
+    alternate_records = [
+        record
+        for record in records
+        if WPN._is_alternate_sequence(record[0])
+    ]
+    base_records = [
+        record
+        for record in records
+        if not WPN._is_alternate_sequence(record[0])
+    ]
+    pool = (
+        alternate_records
+        if use_alternate and alternate_records
+        else base_records
+    )
+    selected = _select_classic_charge_record(pool)
+    if selected is None and use_alternate:
+        selected = _select_classic_charge_record(records)
+    if selected is None:
+        return "attack slam"
+    return selected[0]
+
+
+def _classic_model_charge_animation(
+    model: str,
+    game: GameBase,
+    packaged_data: bytes | None,
+    use_alternate: bool,
+) -> str:
+    data = packaged_data
+    if not data:
+        try:
+            data = game.casc.read_wc3(model)
+        except Exception:
+            return "attack slam"
+    return _classic_charge_animation_from_mdx(
+        data,
+        use_alternate,
+    )
+
+
+def _prepare_warglaive_trail_dummies(
+    source: Path,
+    bundle: ClassicBundle,
+) -> None:
+    trail_dir = bundle.script_dir.parent / "warglaive_trail"
+    trail_dir.mkdir(parents=True, exist_ok=True)
+    game = GameBase(locale="zhcn", balance="custom_v1")
+    try:
+        hero_models = WPN.trail_hero_models([source], game)
+        if not hero_models:
+            raise RuntimeError(
+                "classic Warglaive trail dummy roster is empty"
+            )
+        packaged_models = WPN._read_packaged_models(
+            [entry[0] for entry in hero_models.values()],
+            [source],
+        )
+        used = {
+            unit_id.casefold()
+            for unit_id in game.table("unit")
+        }
+        for entry in WPN._read_unit_entries(source):
+            used.add(str(entry[2]).replace("\0", "").casefold())
+        existing_units = bundle.object_files.get("w3u")
+        if existing_units is not None:
+            _version, existing_entries = ITEM.read_objects_from_path(
+                existing_units,
+                "w3u",
+            )
+            used.update(
+                entry[2].replace("\0", "").casefold()
+                for entry in existing_entries
+            )
+
+        allocated = []
+        for number in range(1000):
+            candidate = "x%03d" % number
+            if candidate.casefold() in used:
+                continue
+            allocated.append(candidate)
+            if len(allocated) == len(hero_models):
+                break
+        if len(allocated) != len(hero_models):
+            raise RuntimeError(
+                "cannot allocate classic charge trail dummy IDs"
+            )
+
+        entries = []
+        mapping = {}
+        alternate_animations = {}
+        charge_animations = {}
+        animation_cache = {}
+        for hero_id, dummy_id in zip(sorted(hero_models), allocated):
+            model, scale, visual_fields = hero_models[hero_id]
+            mods = [
+                WPN.text_mod("unam", "charge trail " + hero_id),
+                WPN.text_mod("umdl", model),
+                WPN.real_mod("usca", scale),
+            ]
+            for field, value in visual_fields:
+                mods.append(WPN.text_mod(field, value))
+            mods.extend([
+                WPN.text_mod("umvt", "hover"),
+                WPN.int_mod("umvs", 0),
+                WPN.real_mod("umvh", 0.0),
+                WPN.int_mod("ufoo", 0),
+                WPN.text_mod("utyp", ""),
+                WPN.text_mod("uabi", "Aloc,Avul"),
+                WPN.real_mod("ucol", 0.0),
+                WPN.text_mod("uubs", ""),
+                WPN.text_mod("ushu", ""),
+                WPN.real_mod("ushw", 0.0),
+                WPN.real_mod("ushh", 0.0),
+                WPN.text_mod("usei", ""),
+            ])
+            entries.append((1, "ewsp", dummy_id, tuple(mods)))
+            mapping[hero_id] = dummy_id
+            uses_alternate = WPN._uses_alternate_animation(
+                visual_fields,
+            )
+            alternate_animations[hero_id] = (
+                1 if uses_alternate else 0
+            )
+            model_key = WPN._model_lookup_key(model)
+            cache_key = (model_key, uses_alternate)
+            if cache_key not in animation_cache:
+                animation_cache[cache_key] = (
+                    _classic_model_charge_animation(
+                        model,
+                        game,
+                        packaged_models.get(model_key),
+                        uses_alternate,
+                    )
+                )
+            charge_animations[hero_id] = animation_cache[cache_key]
+
+        dummy_path = trail_dir / "trail_dummy_units.w3u"
+        dummy_path.write_bytes(
+            OBJECTS.write_objects_bytes(2, entries, False)
+        )
+        if existing_units is not None:
+            merged_path = trail_dir / "artifacts-with-trails.w3u"
+            merge_w3obj.merge_files(
+                str(merged_path),
+                [str(existing_units), str(dummy_path)],
+            )
+            bundle.object_files["w3u"] = merged_path
+        else:
+            bundle.object_files["w3u"] = dummy_path
+
+        _version, merged_entries = ITEM.read_objects_from_path(
+            bundle.object_files["w3u"],
+            "w3u",
+        )
+        merged_ids = [
+            entry[2].replace("\0", "")
+            for entry in merged_entries
+            if entry[2].replace("\0", "")
+        ]
+        if len(merged_ids) != len(set(merged_ids)):
+            raise RuntimeError(
+                "classic charge trail dummy IDs collide"
+            )
+
+        table_lines = [
+            "function AC_RT_InitDummyTable takes nothing returns nothing",
+        ]
+        for hero_id, dummy_id in sorted(mapping.items()):
+            table_lines.append(
+                "    call SaveInteger(AC_RT_DUMMY_HT, '%s', 0, '%s')"
+                % (hero_id, dummy_id)
+            )
+            table_lines.append(
+                "    call SaveInteger(AC_RT_DUMMY_HT, '%s', 1, %d)"
+                % (hero_id, alternate_animations[hero_id])
+            )
+            animation = charge_animations[hero_id]
+            animation = animation.replace("\\", "\\\\").replace(
+                '"',
+                '\\"',
+            )
+            table_lines.append(
+                '    call SaveStr(AC_RT_DUMMY_HT, \'%s\', 2, "%s")'
+                % (hero_id, animation)
+            )
+        table_lines.append("endfunction")
+        _replace_jass_initializer(
+            bundle.script_dir / "f.j",
+            "AC_RT_InitDummyTable",
+            table_lines,
+        )
+    finally:
+        game.casc.on_close()
+
+
 def prepare_warglaive_map_data(
     source: Path,
     bundle: ClassicBundle,
@@ -397,6 +628,7 @@ def prepare_warglaive_map_data(
         "AC_WGL_InitBuildingTypes",
         building_lines,
     )
+    _prepare_warglaive_trail_dummies(source, bundle)
     return tree_types, building_sizes
 
 
@@ -750,8 +982,22 @@ def _validate_script(
         b"function AC_WGL_OnConfigCommand takes",
         b"function AC_WarglaiveTreeSegmentBlocked takes",
         b"function AC_RT_InitBuildingFootprints takes",
+        b"function AC_RT_InitDummyTable takes",
+        b"call AC_RT_InitDummyTable()",
+        b"call SetUnitFacingTimed(caster, "
+        b"facingAngle * bj_RADTODEG, 0.0)",
+        b"function AC_RT_CreateAfterimage takes",
+        b"call SetUnitVertexColor(trailUnit, 255, 255, 255, 180)",
+        b"call SetUnitFacingTimed(trailUnit, "
+        b"facing * bj_RADTODEG, 0.0)",
+        b"call TimerStart(AC_RT_FADE_TIMER, 0.04, true, "
+        b"function AC_RT_FadeTick)",
+        b"call SetUnitAnimation(caster, "
+        b"AC_RT_ChargeAnimationName(caster))",
         b"function AC_RT_OnChargePoint takes",
         b"call AC_RT_UpdateChargeFacing(caster, movementAngle)",
+        b"call SetUnitFacingTimed(caster, "
+        b"initialFacingAngle * bj_RADTODEG, 0.0)",
         b"set AC_RT_PERF_ACTIVE_SLICE_NODES = "
         b"AC_RT_PERF_HIGH_SLICE_NODES",
         b"real AC_RT_CHARGE_MAX_DISTANCE = 1200.0",
@@ -780,6 +1026,78 @@ def _validate_script(
                     "classic shop runtime missing: "
                     + token.decode("ascii")
                 )
+    cast_start = script.index(
+        b"function AC_RT_PlayChargeCastAnimation takes"
+    )
+    cast_end = script.index(
+        b"function AC_RT_UpdateChargeFacing takes",
+        cast_start,
+    )
+    cast_animation = script[cast_start:cast_end]
+    if b'SetUnitAnimation(caster, "walk")' in cast_animation:
+        raise RuntimeError("classic charge animation still uses walk")
+    if cast_animation.count(b"SetUnitAnimation(caster,") != 1:
+        raise RuntimeError(
+            "classic charge animation must play exactly once"
+        )
+    facing_start = script.index(
+        b"function AC_RT_UpdateChargeFacing takes"
+    )
+    facing_end = script.index(
+        b"function AC_RT_RestoreChargeStandAnimation takes",
+        facing_start,
+    )
+    if b"AC_RT_PlayChargeCastAnimation" in script[
+        facing_start:facing_end
+    ]:
+        raise RuntimeError(
+            "classic charge facing update replays cast animation"
+        )
+    facing_update = script[facing_start:facing_end]
+    if b"call SetUnitFacing(caster," in facing_update:
+        raise RuntimeError(
+            "classic charge facing update still uses slow facing"
+        )
+    if (
+        b"call SetUnitFacingTimed(caster, "
+        b"facingAngle * bj_RADTODEG, 0.0)"
+        not in facing_update
+    ):
+        raise RuntimeError(
+            "classic charge facing update is not instant"
+        )
+    complete_start = script.index(
+        b"function AC_RT_CompleteChargePlan takes"
+    )
+    complete_end = script.index(
+        b"function AC_RT_RouteJobDiscard takes",
+        complete_start,
+    )
+    complete_plan = script[complete_start:complete_end]
+    if b"call SetUnitFacing(caster, initialFacingAngle" in complete_plan:
+        raise RuntimeError(
+            "classic charge still sets initial facing with slow native"
+        )
+    pause_index = complete_plan.index(
+        b"call PauseUnit(caster, false)"
+    )
+    stop_index = complete_plan.index(
+        b"call AC_RT_IssueChargeInternalStop(caster)"
+    )
+    facing_index = complete_plan.index(
+        b"call SetUnitFacingTimed(caster, "
+        b"initialFacingAngle * bj_RADTODEG, 0.0)"
+    )
+    if not (pause_index < stop_index < facing_index):
+        raise RuntimeError(
+            "classic charge initial facing is not after unpause/stop"
+        )
+    if script.count(
+        b"call AC_RT_PlayChargeCastAnimation(caster)"
+    ) != 1:
+        raise RuntimeError(
+            "classic charge cast animation call is not unique"
+        )
     for forbidden in FORBIDDEN_RUNTIME:
         if forbidden.encode("ascii") in script:
             raise RuntimeError(

@@ -2209,6 +2209,9 @@ function AC_RT_InitBuildingFootprints takes nothing returns nothing
     call SaveInteger(AC_RT_BUILDING_FOOTPRINT_HT, 'uzig', 0, 10)
 endfunction
 
+function AC_RT_InitDummyTable takes nothing returns nothing
+endfunction
+
 function AC_RT_ClockNoop takes nothing returns nothing
 endfunction
 
@@ -2233,6 +2236,7 @@ function AC_RT_Init takes nothing returns nothing
     set AC_RT_BUILDING_FOOTPRINT_HT = InitHashtable()
     set AC_RT_CHARGE_CANDIDATE_GROUP = CreateGroup()
     set AC_RT_COOLDOWN_CLOCK = CreateTimer()
+    set AC_RT_FADE_TIMER = CreateTimer()
     call TimerStart(AC_RT_COOLDOWN_CLOCK, 1000000.0, false, function AC_RT_ClockNoop)
     set AC_RT_PERF_EFFECTIVE_LEVEL = AC_RT_PERF_LEVEL_HIGH
     set AC_RT_PERF_ACTIVE_SLICE_NODES = AC_RT_PERF_HIGH_SLICE_NODES
@@ -2245,12 +2249,14 @@ function AC_RT_Init takes nothing returns nothing
         set AC_RT_TERRAIN_MODES[i] = AC_RT_TERRAIN_MODE_ROUTE
         set AC_RT_TREE_BREAKING[i] = false
         set AC_RT_STOP_AT_TARGET[i] = true
+        set AC_RT_PHANTOM_ENABLED[i] = true
         set AC_RT_PERF_MODES[i] = AC_RT_PERF_MODE_HIGH
         set i = i + 1
     endloop
     set AC_RT_ROUTE_LOG_FILE = "ALAS-ClassicWarglaiveRouteLog.txt"
     set AC_RT_ROUTE_DEBUG = true
     call AC_RT_InitBuildingFootprints()
+    call AC_RT_InitDummyTable()
 endfunction
 
 function AC_RT_HasEquippedItem takes unit u, integer itemId returns boolean
@@ -2699,7 +2705,15 @@ function AC_RT_BuildingPointBlocked takes real x, real y returns boolean
 endfunction
 
 function AC_RT_UsesPhantom takes unit u returns boolean
-    return false
+    local integer playerId
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    set playerId = GetPlayerId(GetOwningPlayer(u))
+    if playerId < 0 or playerId >= AC_RT_MAX_PLAYERS then
+        return true
+    endif
+    return AC_RT_PHANTOM_ENABLED[playerId]
 endfunction
 
 function AC_RT_FadeTick takes nothing returns nothing
@@ -2730,23 +2744,93 @@ function AC_RT_FadeTick takes nothing returns nothing
 endfunction
 
 function AC_RT_CreateAfterimage takes unit u, real x, real y returns nothing
-    return
+    local integer i = 0
+    local unit trailUnit
+    local integer dummyType
+    local integer dummyKey
+    local integer unitType
+    local real facing
+    local real spawnX
+    local real spawnY
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    if not AC_RT_UsesPhantom(u) then
+        return
+    endif
+    set unitType = GetUnitTypeId(u)
+    set dummyType = LoadInteger(AC_RT_DUMMY_HT, unitType, 0)
+    if dummyType == 0 then
+        return
+    endif
+    set dummyKey = unitType
+    loop
+        exitwhen i >= 32 or AC_RT_TRAIL_UNITS[i] == null
+        set i = i + 1
+    endloop
+    if i >= 32 then
+        return
+    endif
+    set facing = GetUnitFacing(u) * bj_DEGTORAD
+    set spawnX = x - Cos(facing) * AC_RT_TRAIL_BACK_DISTANCE
+    set spawnY = y - Sin(facing) * AC_RT_TRAIL_BACK_DISTANCE
+    set trailUnit = CreateUnit(GetOwningPlayer(u), dummyType, spawnX, spawnY, facing * bj_RADTODEG)
+    if trailUnit == null then
+        return
+    endif
+    call SetUnitInvulnerable(trailUnit, true)
+    call SetUnitPathing(trailUnit, false)
+    call SetUnitFacingTimed(trailUnit, facing * bj_RADTODEG, 0.0)
+    if LoadInteger(AC_RT_DUMMY_HT, dummyKey, 1) != 0 then
+        call SetUnitAnimation(trailUnit, "stand alternate")
+    else
+        call SetUnitAnimation(trailUnit, "stand")
+    endif
+    call SetUnitVertexColor(trailUnit, 255, 255, 255, 180)
+    set AC_RT_TRAIL_UNITS[i] = trailUnit
+    set AC_RT_TRAIL_ALPHA[i] = 180
+    if not AC_RT_FADE_RUNNING then
+        set AC_RT_FADE_RUNNING = true
+        call TimerStart(AC_RT_FADE_TIMER, 0.04, true, function AC_RT_FadeTick)
+    endif
+    set trailUnit = null
 endfunction
 
 function AC_RT_UsesAlternateAnimations takes unit u returns boolean
+    local integer unitType
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    set unitType = GetUnitTypeId(u)
+    if HaveSavedInteger(AC_RT_DUMMY_HT, unitType, 1) then
+        return LoadInteger(AC_RT_DUMMY_HT, unitType, 1) != 0
+    endif
     return false
 endfunction
 
 function AC_RT_ChargeAnimationName takes unit u returns string
-    return "walk"
+    local integer unitType
+    local string animation
+    if u == null or GetUnitTypeId(u) == 0 then
+        return "attack slam"
+    endif
+    set unitType = GetUnitTypeId(u)
+    if not HaveSavedString(AC_RT_DUMMY_HT, unitType, 2) then
+        return "attack slam"
+    endif
+    set animation = LoadStr(AC_RT_DUMMY_HT, unitType, 2)
+    if animation == "" or SubString(animation, 0, 4) == "walk" then
+        return "attack slam"
+    endif
+    return animation
 endfunction
 
 function AC_RT_PlayChargeCastAnimation takes unit caster returns nothing
     if caster == null or GetUnitTypeId(caster) == 0 then
         return
     endif
-    call SetUnitTimeScale(caster, AC_RT_CHARGE_WALK_TIME_SCALE)
-    call SetUnitAnimation(caster, "walk")
+    call SetUnitTimeScale(caster, 1.0)
+    call SetUnitAnimation(caster, AC_RT_ChargeAnimationName(caster))
 endfunction
 
 function AC_RT_UpdateChargeFacing takes unit caster, real facingAngle returns nothing
@@ -2760,8 +2844,7 @@ function AC_RT_UpdateChargeFacing takes unit caster, real facingAngle returns no
     if RAbsBJ(facingDelta) <= 0.05 then
         return
     endif
-    call SetUnitFacing(caster, facingAngle * bj_RADTODEG)
-    call AC_RT_PlayChargeCastAnimation(caster)
+    call SetUnitFacingTimed(caster, facingAngle * bj_RADTODEG, 0.0)
 endfunction
 
 function AC_RT_RestoreChargeStandAnimation takes unit caster returns nothing
@@ -5841,7 +5924,7 @@ function AC_RT_HuntingTick takes nothing returns nothing
     endif
     call SetUnitX(caster, nextX)
     call SetUnitY(caster, nextY)
-    call SetUnitFacing(caster, movementAngle * bj_RADTODEG)
+    call SetUnitFacingTimed(caster, movementAngle * bj_RADTODEG, 0.0)
     call AC_RT_CreateAfterimage(caster, nextX, nextY)
     if diveState == 0 then
         set remaining = RMaxBJ(0.0, remaining - actualStep)
@@ -6240,7 +6323,6 @@ function AC_RT_CompleteChargePlan takes timer t returns nothing
     set initialFacingAngle = LoadReal(AC_RT_CHARGE_HT, timerId, 33)
     set stepCount = R2I(chargeDistance / AC_RT_CHARGE_STEP + 0.999)
     set movementDuration = I2R(stepCount) * AC_RT_CHARGE_INTERVAL
-    call SetUnitFacing(caster, initialFacingAngle * bj_RADTODEG)
     call SaveReal(AC_RT_CHARGE_HT, timerId, 25, initialFacingAngle)
     call SaveReal(AC_RT_CHARGE_HT, timerId, 26, initialFacingAngle)
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 27, -1)
@@ -6266,6 +6348,7 @@ function AC_RT_CompleteChargePlan takes timer t returns nothing
         call SaveInteger(AC_RT_CHARGE_HT, timerId, 44, 0)
     endif
     call AC_RT_IssueChargeInternalStop(caster)
+    call SetUnitFacingTimed(caster, initialFacingAngle * bj_RADTODEG, 0.0)
     call AC_RT_BeginChargeMove(caster, timerId)
     call AC_RT_PlayChargeCastAnimation(caster)
     call TimerStart(t, AC_RT_CHARGE_INTERVAL, true, function AC_RT_ChargeTick)

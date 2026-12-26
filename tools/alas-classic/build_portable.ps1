@@ -2,8 +2,8 @@ $ErrorActionPreference = "Stop"
 $app = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent (Split-Path -Parent $app)
 $python = Join-Path $root ".venv\Scripts\python.exe"
-$installName = "ALAS-Classic-v35"
-$versionLabel = "classic-v35"
+$installName = "ALAS-Classic-v37"
+$versionLabel = "classic-v37"
 if (-not (Test-Path -LiteralPath $python)) {
     $python = "python"
 }

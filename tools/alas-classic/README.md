@@ -3,7 +3,11 @@
 这是一个独立于现有 ALAS 改图工具的经典版单图工具。它不会修改
 `tools/alas-offline` 的默认行为，也不会启动 Warcraft III 或 World Editor。
 
-当前版本：`classic-v35`（2026-12-26）。
+当前版本：`classic-v37`（2026-12-26）。
+
+`classic-v37` 修复经典版1.27中普通`SetUnitFacing`不能即时锁定朝向导致的侧滑：冲锋移动和残影假人改用零时长`SetUnitFacingTimed`，初始朝向调整到解除暂停并停止原订单之后设置。
+
+`classic-v36` 将重制版冲锋幻影逻辑移植到经典版工具：构建时为英雄模型预生成专用假人和动画映射，冲锋每3个移动Tick生成一个半透明残影，最多32个并按0.04秒淡出；关闭冲锋`walk`，起手仅播放一次模型支持的`spell`，否则播放`attack slam`或`attack splash`，结束时恢复`stand`。
 
 `classic-v35` 将雷霆冲锋最大距离由3000调整为1200，与现有1200寻路规划距离保持一致，减少超长距离绕行与后续直线续接；技能和物品说明同步更新为`200+敏捷×10`、最低600、最高1200。
 
@@ -131,8 +135,8 @@ python tools\alas-classic\alas_classic.py --cli `
 
 运行 `build_portable.ps1` 重建工具后，会自动把桌面快捷方式
 `ALAS-Classic.exe - 快捷方式.lnk` 指向最新的
-`dist\ALAS-Classic-v35\ALAS-Classic.exe`，并保留原快捷方式名称与参数，同时把
-图标指向该可执行文件、把描述更新为 `ALAS Classic classic-v35`。
+`dist\ALAS-Classic-v37\ALAS-Classic.exe`，并保留原快捷方式名称与参数，同时把
+图标指向该可执行文件、把描述更新为 `ALAS Classic classic-v37`。
 
 ## 静态门禁
 
@@ -145,7 +149,7 @@ python tools\alas-classic\alas_classic.py --cli `
 - 工坊单位、商品数量、库存字段、规划师建造列表与秘石合成脚本检查
 - 四翼文案颜色层级、`utub/ides` 同步与经典版实现检查
 - 工程枢纽、五座六级防御塔、科技对象与终端授权脚本检查
-- 蛋刀物品、冲锋、寻路、撞树、眩晕、真男人、隐藏叠层魔法书与攻击触发检查
+- 蛋刀物品、冲锋、寻路、幻影假人、无`walk`单次动作、撞树、眩晕、真男人、隐藏叠层魔法书与攻击触发检查
 - 仅冲锋模式不含蛋刀物品、`A113`为普通技能且`addskill`注册正确
 - 终端对象与 `gcel` 经典基底检查
 - MDX v800 与导入资源回读

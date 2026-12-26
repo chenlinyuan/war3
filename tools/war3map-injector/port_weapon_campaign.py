@@ -228,13 +228,24 @@ def real_mod(field: str, value: float):
     return (field, 1, 0, 0, value, b"\0\0\0\0")
 
 
-def _model_charge_animation(model: str, game: object) -> str:
-    try:
-        data = game.casc.read_wc3(model)
-    except Exception:
-        return "spell"
+def _model_lookup_key(model: str) -> str:
+    return model.strip().replace("/", "\\").casefold()
+
+
+def _model_path_candidates(model: str) -> tuple[str, ...]:
+    value = model.strip().replace("/", "\\")
+    candidates = []
+    if value:
+        candidates.append(value)
+    stripped = value.lstrip("\\")
+    if stripped and stripped != value:
+        candidates.append(stripped)
+    return tuple(candidates)
+
+
+def _charge_animation_from_mdx(data: bytes | None) -> str:
     if not data or data[:4] != b"MDLX":
-        return "spell"
+        return "attack"
     names = set()
     pos = 4
     while pos + 8 <= len(data):
@@ -266,15 +277,66 @@ def _model_charge_animation(model: str, game: object) -> str:
             for name in names
         )
 
-    if has("spell"):
-        return "spell"
     if has("attack slam"):
         return "attack slam"
     if has("attack"):
         return "attack"
+    if has("spell"):
+        return "spell"
     if has("stand ready"):
         return "stand ready"
-    return "stand"
+    if has("stand"):
+        return "stand"
+    return "attack"
+
+
+def _model_charge_animation(
+    model: str,
+    game: object,
+    packaged_data: bytes | None = None,
+) -> str:
+    data = packaged_data
+    if not data:
+        try:
+            data = game.casc.read_wc3(model)
+        except Exception:
+            return "attack"
+    return _charge_animation_from_mdx(data)
+
+
+def _read_packaged_models(
+    models: list[str] | tuple[str, ...] | set[str],
+    sources: list[Path] | tuple[Path, ...],
+) -> dict[str, bytes]:
+    """Read imported map/chapter MDX overrides before falling back to CASC."""
+    pending = {
+        _model_lookup_key(model): model
+        for model in models
+        if model
+    }
+    result: dict[str, bytes] = {}
+    if not pending:
+        return result
+    for source in sources:
+        if source.suffix.lower() not in {".w3x", ".w3m", ".w3n"}:
+            continue
+        if not pending:
+            break
+        archive = W.MPQArchive(str(source))
+        try:
+            for key, model in list(pending.items()):
+                for candidate in _model_path_candidates(model):
+                    try:
+                        data = archive.read_file(candidate)
+                    except Exception:
+                        data = None
+                    if data and data[:4] == b"MDLX":
+                        result[key] = data
+                        pending.pop(key, None)
+                        break
+        finally:
+            archive.close()
+    return result
 
 
 def prepare_trail_dummies(
@@ -305,6 +367,13 @@ def prepare_trail_dummies(
         )
 
     hero_models = trail_hero_models(sources, game)
+    packaged_models = _read_packaged_models(
+        [entry[0] for entry in hero_models.values()],
+        [
+            *(trail_sources or []),
+            object_source,
+        ],
+    )
     allocated = []
     for number in range(1000):
         candidate = f"x{number:03d}"
@@ -351,10 +420,12 @@ def prepare_trail_dummies(
         alternate_animations[hero_id] = (
             1 if _uses_alternate_animation(visual_fields) else 0
         )
-        model_key = model.casefold()
+        model_key = _model_lookup_key(model)
         if model_key not in animation_cache:
             animation_cache[model_key] = _model_charge_animation(
-                model, game
+                model,
+                game,
+                packaged_models.get(model_key),
             )
         charge_animations[hero_id] = animation_cache[model_key]
     w3u_path = out_dir / "trail_dummy_units.w3u"

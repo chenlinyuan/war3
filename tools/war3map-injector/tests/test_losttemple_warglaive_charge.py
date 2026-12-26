@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import io
 import re
+import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 INJECTOR = Path(__file__).resolve().parents[1]
@@ -197,17 +199,7 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             "integer WGL_CHARGE_STATE_CHARGING = 2",
         ):
             self.assertIn(constant, runtime_globals)
-        begin = runtime[
-            runtime.index("function WGL_BeginChargeTick takes"):
-            runtime.index("function WGL_CanBeginCharge takes")
-        ]
-        self.assertIn(
-            "not IsUnitPaused(caster) or "
-            "IsUnitType(caster, UNIT_TYPE_STUNNED)",
-            begin,
-        )
-        self.assertIn('"BEFORE_MOVE_STUNNED"', begin)
-        self.assertIn('"INTERRUPTED_BEFORE_MOVE"', begin)
+        self.assertNotIn("WGL_BeginChargeTick", runtime)
 
         charge_tick = runtime[
             runtime.index("function WGL_ChargeTick takes"):
@@ -267,8 +259,8 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             ROOT / "scripts" / "warglaive" / "f.j"
         ).read_text(encoding="utf-8")
         begin = runtime[
-            runtime.index("function WGL_BeginChargeTick takes"):
-            runtime.index("function WGL_CanBeginCharge takes")
+            runtime.index("function WGL_CompleteChargePlan takes"):
+            runtime.index("function WGL_RouteJobDiscard takes")
         ]
         release = runtime[
             runtime.index("function WGL_ReleaseChargeUnit takes"):
@@ -490,35 +482,10 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             animation,
         )
         self.assertIn('return animation + " alternate"', animation)
-        self.assertIn(
-            "if WGL_ITEM_ACTIVE then",
-            cast_animation,
-        )
-        self.assertIn("local integer abilityId", cast_animation)
-        self.assertIn(
-            "set abilityId = LoadInteger(WGL_CHARGE_HT, timerId, 12)",
-            cast_animation,
-        )
-        self.assertIn(
-            "if abilityId == 'A113' and "
-            "not WGL_HasFullWarglaive(caster) then",
-            cast_animation,
-        )
-        self.assertIn(
-            "if abilityId == WGL_SEALED_CHARGE_ABILITY and "
-            "(not WGL_HasSealedWarglaive(caster) or "
-            "WGL_HasFullWarglaive(caster)) then",
-            cast_animation,
-        )
-        self.assertLess(
-            cast_animation.index(
-                "if abilityId == 'A113' and "
-                "not WGL_HasFullWarglaive(caster) then"
-            ),
-            cast_animation.index(
-                "call SetUnitAnimation(caster, chargeAnimation)"
-            ),
-        )
+        self.assertIn('set animation = "attack"', animation)
+        self.assertNotIn("WGL_ITEM_ACTIVE", cast_animation)
+        self.assertNotIn("WGL_HasFullWarglaive", cast_animation)
+        self.assertNotIn("WGL_SEALED_CHARGE_ABILITY", cast_animation)
         self.assertIn(
             "call SetUnitAnimation(caster, chargeAnimation)",
             cast_animation,
@@ -532,23 +499,15 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             cast_animation,
         )
         self.assertIn(
-            "call SaveInteger(WGL_CHARGE_HT, timerId, 41, 1)",
-            cast_animation,
-        )
-        self.assertIn(
-            "if LoadInteger(WGL_CHARGE_HT, timerId, 41) == 0 then",
-            on_charge,
-        )
-        self.assertIn(
-            "call WGL_PlayChargeCastAnimation(caster, timerId)",
+            "call WGL_PlayChargeCastAnimation(caster)",
             on_charge,
         )
         activate = script[
             script.index("function WGL_RouteJobActivate takes"):
             script.index("function WGL_RouteJobSetup takes")
         ]
-        self.assertIn(
-            "call WGL_PlayChargeCastAnimation(caster, timerId)",
+        self.assertNotIn(
+            "WGL_PlayChargeCastAnimation",
             activate,
         )
 
@@ -676,6 +635,93 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
                 r"units\custom\BaseHeroOverride.mdx",
             )
 
+    def test_charge_animation_prefers_attack_sequences_over_spell(
+        self,
+    ) -> None:
+        def mdx(*names: str) -> bytes:
+            records = []
+            for name in names:
+                encoded = name.encode("latin1")
+                records.append(
+                    encoded + b"\0" * (80 - len(encoded)) + b"\0" * 52
+                )
+            body = b"".join(records)
+            return (
+                b"MDLX"
+                + b"SEQS"
+                + struct.pack("<I", len(body))
+                + body
+            )
+
+        self.assertEqual(
+            WPN._charge_animation_from_mdx(
+                mdx("spell", "attack slam", "attack")
+            ),
+            "attack slam",
+        )
+        self.assertEqual(
+            WPN._charge_animation_from_mdx(
+                mdx("spell", "attack", "stand")
+            ),
+            "attack",
+        )
+        self.assertEqual(
+            WPN._charge_animation_from_mdx(mdx("spell", "stand")),
+            "spell",
+        )
+        self.assertEqual(
+            WPN._charge_animation_from_mdx(mdx("stand")),
+            "stand",
+        )
+        self.assertEqual(
+            WPN._charge_animation_from_mdx(b"not a model"),
+            "attack",
+        )
+
+    def test_charge_animation_reads_map_imported_models(
+        self,
+    ) -> None:
+        model = r"war3mapImported\CustomChargeHero.mdx"
+        encoded = b"attack slam"
+        seqs = (
+            encoded
+            + b"\0" * (80 - len(encoded))
+            + b"\0" * 52
+        )
+        data = b"MDLXSEQS" + struct.pack("<I", len(seqs)) + seqs
+
+        class FakeArchive:
+            def __init__(self, _path: str) -> None:
+                pass
+
+            def read_file(self, name: str) -> bytes | None:
+                expected = model.replace("/", "\\").casefold()
+                if name.replace("/", "\\").casefold() == expected:
+                    return data
+                return None
+
+            def close(self) -> None:
+                pass
+
+        with mock.patch.object(
+            WPN.W, "MPQArchive", FakeArchive
+        ):
+            loaded = WPN._read_packaged_models(
+                [model],
+                [Path("source.w3x")],
+            )
+
+        self.assertEqual(
+            loaded[WPN._model_lookup_key(model)],
+            data,
+        )
+        self.assertEqual(
+            WPN._charge_animation_from_mdx(
+                loaded[WPN._model_lookup_key(model)]
+            ),
+            "attack slam",
+        )
+
     def test_canonical_runtime_supports_five_second_charge_stun(
         self,
     ) -> None:
@@ -716,14 +762,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "WGL_CHARGE_MIN_DISTANCE = 600.0",
             runtime_globals,
         )
-        self.assertIn(
-            "WGL_CHARGE_CAST_WINDOW = 1.17",
-            runtime_globals,
-        )
-        self.assertIn(
-            "if WGL_ITEM_ACTIVE then",
-            runtime,
-        )
+        self.assertNotIn("WGL_CHARGE_CAST_WINDOW", runtime_globals)
+        self.assertNotIn("WGL_CHARGE_MIN_CAST_TIME", runtime_globals)
         self.assertIn(
             "call SetUnitAnimation(caster, chargeAnimation)",
             runtime,
@@ -734,10 +774,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(" anim=", runtime)
         self.assertIn('call QueueUnitAnimation(caster, "stand")', runtime)
-        self.assertIn(
-            "function WGL_BeginChargeTick takes nothing returns nothing",
-            runtime,
-        )
+        cast_animation = runtime[
+            runtime.index("function WGL_PlayChargeCastAnimation takes"):
+            runtime.index("function WGL_EnumFilter takes")
+        ]
+        self.assertNotIn("WGL_ITEM_ACTIVE", cast_animation)
+        self.assertNotIn("WGL_BeginChargeTick", runtime)
         self.assertNotIn("ResetUnitAnimation(caster)", runtime)
 
     def test_charge_uses_shared_segment_geometry_before_moving(self) -> None:
@@ -2359,9 +2401,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("margin=", runtime)
         self.assertIn("expansions=", runtime)
         self.assertIn("length=", runtime)
-        self.assertIn("BEFORE_MOVE_STUNNED", runtime)
-        self.assertIn("INTERRUPTED_BEFORE_MOVE", runtime)
-        self.assertIn("ITEM_LOST_BEFORE_MOVE", runtime)
+        self.assertNotIn("BEFORE_MOVE_STUNNED", runtime)
+        self.assertNotIn("INTERRUPTED_BEFORE_MOVE", runtime)
+        self.assertNotIn("ITEM_LOST_BEFORE_MOVE", runtime)
         self.assertIn("PLAYER_STOP", runtime)
         self.assertIn("PLAYER_HOLD_POSITION", runtime)
         log_route = runtime[
@@ -2606,14 +2648,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             no_path,
         )
         charge_started = complete.index(
-            "call TimerStart(t, leadIn, false, "
-            "function WGL_BeginChargeTick)",
+            "call WGL_BeginChargeMove(caster, timerId)",
             no_path,
         )
         self.assertLess(
             complete.index(
-                "call TimerStart(runtimeWatchdog, leadIn + "
-                "movementDuration + "
+                "call TimerStart(runtimeWatchdog, movementDuration + "
                 "WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, "
                 "function WGL_ChargeRuntimeWatchdog)",
                 no_path,
@@ -2997,18 +3037,17 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             on_charge,
         )
         self.assertIn(
-            "call TimerStart(runtimeWatchdog, leadIn + "
-            "movementDuration + "
+            "call TimerStart(runtimeWatchdog, movementDuration + "
             "WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, "
             "function WGL_ChargeRuntimeWatchdog)",
             on_charge,
         )
         charge_started = on_charge.index(
-            "call TimerStart(t, leadIn, false, "
-            "function WGL_BeginChargeTick)",
+            "call WGL_BeginChargeMove(caster, timerId)",
             runtime_create,
         )
         self.assertLess(runtime_create, charge_started)
+        self.assertNotIn("leadIn", on_charge)
 
     def test_route_goal_snap_uses_fixed_same_layer_goal(self) -> None:
         runtime = (
@@ -3384,12 +3423,11 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime.index("function WGL_RouteJobDiscard takes")
         ]
         self.assertIn(
-            "if facingStepCount <= 1 then\n"
-            "        call BlzSetUnitFacingEx(caster, initialFacingAngle * "
-            "bj_RADTODEG)\n"
-            "    endif",
+            "call BlzSetUnitFacingEx(caster, initialFacingAngle * "
+            "bj_RADTODEG)",
             on_charge,
         )
+        self.assertNotIn("facingStepCount", on_charge)
         self.assertIn(
             "call SaveReal(WGL_CHARGE_HT, timerId, 25, "
             "initialFacingAngle)",
@@ -3471,7 +3509,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             stop_log,
         )
 
-    def test_route_charge_freezes_native_turn_and_interpolates_facing(
+    def test_route_charge_freezes_native_turn_and_commits_facing_immediately(
         self,
     ) -> None:
         runtime = (
@@ -3521,68 +3559,31 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime.index("function WGL_RouteJobDiscard takes")
         ]
 
-        facing_delta = runtime[
-            runtime.index("function WGL_ChargeFacingDelta takes"):
-            runtime.index("function WGL_CompleteChargePlan takes")
-        ]
         self.assertIn(
-            "local real delta = Atan2(Sin(targetAngle - startAngle), "
-            "Cos(targetAngle - startAngle))",
-            facing_delta,
-        )
-        self.assertIn("if RAbsBJ(delta) > 2.95 then", facing_delta)
-        self.assertIn("set delta = delta + 6.2831853072", facing_delta)
-        self.assertIn("set delta = delta - 6.2831853072", facing_delta)
-
-        self.assertIn(
-            "set facingStepCount = R2I(leadIn / WGL_CHARGE_INTERVAL "
-            "+ 0.999)",
+            "call BlzSetUnitFacingEx(caster, initialFacingAngle * "
+            "bj_RADTODEG)",
             complete,
         )
-        self.assertIn(
-            "set facingDelta = WGL_ChargeFacingDelta(startFacingAngle, "
-            "initialFacingAngle, clickAngle)",
-            complete,
-        )
-        for key, value in (
-            ("35", "startFacingAngle"),
-            ("36", "facingDelta"),
-            ("37", "facingStepInterval"),
-            ("39", "facingStepCount"),
+        self.assertNotIn("WGL_ChargeFacingDelta", runtime)
+        self.assertNotIn("WGL_BeginChargeTick", runtime)
+        for token in (
+            "leadIn",
+            "facingStepCount",
+            "facingStepInterval",
+            "WGL_CHARGE_HT, timerId, 35",
+            "WGL_CHARGE_HT, timerId, 36",
+            "WGL_CHARGE_HT, timerId, 37",
+            "WGL_CHARGE_HT, timerId, 38",
+            "WGL_CHARGE_HT, timerId, 39",
         ):
-            self.assertIn(
-                f"call SaveReal(WGL_CHARGE_HT, timerId, {key}, {value})"
-                if key != "39"
-                else f"call SaveInteger(WGL_CHARGE_HT, timerId, {key}, {value})",
-                complete,
-            )
-        self.assertIn(
-            "call TimerStart(t, facingStepInterval, false, "
-            "function WGL_BeginChargeTick)",
-            complete,
-        )
-
-        begin = runtime[
-            runtime.index("function WGL_BeginChargeTick takes"):
-            runtime.index("function WGL_CanBeginCharge takes")
-        ]
-        self.assertIn(
-            "set facingAngle = startFacingAngle + facingDelta * "
-            "I2R(facingStepIndex) / I2R(facingStepCount)",
-            begin,
-        )
-        self.assertIn(
-            "call BlzSetUnitFacingEx(caster, facingAngle * bj_RADTODEG)",
-            begin,
-        )
-        self.assertIn(
-            "call TimerStart(t, facingStepInterval, false, "
-            "function WGL_BeginChargeTick)",
-            begin,
-        )
-        self.assertEqual(
-            begin.count("call BlzSetUnitFacingEx(caster, facingAngle * bj_RADTODEG)"),
-            1,
+            self.assertNotIn(token, complete)
+        self.assertLess(
+            complete.index(
+                "call WGL_IssueChargeInternalStop(caster)"
+            ),
+            complete.index(
+                "call WGL_BeginChargeMove(caster, timerId)"
+            ),
         )
 
     def test_blocked_target_uses_fixed_same_layer_goal(self) -> None:
@@ -3729,8 +3730,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("WGL_CHARGE_PLANNING_DISTANCE = 1200.0", globals_text)
         self.assertIn("WGL_CHARGE_MIN_DISTANCE = 600.0", globals_text)
         self.assertIn("WGL_CHARGE_BASE_DISTANCE = 200.0", globals_text)
-        self.assertIn("WGL_CHARGE_CAST_WINDOW = 1.17", globals_text)
-        self.assertIn("WGL_CHARGE_MIN_CAST_TIME = 0.30", globals_text)
+        self.assertNotIn("WGL_CHARGE_CAST_WINDOW", globals_text)
+        self.assertNotIn("WGL_CHARGE_MIN_CAST_TIME", globals_text)
         self.assertIn("WGL_TREE_CLEAR_RADIUS = 128.0", globals_text)
         self.assertIn("WGL_STUN_DUMMY_TYPE = 'n100'", globals_text)
         self.assertIn("WGL_CHARGE_STUN_ABILITY = 'A11A'", globals_text)
@@ -3743,10 +3744,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertNotIn("WGL_CHARGE_DISPATCH", globals_text)
         self.assertNotIn("WGL_WindupTick", module)
         self.assertNotIn("WGL_CHARGE_WINDUP", module)
-        self.assertIn(
-            "function WGL_BeginChargeTick takes nothing returns nothing",
-            module,
-        )
+        self.assertNotIn("WGL_BeginChargeTick", module)
         self.assertIn(
             "call WGL_BreakTreesOnPath(previousX, previousY, x, y)",
             module,
@@ -3778,23 +3776,21 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         expected_order = (
             "call BlzSetUnitFacingEx(caster, initialFacingAngle * "
             "bj_RADTODEG)",
-            "if LoadInteger(WGL_CHARGE_HT, timerId, 41) == 0 then\n"
-            "        call WGL_PlayChargeCastAnimation(caster, timerId)\n"
-            "    endif",
             "call BlzStartUnitAbilityCooldown("
             "caster, abilityId, cooldownDuration)",
-            "if leadIn > 0.0 then",
-            "call TimerStart(t, leadIn, false, "
-            "function WGL_BeginChargeTick)",
             "call SaveInteger(WGL_CHARGE_HT, timerId, 42, "
             "WGL_CHARGE_STATE_CHARGING)",
+            "call PauseUnit(caster, false)",
             "call WGL_IssueChargeInternalStop(caster)",
             "call WGL_BeginChargeMove(caster, timerId)",
+            "call WGL_PlayChargeCastAnimation(caster)",
             "call TimerStart(t, WGL_CHARGE_INTERVAL, true, "
             "function WGL_ChargeTick)",
         )
         positions = [on_charge.index(token) for token in expected_order]
         self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("leadIn", on_charge)
+        self.assertNotIn("WGL_BeginChargeTick", on_charge)
         self.assertIn(
             'call WGL_RoutePrepareStraightFallback(t, "NO_PATH")',
             on_charge,
@@ -3931,11 +3927,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "* WGL_CHARGE_AGI_MULT))",
             module,
         )
-        self.assertIn(
-            "set leadIn = RMaxBJ(WGL_CHARGE_MIN_CAST_TIME, "
-            "WGL_CHARGE_CAST_WINDOW - movementDuration)",
-            module,
-        )
+        self.assertNotIn("leadIn", module)
         self.assertNotIn("ResetUnitAnimation(caster)", module)
         self.assertNotIn("LoadReal(WGL_COOLDOWN_HT, unitId, 9)", module)
         self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", module)
@@ -4141,12 +4133,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             )
             self.assertIn(
                 'call SaveStr(WGL_DUMMY_HT, \'Hpal\', 2, '
-                '"spell")',
+                '"attack")',
                 module,
             )
             self.assertIn(
                 'call SaveStr(WGL_DUMMY_HT, \'H999\', 2, '
-                '"spell")',
+                '"attack")',
                 module,
             )
             custom_map_line = next(

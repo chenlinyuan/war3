@@ -1116,7 +1116,7 @@ function WGL_ChargeAnimationName takes unit u returns string
     local integer skinType
     local string animation = ""
     if u == null or GetUnitTypeId(u) == 0 then
-        return "spell"
+        return "attack"
     endif
     set unitType = GetUnitTypeId(u)
     set skinType = BlzGetUnitSkin(u)
@@ -1126,7 +1126,7 @@ function WGL_ChargeAnimationName takes unit u returns string
         set animation = LoadStr(WGL_DUMMY_HT, unitType, 2)
     endif
     if animation == "" then
-        return "spell"
+        set animation = "attack"
     endif
     if WGL_UsesAlternateAnimations(u) then
         return animation + " alternate"
@@ -1134,28 +1134,17 @@ function WGL_ChargeAnimationName takes unit u returns string
     return animation
 endfunction
 
-function WGL_PlayChargeCastAnimation takes unit caster, integer timerId returns nothing
+function WGL_PlayChargeCastAnimation takes unit caster returns nothing
     local string chargeAnimation
-    local integer abilityId
-    if WGL_ITEM_ACTIVE then
-        if caster == null or GetUnitTypeId(caster) == 0 then
-            return
-        endif
-        set abilityId = LoadInteger(WGL_CHARGE_HT, timerId, 12)
-        if abilityId == 'A113' and not WGL_HasFullWarglaive(caster) then
-            return
-        endif
-        if abilityId == WGL_SEALED_CHARGE_ABILITY and (not WGL_HasSealedWarglaive(caster) or WGL_HasFullWarglaive(caster)) then
-            return
-        endif
-        set chargeAnimation = WGL_ChargeAnimationName(caster)
-        call SetUnitAnimation(caster, chargeAnimation)
-        if WGL_UsesAlternateAnimations(caster) then
-            call QueueUnitAnimation(caster, "stand alternate")
-        else
-            call QueueUnitAnimation(caster, "stand")
-        endif
-        call SaveInteger(WGL_CHARGE_HT, timerId, 41, 1)
+    if caster == null or GetUnitTypeId(caster) == 0 then
+        return
+    endif
+    set chargeAnimation = WGL_ChargeAnimationName(caster)
+    call SetUnitAnimation(caster, chargeAnimation)
+    if WGL_UsesAlternateAnimations(caster) then
+        call QueueUnitAnimation(caster, "stand alternate")
+    else
+        call QueueUnitAnimation(caster, "stand")
     endif
 endfunction
 
@@ -5111,63 +5100,6 @@ function WGL_BeginChargeMove takes unit caster, integer timerId returns nothing
     call WGL_CreateAfterimage(caster, GetUnitX(caster), GetUnitY(caster))
 endfunction
 
-function WGL_BeginChargeTick takes nothing returns nothing
-    local timer t = GetExpiredTimer()
-    local integer timerId = GetHandleId(t)
-    local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
-    local boolean sealedCharge = LoadInteger(WGL_CHARGE_HT, timerId, 11) != 0
-    local integer facingStepCount = LoadInteger(WGL_CHARGE_HT, timerId, 39)
-    local integer facingStepIndex
-    local real startFacingAngle
-    local real facingDelta
-    local real facingStepInterval
-    local real facingAngle
-    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or not IsUnitPaused(caster) or IsUnitType(caster, UNIT_TYPE_STUNNED) then
-        if caster != null and IsUnitType(caster, UNIT_TYPE_STUNNED) then
-            call WGL_LogRouteStop(t, "BEFORE_MOVE_STUNNED", 0.0, 0.0)
-        else
-            call WGL_LogRouteStop(t, "INTERRUPTED_BEFORE_MOVE", 0.0, 0.0)
-        endif
-        call WGL_FinishCharge(t)
-        set caster = null
-        set t = null
-        return
-    endif
-    if sealedCharge and not WGL_HasSealedWarglaive(caster) then
-        call WGL_LogRouteStop(t, "ITEM_LOST_BEFORE_MOVE", GetUnitX(caster), GetUnitY(caster))
-        call WGL_FinishCharge(t)
-        set caster = null
-        set t = null
-        return
-    endif
-    if facingStepCount > 1 then
-        set facingStepIndex = LoadInteger(WGL_CHARGE_HT, timerId, 38) + 1
-        set startFacingAngle = LoadReal(WGL_CHARGE_HT, timerId, 35)
-        set facingDelta = LoadReal(WGL_CHARGE_HT, timerId, 36)
-        set facingAngle = startFacingAngle + facingDelta * I2R(facingStepIndex) / I2R(facingStepCount)
-        call BlzSetUnitFacingEx(caster, facingAngle * bj_RADTODEG)
-        call SaveInteger(WGL_CHARGE_HT, timerId, 38, facingStepIndex)
-        if facingStepIndex < facingStepCount then
-            set facingStepInterval = LoadReal(WGL_CHARGE_HT, timerId, 37)
-            call TimerStart(t, facingStepInterval, false, function WGL_BeginChargeTick)
-            set caster = null
-            set t = null
-            return
-        endif
-    endif
-    call SaveInteger(WGL_CHARGE_HT, timerId, 42, WGL_CHARGE_STATE_CHARGING)
-    call WGL_SetChargeState(caster, WGL_CHARGE_STATE_CHARGING)
-    if LoadInteger(WGL_CHARGE_HT, timerId, 44) != 0 then
-        call PauseUnit(caster, false)
-        call SaveInteger(WGL_CHARGE_HT, timerId, 44, 0)
-    endif
-    call WGL_IssueChargeInternalStop(caster)
-    call WGL_BeginChargeMove(caster, timerId)
-    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
-    set caster = null
-    set t = null
-endfunction
-
 function WGL_CanBeginCharge takes unit caster, real targetX, real targetY returns boolean
     local integer terrainMode = WGL_GetTerrainMode(caster)
     local real startX = GetUnitX(caster)
@@ -5199,19 +5131,6 @@ function WGL_CanBeginCharge takes unit caster, real targetX, real targetY return
     return WGL_RouteSegmentClear(startX, startY, startX + directionX * WGL_CHARGE_STEP, startY + directionY * WGL_CHARGE_STEP)
 endfunction
 
-function WGL_ChargeFacingDelta takes real startAngle, real targetAngle, real clickAngle returns real
-    local real delta = Atan2(Sin(targetAngle - startAngle), Cos(targetAngle - startAngle))
-    local real clickDelta = Atan2(Sin(clickAngle - startAngle), Cos(clickAngle - startAngle))
-    if RAbsBJ(delta) > 2.95 then
-        if clickDelta > 0.0 and delta < 0.0 then
-            set delta = delta + 6.2831853072
-        elseif clickDelta < 0.0 and delta > 0.0 then
-            set delta = delta - 6.2831853072
-        endif
-    endif
-    return delta
-endfunction
-
 function WGL_CompleteChargePlan takes timer t returns nothing
     local integer timerId = GetHandleId(t)
     local unit caster = LoadUnitHandle(WGL_CHARGE_HT, timerId, 0)
@@ -5223,15 +5142,9 @@ function WGL_CompleteChargePlan takes timer t returns nothing
     local real chargeDistance = LoadReal(WGL_CHARGE_HT, timerId, 7)
     local integer stepCount
     local real movementDuration
-    local real leadIn
     local integer pathWaypointCount
     local integer waypointIndex
     local real initialFacingAngle
-    local real startFacingAngle
-    local real facingDelta
-    local real facingStepInterval
-    local real clickAngle
-    local integer facingStepCount
     local real cooldownDuration
     local timer runtimeWatchdog
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 or (sealedCharge and not WGL_HasSealedWarglaive(caster)) then
@@ -5257,43 +5170,15 @@ function WGL_CompleteChargePlan takes timer t returns nothing
     set initialFacingAngle = LoadReal(WGL_CHARGE_HT, timerId, 33)
     set stepCount = R2I(chargeDistance / WGL_CHARGE_STEP + 0.999)
     set movementDuration = I2R(stepCount) * WGL_CHARGE_INTERVAL
-    set leadIn = RMaxBJ(WGL_CHARGE_MIN_CAST_TIME, WGL_CHARGE_CAST_WINDOW - movementDuration)
-    set startFacingAngle = GetUnitFacing(caster) * bj_DEGTORAD
-    set facingDelta = 0.0
-    set facingStepInterval = leadIn
-    set facingStepCount = 1
-    if WGL_IsRouteMode(terrainMode) and pathWaypointCount > 0 and leadIn > 0.0 then
-        set facingStepCount = R2I(leadIn / WGL_CHARGE_INTERVAL + 0.999)
-        if facingStepCount < 1 then
-            set facingStepCount = 1
-        endif
-        set clickAngle = LoadReal(WGL_CHARGE_HT, timerId, 5)
-        set facingDelta = WGL_ChargeFacingDelta(startFacingAngle, initialFacingAngle, clickAngle)
-        if RAbsBJ(facingDelta) <= 0.01 then
-            set facingStepCount = 1
-        else
-            set facingStepInterval = leadIn / I2R(facingStepCount)
-        endif
-    endif
     set cooldownDuration = LoadReal(WGL_CHARGE_HT, timerId, 48)
     if cooldownDuration <= 0.0 then
         set cooldownDuration = WGL_GetChargeCooldown(caster, abilityId, sealedCharge)
     endif
-    if facingStepCount <= 1 then
-        call BlzSetUnitFacingEx(caster, initialFacingAngle * bj_RADTODEG)
-    endif
-    if LoadInteger(WGL_CHARGE_HT, timerId, 41) == 0 then
-        call WGL_PlayChargeCastAnimation(caster, timerId)
-    endif
+    call BlzSetUnitFacingEx(caster, initialFacingAngle * bj_RADTODEG)
     call BlzStartUnitAbilityCooldown(caster, abilityId, cooldownDuration)
     call SaveReal(WGL_CHARGE_HT, timerId, 25, initialFacingAngle)
     call SaveReal(WGL_CHARGE_HT, timerId, 26, initialFacingAngle)
     call SaveInteger(WGL_CHARGE_HT, timerId, 27, -1)
-    call SaveReal(WGL_CHARGE_HT, timerId, 35, startFacingAngle)
-    call SaveReal(WGL_CHARGE_HT, timerId, 36, facingDelta)
-    call SaveReal(WGL_CHARGE_HT, timerId, 37, facingStepInterval)
-    call SaveInteger(WGL_CHARGE_HT, timerId, 38, 0)
-    call SaveInteger(WGL_CHARGE_HT, timerId, 39, facingStepCount)
     call SaveInteger(WGL_CHARGE_HT, timerId, 18, pathWaypointCount)
     set waypointIndex = 0
     loop
@@ -5306,26 +5191,20 @@ function WGL_CompleteChargePlan takes timer t returns nothing
     call SaveUnitHandle(WGL_PLAN_HT, GetHandleId(runtimeWatchdog), 0, caster)
     call SaveTimerHandle(WGL_PLAN_HT, GetHandleId(runtimeWatchdog), 1, t)
     call SaveTimerHandle(WGL_CHARGE_HT, timerId, 29, runtimeWatchdog)
-    call TimerStart(runtimeWatchdog, leadIn + movementDuration + WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, function WGL_ChargeRuntimeWatchdog)
+    call TimerStart(runtimeWatchdog, movementDuration + WGL_CHARGE_RUNTIME_WATCHDOG_MARGIN, false, function WGL_ChargeRuntimeWatchdog)
     set runtimeWatchdog = null
     call WGL_CancelChargePlanWatchdog(timerId)
-    if leadIn > 0.0 then
-        if facingStepCount > 1 then
-            call TimerStart(t, facingStepInterval, false, function WGL_BeginChargeTick)
-        else
-            call TimerStart(t, leadIn, false, function WGL_BeginChargeTick)
-        endif
-    else
-        call SaveInteger(WGL_CHARGE_HT, timerId, 42, WGL_CHARGE_STATE_CHARGING)
-        call WGL_SetChargeState(caster, WGL_CHARGE_STATE_CHARGING)
-        if LoadInteger(WGL_CHARGE_HT, timerId, 44) != 0 then
-            call PauseUnit(caster, false)
-            call SaveInteger(WGL_CHARGE_HT, timerId, 44, 0)
-        endif
-        call WGL_IssueChargeInternalStop(caster)
-        call WGL_BeginChargeMove(caster, timerId)
-        call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
+    call SaveInteger(WGL_CHARGE_HT, timerId, 42, WGL_CHARGE_STATE_CHARGING)
+    call WGL_SetChargeState(caster, WGL_CHARGE_STATE_CHARGING)
+    if LoadInteger(WGL_CHARGE_HT, timerId, 44) != 0 then
+        call PauseUnit(caster, false)
+        call SaveInteger(WGL_CHARGE_HT, timerId, 44, 0)
     endif
+    call WGL_IssueChargeInternalStop(caster)
+    call WGL_BeginChargeMove(caster, timerId)
+    // Play last so the internal stop cannot cancel the chosen model sequence.
+    call WGL_PlayChargeCastAnimation(caster)
+    call TimerStart(t, WGL_CHARGE_INTERVAL, true, function WGL_ChargeTick)
     set caster = null
     set hitGroup = null
     set t = null
@@ -5430,7 +5309,6 @@ function WGL_RouteJobActivate takes nothing returns nothing
             set WGL_ROUTE_ACTIVE_JOB = job
             set WGL_ROUTE_JOB_PHASE = 1
             call WGL_PerfPrepareJob(caster)
-            call WGL_PlayChargeCastAnimation(caster, timerId)
             set watchdog = LoadTimerHandle(WGL_CHARGE_HT, timerId, 28)
             if watchdog != null then
                 call TimerStart(watchdog, WGL_CHARGE_PLAN_SOFT_DEADLINE, false, function WGL_ChargePlanWatchdog)

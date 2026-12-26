@@ -185,9 +185,9 @@ VAMP_BUFF_TEXT = "受到堕落天使之翼的吸血光环影响：普通攻击�
 BRILL_BUFF_TEXT = "受到炽天使之翼的辉煌光环影响：魔法恢复速度提高 300%，有效范围 700。"
 COMMAND_BUFF_TEXT = "受到恶魔之翼的命令光环影响：攻击力提高 50%，有效范围 700。"
 ENDUR_BUFF_TEXT = "受到恶魔之翼的耐久光环影响：攻击速度提高 40%，有效范围 700。"
-WARGLAIVE_CHARGE_BUFF_NAME = "雷霆冲锋"
+WARGLAIVE_CHARGE_BUFF_NAME = "冲锋"
 WARGLAIVE_CHARGE_BUFF_TEXT = (
-    "受到埃辛诺斯战刃的雷霆冲锋影响：|n"
+    "受到冲锋影响：|n"
     "每命中 1 个不同敌人，攻击力 +15，最多 20 层，持续 7 秒。"
 )
 

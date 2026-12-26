@@ -44,7 +44,7 @@ class AlasGuideTests(unittest.TestCase):
             "霜之哀伤",
             "addskill 冰封践踏",
             "埃辛诺斯战刃",
-            "addskill 雷霆冲锋",
+            "addskill 冲锋",
             "addskill只添加技能本身，不替代additem获取神器",
             "四、四翼",
             "堕落天使之翼",
@@ -105,6 +105,7 @@ class AlasGuideTests(unittest.TestCase):
     def test_prepared_startup_installs_guide_once_before_qt(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             startup = ITEM.prepare_alas_startup(Path(temp_name))
+            globals_text = (startup / "g.j").read_text(encoding="utf-8")
             functions = (startup / "f.j").read_text(encoding="utf-8")
             main = (startup / "m.j").read_text(encoding="utf-8")
 
@@ -117,6 +118,43 @@ class AlasGuideTests(unittest.TestCase):
         self.assertLess(
             main.index("call ALAS_InitGuide()"),
             main.index("call ALAS_InitQtCommand()"),
+        )
+        self.assertIn(
+            "boolean ALAS_LOSTTEMPLE_TEST_KIT = false",
+            globals_text,
+        )
+        self.assertEqual(
+            main.count("call ALAS_ScheduleLostTempleTestHero()"),
+            1,
+        )
+
+    def test_lost_temple_test_kit_spawns_strength_hero_and_two_fates(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            startup = ITEM.prepare_alas_startup(
+                Path(temp_name),
+                losttemple_test_kit=True,
+            )
+            globals_text = (startup / "g.j").read_text(encoding="utf-8")
+            functions = (startup / "f.j").read_text(encoding="utf-8")
+
+        self.assertIn(
+            "boolean ALAS_LOSTTEMPLE_TEST_KIT = true",
+            globals_text,
+        )
+        self.assertIn(
+            "set hero = CreateUnit(owner, 'Hmkg', x, y, 270.0)",
+            functions,
+        )
+        self.assertIn("call SetHeroLevel(hero, 10, false)", functions)
+        self.assertIn("call SetHeroAgi(hero, 100, true)", functions)
+        self.assertIn("call SetHeroInt(hero, 100, true)", functions)
+        self.assertEqual(functions.count("call CreateItem('ecof'"), 2)
+        mapper = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "losttemple_test_kit=SYNTHESIS.is_lost_temple_source(source)",
+            mapper,
         )
 
     def test_lua_module_runs_the_same_shared_guide(self) -> None:

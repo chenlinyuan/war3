@@ -369,7 +369,7 @@ class ObjectCopyLayoutTests(unittest.TestCase):
             "并额外造成敏捷×50%的伤害。",
             items["I108"]["utub"],
         )
-        self.assertNotIn("雷霆冲锋：", items["I108"]["utub"])
+        self.assertNotIn("冲锋：", items["I108"]["utub"])
         self.assertNotIn("不会触发命中叠层", items["I108"]["utub"])
         self.assertNotIn("霜冻新星：向敌方单位", items["I109"]["utub"])
         self.assertIn(
@@ -538,7 +538,7 @@ class ObjectCopyLayoutTests(unittest.TestCase):
         self.assertNotIn("|n", WGL.CHARGE_DESCRIPTION)
         self.assertNotIn("|n", ITEM.WARGLAIVE_CHARGE_DESCRIPTION)
         expected_charge = (
-            "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。"
+            "向目标方向冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。"
             "冲锋距离为200+敏捷×10，最低600。"
             "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
         )

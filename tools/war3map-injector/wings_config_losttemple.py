@@ -36,5 +36,6 @@ VAMP_BUFF_TEXT = "攻击时吸取生命。"
 BRILL_BUFF_TEXT = "提高魔法恢复速度。"
 COMMAND_BUFF_TEXT = "提高周围友军攻击力。"
 ENDUR_BUFF_TEXT = "提高周围友军攻击与移动速度。"
-WARGLAIVE_CHARGE_BUFF_TEXT = "邪能冲锋命中目标。"
+WARGLAIVE_CHARGE_BUFF_NAME = "冲锋"
+WARGLAIVE_CHARGE_BUFF_TEXT = "受到埃辛诺斯战刃的冲锋影响：每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 # 其余数值都跟着默认配置走，要调就照上面这样写一行覆盖。

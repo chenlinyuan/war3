@@ -117,16 +117,16 @@ ITEM_TOOLTIP = (
     "刃锋经过邪能锻造，至今仍燃烧着永不熄灭的邪焰。|r"
 )
 ITEM_DESCRIPTION = ITEM_TOOLTIP
-CHARGE_NAME = "雷霆冲锋"
+CHARGE_NAME = "冲锋"
 CHARGE_ICON_PATH = (
     r"ReplaceableTextures\CommandButtons\BTNGarrekCharge.blp"
 )
 CHARGE_DISABLED_ICON_PATH = (
     r"ReplaceableTextures\CommandButtonsDisabled\DISBTNGarrekCharge.blp"
 )
-CHARGE_DESCRIPTION = "向目标方向雷霆冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
+CHARGE_DESCRIPTION = "向目标方向冲锋，对沿途命中的敌人造成3×敏捷的伤害并眩晕5秒。冲锋距离为200+敏捷×10，最低600。每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 STACK_STATUS_TEXT = (
-    "受到埃辛诺斯战刃的雷霆冲锋影响："
+    "受到冲锋影响："
     "每命中1个不同敌人，攻击力+15，最多20层，持续7秒。"
 )
 
@@ -293,7 +293,7 @@ def warglaive_ability_specs():
         mod("amcs", 0, level=1),
     ]
     attack_mods = [
-        mod("anam", "雷霆冲锋（攻击力）"),
+        mod("anam", "冲锋（攻击力）"),
         mod("aart", CHARGE_ICON_PATH),
         mod("arar", CHARGE_ICON_PATH),
         mod("alev", 20),

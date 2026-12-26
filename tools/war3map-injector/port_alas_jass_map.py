@@ -708,7 +708,10 @@ def build(args: argparse.Namespace) -> int:
             warglaive,
         )
     )
-    startup = ITEM.prepare_alas_startup(work)
+    startup = ITEM.prepare_alas_startup(
+        work,
+        losttemple_test_kit=SYNTHESIS.is_lost_temple_source(source),
+    )
     load_sync = ITEM.prepare_jass_load_sync(work)
     tech_compat = TECH_COMPAT.prepare_bundle(work)
     if TECH_COMPAT.needs_robs_compat(source):

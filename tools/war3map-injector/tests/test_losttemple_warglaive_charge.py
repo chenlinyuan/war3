@@ -235,9 +235,9 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             "BNsi",
             "BNdo",
             "BNdi",
-            "ResetUnitAnimation",
         ):
             self.assertNotIn(unsupported_control, runtime)
+        self.assertNotIn("ResetUnitAnimation", charge_tick)
 
         complete = runtime[
             runtime.index("function WGL_CompleteChargePlan takes"):
@@ -3816,8 +3816,32 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             globals_text,
         )
         self.assertIn("WGL_CHARGE_WALK_TIME_SCALE = 2.0", globals_text)
-        self.assertIn("WGL_HUNTING_STEP = 50.0", globals_text)
-        self.assertIn("WGL_HUNTING_INTERVAL = 0.05", globals_text)
+        self.assertIn("WGL_HUNTING_STEP = 20.0", globals_text)
+        self.assertIn("WGL_HUNTING_INTERVAL = 0.02", globals_text)
+        self.assertIn(
+            "WGL_HUNTING_MIN_TURN_RADIUS = 120.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MAX_TURN_RADIUS = 160.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MAX_PATH_LENGTH = 800.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PASSTHROUGH_DISTANCE = 80.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_CONTACT_RELEASE_MARGIN = 16.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_FOLLOW_TICKS = 15",
+            globals_text,
+        )
         self.assertNotIn("WGL_CHARGE_MIN_WALK_TIME", globals_text)
         self.assertNotIn("WGL_CHARGE_CAST_WINDOW", globals_text)
         self.assertNotIn("WGL_CHARGE_MIN_CAST_TIME", globals_text)
@@ -4036,7 +4060,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "* WGL_CHARGE_AGI_MULT))",
             module,
         )
-        self.assertNotIn("leadIn", module)
+        self.assertNotIn("local real leadIn ", module)
         self.assertNotIn("ResetUnitAnimation(caster)", module)
         self.assertNotIn("LoadReal(WGL_COOLDOWN_HT, unitId, 9)", module)
         self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", module)

@@ -660,7 +660,7 @@ def agility_stun_entry(
         ident,
         "AOws",
         "敏捷天赋·冲锋眩晕",
-        "供敏捷天赋雷霆冲锋使用的眩晕。",
+        "供敏捷天赋冲锋使用的眩晕。",
         icon="",
         item_ability=0,
         hero_ability=0,
@@ -716,7 +716,7 @@ def agility_node_entries() -> list[dict[str, object]]:
             agility_node_id(0, 0),
             "雷行",
             icon_clap,
-            "雷霆冲锋冷却时间-4秒。",
+            "冲锋冷却时间-4秒。",
         ),
         book_entry(
             agility_node_id(0, 1),
@@ -736,7 +736,7 @@ def agility_node_entries() -> list[dict[str, object]]:
             agility_node_id(1, 0),
             "奔雷",
             icon_stormbolt,
-            "雷霆冲锋距离基础值+200，敏捷系数+2，距离上限+300。",
+            "冲锋距离基础值+200，敏捷系数+2，距离上限+300。",
         ),
         ability_entry(
             agility_node_id(1, 1),
@@ -758,7 +758,7 @@ def agility_node_entries() -> list[dict[str, object]]:
             agility_node_id(2, 0),
             "雷幕",
             icon_area_stun,
-            "雷霆冲锋命中半径+60，眩晕时间+1秒。",
+            "冲锋命中半径+60，眩晕时间+1秒。",
         ),
         ability_entry(
             agility_node_id(2, 1),
@@ -787,12 +787,12 @@ def agility_node_entries() -> list[dict[str, object]]:
             "狩猎",
             icon_hunting,
             (
-                "雷霆冲锋到达目标点后，使用剩余距离环绕目标，"
-                "并至少完成一圈。|n"
-                "环绕半径最高160，会根据目标点周围障碍自动缩小，最低80。|n"
-                "环绕沿用冲锋伤害、伤害半径和雷幕加成，"
-                "范围内敌人每次接触都会受伤。|n"
-                "每次命中刷新眩晕。"
+                "冲锋到达目标点后，会在500范围内寻找可到达的敌人，"
+                "自动追加1次追击冲锋。|n"
+                "追击会规划平滑转向路径，并优先选择本次尚未追击过的敌人；"
+                "每次追击结束后，以当前位置重新搜索。|n"
+                "追击沿用冲锋伤害、伤害半径、雷幕加成和眩晕刷新。|n"
+                "目标消失或路径受阻时停止追击。"
             ),
         ),
         ability_entry(
@@ -807,7 +807,7 @@ def agility_node_entries() -> list[dict[str, object]]:
             agility_node_id(4, 0),
             "雷鸣重压",
             icon_hammer,
-            "雷霆冲锋的敏捷伤害系数+2。",
+            "冲锋的敏捷伤害系数+2。",
         ),
         ability_entry(
             agility_node_id(4, 1),
@@ -832,16 +832,19 @@ def agility_node_entries() -> list[dict[str, object]]:
             agility_node_id(5, 0),
             "雷霆万钧",
             ICON_TRUE_MAN,
-            "雷霆冲锋结束后3秒内攻击速度+200%并法术免疫。",
+            "冲锋结束后3秒内攻击速度+200%并法术免疫。",
         ),
         marker_talent_entry(
             agility_node_id(5, 1),
             "锐不可当",
             icon_unbroken,
             (
-                "雷霆冲锋距离上限提升至3000。|n"
-                "雷霆冲锋及其后续动作可以撞断沿途树木，"
-                "并使狩猎环绕额外增加2圈。"
+                "冲锋可撞断沿途树木；直接撞死的敌人有30%概率尸体爆炸，"
+                "对周围200范围内的敌人造成本次冲锋伤害50%的伤害。|n"
+                "冲锋命中的敌人会沿冲锋方向被撞飞；"
+                "撞上树木、建筑或不可通行地形时，"
+                "额外受到本次冲锋伤害50%的伤害，树木会被撞断。|n"
+                "选择狩猎时，额外增加2次追击。"
             ),
         ),
         marker_talent_entry(
@@ -1705,7 +1708,7 @@ def sealed_artifact_ability_entries(
         ability_entry(
             SEALED_GLAIVE_CHARGE_ID,
             "ANcl",
-            "雷霆冲锋",
+            "冲锋",
             sealed_charge_tip,
             icon=ICON_GLAIVE_CHARGE,
             extra=[
@@ -1770,8 +1773,8 @@ def sealed_artifact_ability_entries(
         ability_entry(
             SEALED_GLAIVE_STUN_ID,
             "AOws",
-            "封印·雷霆冲锋眩晕",
-            "供雷霆冲锋使用的眩晕效果。",
+            "封印·冲锋眩晕",
+            "供冲锋使用的眩晕效果。",
             icon="",
             item_ability=0,
             extra=[

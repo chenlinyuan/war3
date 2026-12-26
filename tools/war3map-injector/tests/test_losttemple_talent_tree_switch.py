@@ -267,8 +267,22 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertEqual(value("T610", "atp1"), "狩猎")
         self.assertEqual(value("T616", "atp1"), "锐不可当")
-        self.assertIn("距离上限提升至3000", value("T616", "aub1"))
-        self.assertIn("额外增加2圈", value("T616", "aub1"))
+        self.assertNotIn("3000", value("T616", "aub1"))
+        self.assertIn("沿冲锋方向被撞飞", value("T616", "aub1"))
+        self.assertIn("撞上树木、建筑或不可通行地形时", value("T616", "aub1"))
+        self.assertIn("树木会被撞断", value("T616", "aub1"))
+        self.assertIn("本次冲锋伤害50%", value("T616", "aub1"))
+        self.assertIn("直接撞死的敌人有30%概率尸体爆炸", value("T616", "aub1"))
+        self.assertIn(
+            "对周围200范围内的敌人造成本次冲锋伤害50%的伤害",
+            value("T616", "aub1"),
+        )
+        self.assertIn("额外增加2次追击", value("T616", "aub1"))
+        self.assertNotIn("环绕", value("T610", "aub1"))
+        self.assertNotIn("环绕", value("T616", "aub1"))
+        self.assertIn("500范围内寻找可到达的敌人", value("T610", "aub1"))
+        self.assertIn("自动追加1次追击冲锋", value("T610", "aub1"))
+        self.assertIn("优先选择本次尚未追击过的敌人", value("T610", "aub1"))
         self.assertNotIn("距离上限提升至3000", value("T610", "aub1"))
         self.assertIn("攻击速度+200%", value("T615", "aub1"))
         self.assertIn("法术免疫", value("T615", "aub1"))
@@ -374,19 +388,64 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn("set WGL_TREE_BREAKING[i] = false", warglaive)
         self.assertIn("if WGL_AgilityNode(u, 'T616') then", warglaive)
         self.assertIn(
-            "function WGL_HuntingRequiredLaps takes unit caster returns integer",
+            "function WGL_HuntingRequiredPursuits takes unit caster "
+            "returns integer",
             warglaive,
         )
-        self.assertIn("function WGL_BeginHuntingOrbit takes", warglaive)
+        self.assertIn("function WGL_BeginHuntingPursuit takes", warglaive)
         self.assertIn("function WGL_HuntingTick takes", warglaive)
-        self.assertIn("WGL_HUNTING_MAX_RADIUS = 160.0", warglaive_globals)
-        self.assertIn("WGL_HUNTING_MIN_RADIUS = 80.0", warglaive_globals)
+        self.assertIn("WGL_HUNTING_STEP = 20.0", warglaive_globals)
+        self.assertIn("WGL_HUNTING_INTERVAL = 0.02", warglaive_globals)
+        self.assertIn(
+            "WGL_HUNTING_MIN_TURN_RADIUS = 120.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MAX_TURN_RADIUS = 160.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PATH_SAMPLE_DISTANCE = 20.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MAX_PATH_LENGTH = 800.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PASSTHROUGH_DISTANCE = 80.0",
+            warglaive_globals,
+        )
         self.assertIn(
             "WGL_HUNTING_CONTACT_SCAN_RADIUS = 320.0",
             warglaive_globals,
         )
         self.assertIn(
-            "WGL_HUNTING_CONTACT_PADDING = 8.0",
+            "WGL_HUNTING_NEARBY_TARGET_RADIUS = 500.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_CONTACT_RELEASE_MARGIN = 16.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_HEIGHT = 120.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_HEIGHT_STEP = 24.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_FOLLOW_TICKS = 15",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_LIFESPAN = 1.10",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_FADE_POINT = 0.70",
             warglaive_globals,
         )
         self.assertIn(
@@ -425,38 +484,299 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
                 warglaive.index("function WGL_CancelChargeForUnit takes")
             ],
         )
-        self.assertIn("function WGL_ChooseHuntingRadius takes", warglaive)
-        self.assertIn("event=HUNTING_START radius=", warglaive)
-        self.assertIn("event=HUNTING_SKIP reason=NO_CLEAR_RADIUS", warglaive)
+        hunting_runtime = warglaive[
+            warglaive.index("function WGL_HuntingAngleDelta takes"):
+            warglaive.index("function WGL_ChargeTick takes")
+        ]
+        self.assertNotIn("ChooseHuntingRadius", hunting_runtime)
+        self.assertNotIn("HuntingOrbitCollisions", hunting_runtime)
+        self.assertNotIn("FindHuntingInnerTarget", hunting_runtime)
+        self.assertNotIn("HUNTING_DIVE", hunting_runtime)
+        self.assertNotIn("HUNTING_EXTEND", hunting_runtime)
+        self.assertNotIn("WGL_HasHuntingTargetNearby", hunting_runtime)
+        self.assertIn(
+            "if target == caster or GetWidgetLife(target) <= 0.405 then",
+            warglaive,
+        )
+        self.assertIn(
+            "GroupEnumUnitsInRange(scan, GetUnitX(caster), "
+            "GetUnitY(caster), WGL_HUNTING_NEARBY_TARGET_RADIUS, null)",
+            hunting_runtime,
+        )
+        self.assertIn("not IsUnitInGroup(victim, markedTargets)", hunting_runtime)
+        self.assertIn("victim == previousTarget", hunting_runtime)
+        self.assertIn(
+            "local real bestDistanceSquared = -1.0",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "priority == bestPriority and "
+            "distanceSquared > bestDistanceSquared",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if WGL_IsChargeTarget(caster, victim) and "
+            "(rejectedTargets == null or not IsUnitInGroup(victim, rejectedTargets)) then",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if WGL_HuntingFindPath(caster, startX, startY, startAngle, "
+            "targetX, targetY, treeBreaking, releaseDistance) then",
+            hunting_runtime,
+        )
+        self.assertIn("if releaseDistance > 0.0 then", hunting_runtime)
+        self.assertIn(
+            "WGL_HuntingFindPath(caster, startX, startY, startAngle, "
+            "targetX, targetY, treeBreaking, 0.0)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 81, 1)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_TARGET_SKIP reason=NO_PATH target=",
+            hunting_runtime,
+        )
+        self.assertIn("releaseDistance=", hunting_runtime)
+        self.assertIn(
+            "function WGL_HuntingTargetWithinReleaseDistance takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_HuntingContactRadius(caster, victim, damageRadius) + "
+            "WGL_HUNTING_CONTACT_RELEASE_MARGIN",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if WGL_HuntingTargetWithinReleaseDistance(caster, target, "
+            "damageRadius, startX, startY) then",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingPathReleasesTarget takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if candidateLength > 0.0 and (releaseDistance <= 0.0 or "
+            "WGL_HuntingPathReleasesTarget(targetX, targetY, releaseDistance)) then",
+            hunting_runtime,
+        )
+        self.assertIn("event=HUNTING_SKIP reason=NO_TARGET radius=", hunting_runtime)
+        self.assertIn("event=HUNTING_START pursuit=", hunting_runtime)
+        self.assertIn("contactReleased=", hunting_runtime)
+        self.assertIn("releaseFallback=", hunting_runtime)
+        self.assertIn("event=HUNTING_RELEASE pursuit=", hunting_runtime)
+        self.assertIn("event=HUNTING_STOP reason=PATH_BLOCKED", hunting_runtime)
+        self.assertIn(
+            "function WGL_HuntingShowSegmentMarker takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            'call SetTextTagText(marker, "追击" + I2S(pursuit) + "/" + '
+            'I2S(totalPursuits) + suffix, size)',
+            hunting_runtime,
+        )
+        self.assertIn("set suffix = \"!\"", hunting_runtime)
+        self.assertIn(
+            "call SetTextTagColor(marker, 255, green, blue, 255)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call SetTextTagLifespan(marker, "
+            "WGL_HUNTING_MARKER_LIFESPAN)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call SetTextTagFadepoint(marker, "
+            "WGL_HUNTING_MARKER_FADE_POINT)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call SetTextTagVisibility(marker, "
+            "GetLocalPlayer() == GetOwningPlayer(caster))",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call SaveTextTagHandle(WGL_CHARGE_HT, timerId, "
+            "82 + pursuit - 1, marker)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call WGL_HuntingShowSegmentMarker(timerId, caster, "
+            "completed + 1, WGL_HuntingRequiredPursuits(caster))",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "local boolean releaseFallback",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set releaseFallback = LoadInteger("
+            "WGL_CHARGE_HT, timerId, 81) != 0",
+            hunting_runtime,
+        )
+        self.assertIn("if releaseFallback then", hunting_runtime)
+        plan_next = warglaive[
+            warglaive.index("function WGL_HuntingPlanNext takes"):
+            warglaive.index("function WGL_HuntingCompleteSegment takes")
+        ]
+        self.assertLess(
+            plan_next.index("event=HUNTING_SKIP reason=NO_TARGET radius="),
+            plan_next.index("call WGL_HuntingShowSegmentMarker("),
+        )
+        self.assertIn(
+            "function WGL_HuntingAppendPassThrough takes",
+            hunting_runtime,
+        )
+        self.assertLess(
+            plan_next.index("call WGL_HuntingAppendPassThrough("),
+            plan_next.index("call WGL_HuntingInstallPath(timerId)"),
+        )
+        self.assertIn(
+            "WGL_HUNTING_PATH_X[index] - targetX",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PASSTHROUGH_DISTANCE",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingUpdateSegmentMarkers takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "call SetTextTagVelocity(marker, 0.0, "
+            "WGL_HUNTING_MARKER_RISE_SPEED)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if totalLength > WGL_HUNTING_MAX_PATH_LENGTH + 0.5 then",
+            hunting_runtime,
+        )
+        self.assertIn("set delta = Acos(turnRadius / centerDistance)", hunting_runtime)
+        self.assertIn(
+            "function WGL_HuntingTryDoubleArcPath takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set along = (3.0 * turnRadius * turnRadius + "
+            "centerDistance * centerDistance) / (2.0 * centerDistance)",
+            hunting_runtime,
+        )
+        self.assertIn("local integer secondSide = -firstSide", hunting_runtime)
+        self.assertIn(
+            "set angle = startRadial + I2R(side) * sweep * "
+            "I2R(index) / I2R(arcSteps)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set candidateLength = WGL_HuntingTryDoubleArcPath("
+            "startX, startY, startAngle, targetX, targetY, leadDistance, "
+            "turnRadius, side, treeBreaking, false)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_CANDIDATE_LENGTH[candidateIndex] < "
+            "WGL_HUNTING_CANDIDATE_LENGTH[bestIndex] then",
+            hunting_runtime,
+        )
+        self.assertIn("set bestIndex = candidateIndex", hunting_runtime)
+        self.assertIn(
+            "if not WGL_HuntingSegmentClear(previousX, previousY, nextX, nextY, treeBreaking) then",
+            hunting_runtime,
+        )
+        self.assertIn("call WGL_HuntingInstallPath(timerId)", hunting_runtime)
+        hunting_tick = warglaive[
+            warglaive.index("function WGL_HuntingTick takes"):
+            warglaive.index("function WGL_BeginHuntingPursuit takes")
+        ]
+        self.assertNotIn("WGL_HuntingFindPath", hunting_tick)
+        self.assertNotIn("WGL_AStar", hunting_tick)
+        self.assertNotIn("WGL_PathFrontierPlan", hunting_tick)
+        self.assertIn(
+            "set targetX = LoadReal(WGL_CHARGE_HT, timerId, 3000 + pathIndex)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "set targetY = LoadReal(WGL_CHARGE_HT, timerId, 4000 + pathIndex)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "call BlzSetUnitFacingEx(caster, movementAngle * bj_RADTODEG)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "local boolean contactReleased = "
+            "LoadInteger(WGL_CHARGE_HT, timerId, 79) != 0",
+            hunting_tick,
+        )
+        self.assertIn(
+            "local boolean targetContacted = "
+            "LoadInteger(WGL_CHARGE_HT, timerId, 80) != 0",
+            hunting_tick,
+        )
+        self.assertIn(
+            "call WGL_HuntingUpdateSegmentMarkers(timerId, caster)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "if not contactReleased and not "
+            "WGL_HuntingTargetWithinReleaseDistance(caster, currentTarget, "
+            "damageRadius, nextX, nextY) then",
+            hunting_tick,
+        )
+        self.assertIn(
+            "if not targetContacted and not "
+            "WGL_IsChargeTarget(caster, currentTarget) then",
+            hunting_tick,
+        )
+        self.assertIn(
+            "call WGL_BreakTreesOnPath(previousX, previousY, nextX, nextY)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "WGL_HuntingPursuitCollisions(timerId, caster, previousX, previousY, "
+            "nextX, nextY, damage, damageRadius, hitGroup, segmentHits, "
+            "currentTarget, contactReleased)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "if victim != currentTarget or contactReleased then",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if hitTarget and not targetContacted then",
+            hunting_tick,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 80, 1)",
+            hunting_tick,
+        )
+        self.assertIn(
+            "event=HUNTING_HIT pursuit=",
+            hunting_tick,
+        )
+        self.assertNotIn(
+            "if hitTarget or pathIndex >= pathCount then",
+            hunting_tick,
+        )
+        self.assertIn(
+            "if pathIndex >= pathCount then",
+            hunting_tick,
+        )
+        self.assertNotIn("WGL_AddChargeStack", hunting_tick)
+        self.assertNotIn("SetUnitFacing(", hunting_tick)
+        self.assertIn(
+            "call WGL_DealChargeDamage(\"HUNTING\", timerId, caster, victim, damage)",
+            hunting_runtime,
+        )
         self.assertIn(
             "call WGL_RefreshHuntingStun(caster, victim)",
-            warglaive,
-        )
-
-        orbit = warglaive[
-            warglaive.index("function WGL_PointSegmentDistanceSquared takes"):
-            warglaive.index("function WGL_BeginHuntingOrbit takes")
-        ]
-        self.assertNotIn("WGL_AddChargeStack", orbit)
-        self.assertIn("local boolean treeBreaking = WGL_AgilityNode(caster, 'T616')", orbit)
-        self.assertIn("call WGL_BreakTreesOnPath(previousX, previousY, nextX, nextY)", orbit)
-        self.assertIn("WGL_RouteSegmentClear(previousX, previousY, nextX, nextY)", orbit)
-        self.assertNotIn("hitCount", orbit)
-        self.assertNotIn("damageTick", orbit)
-        self.assertIn(
-            "call WGL_HuntingOrbitCollisions(timerId, caster, previousX, previousY, nextX, nextY, damage, damageRadius, hitGroup, lapHits)",
-            orbit,
+            hunting_runtime,
         )
         self.assertIn(
-            'call WGL_DealChargeDamage("HUNTING", timerId, caster, victim, damage)',
-            orbit,
-        )
-        self.assertIn(
-            'call WGL_DealChargeDamage("CHARGE", timerId, caster, victim, damage)',
-            warglaive,
-        )
-        self.assertIn(
-            "set applied = UnitDamageTarget(caster, victim, damage, true, false, ATTACK_TYPE_HERO, DAMAGE_TYPE_NORMAL, WEAPON_TYPE_WHOKNOWS)",
+            "call WGL_DealChargeDamage(\"CHARGE\", timerId, caster, victim, damage)",
             warglaive,
         )
         self.assertEqual(
@@ -467,150 +787,152 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             ),
             1,
         )
-        self.assertNotIn(
-            "call UnitDamageTarget(caster, victim, damage, true, false, "
-            "ATTACK_TYPE_CHAOS, DAMAGE_TYPE_UNIVERSAL, "
-            "WEAPON_TYPE_WHOKNOWS)",
-            warglaive,
-        )
-        self.assertIn(
-            "call GroupEnumUnitsInRange(WGL_CHARGE_CANDIDATE_GROUP, midpointX, midpointY, scanRadius, null)",
-            orbit,
-        )
-        self.assertIn(
-            "return casterCollision + victimCollision + "
-            "WGL_HUNTING_CONTACT_PADDING + contactBonus",
-            warglaive,
-        )
-        self.assertIn(
-            "set distanceSquared = WGL_PointSegmentDistanceSquared(GetUnitX(victim), GetUnitY(victim), previousX, previousY, nextX, nextY)",
-            orbit,
-        )
-        self.assertIn(
-            "if distanceSquared <= contactRadius * contactRadius then",
-            orbit,
-        )
-        self.assertIn(
-            "if WGL_IsChargeTarget(caster, victim) and not IsUnitInGroup(victim, lapHits) then",
-            orbit,
-        )
-        self.assertIn("set lapDistance = lapDistance + actualStep", orbit)
-        self.assertIn("set lap = lap + 1", orbit)
-        self.assertIn("call GroupClear(lapHits)", orbit)
-        self.assertIn(
-            "function WGL_FindHuntingInnerTarget takes unit caster, "
-            "real centerX, real centerY, real orbitRadius, "
-            "real damageRadius returns unit",
-            warglaive,
-        )
-        self.assertIn(
-            "function WGL_HuntingInnerTargetValid takes unit caster, "
-            "unit victim, real centerX, real centerY, "
-            "real orbitRadius, real damageRadius returns boolean",
-            warglaive,
-        )
-        self.assertIn(
-            "function WGL_HuntingSetReturnState takes integer timerId, "
-            "unit caster, real centerX, real centerY returns nothing",
-            warglaive,
-        )
-        self.assertIn(
-            'call WGL_LogRoute("event=HUNTING_DIVE lap="',
-            orbit,
-        )
-        self.assertIn(
-            "call SaveInteger(WGL_CHARGE_HT, timerId, 77, 1)",
-            orbit,
-        )
-        self.assertIn(
-            "if diveState == 0 then\n"
-            "        set remaining = RMaxBJ(0.0, remaining - actualStep)",
-            orbit,
-        )
-        self.assertIn(
-            "set actualStep = radialStep",
-            orbit,
-        )
-        self.assertIn(
-            "set radialStep = RMinBJ(moveStep, desiredRadius - radius)",
-            orbit,
-        )
-        self.assertIn(
-            "set radius = radius + radialStep",
-            orbit,
-        )
-        self.assertIn(
-            "set nextX = centerX + radius * Cos(radialAngle)",
-            orbit,
-        )
-        self.assertIn(
-            "set nextY = centerY + radius * Sin(radialAngle)",
-            orbit,
-        )
-        self.assertIn(
-            "set orbitAngle = radialAngle",
-            orbit,
-        )
-        self.assertNotIn(
-            "set orbitAngle = radialAngle + 1.5707963268",
-            orbit,
-        )
-        self.assertIn(
-            "set movementAngle = orbitAngle + bj_PI * 0.5",
-            orbit,
-        )
-        self.assertNotIn("set radius = desiredRadius", orbit)
-        self.assertIn(
-            "set minimumDistance = orbitRadius + "
-            "2.0 * bj_PI * orbitRadius",
-            warglaive,
-        )
-        self.assertIn(
-            "set circumference = 2.0 * bj_PI * desiredRadius",
-            orbit,
-        )
-        self.assertIn(
-            "if lap < WGL_HuntingRequiredLaps(caster) then",
-            orbit,
-        )
-        self.assertIn("event=HUNTING_EXTEND lap=", orbit)
-        self.assertIn(
-            "2.0 * bj_PI * desiredRadius - lapDistance + 0.001",
-            orbit,
-        )
-        hunting_runtime = warglaive[
-            warglaive.index("function WGL_HuntingRadiusClear takes"):
-            warglaive.index("function WGL_ChargeTick takes")
-        ]
-        self.assertNotIn("6.2831853072", hunting_runtime)
-        required_laps = warglaive[
-            warglaive.index("function WGL_HuntingRequiredLaps takes"):
+        required_pursuits = warglaive[
+            warglaive.index("function WGL_HuntingRequiredPursuits takes"):
             warglaive.index("function WGL_RefreshHuntingStun takes")
         ]
         self.assertIn(
             "if WGL_AgilityNode(caster, 'T616') then",
-            required_laps,
+            required_pursuits,
         )
-        self.assertIn("return 3", required_laps)
-        self.assertIn("return 1", required_laps)
-        begin = warglaive[
-            warglaive.index("function WGL_BeginHuntingOrbit takes"):
+        self.assertIn("return 3", required_pursuits)
+        self.assertIn("return 1", required_pursuits)
+        self.assertIn(
+            "WGL_KNOCKBACK_DISTANCE = 240.0",
+            warglaive_globals,
+        )
+        self.assertIn("WGL_KNOCKBACK_TICKS = 15", warglaive_globals)
+        self.assertIn(
+            "WGL_KNOCKBACK_DAMAGE_RATIO = 0.5",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_KNOCKBACK_POSE_TIME_SCALE = 1.35",
+            warglaive_globals,
+        )
+        knockback = warglaive[
+            warglaive.index("function WGL_FinishKnockback takes"):
             warglaive.index("function WGL_ChargeTick takes")
         ]
+        self.assertIn(
+            "function WGL_KnockbackTick takes nothing returns nothing",
+            knockback,
+        )
+        self.assertIn(
+            "function WGL_BeginKnockback takes",
+            knockback,
+        )
+        self.assertIn(
+            "WGL_PathingSafeLength(startX, startY, angle, "
+            "WGL_KNOCKBACK_DISTANCE)",
+            knockback,
+        )
+        self.assertIn(
+            "WGL_FindKnockbackTree(victim, startX, startY, angle, "
+            "WGL_KNOCKBACK_DISTANCE)",
+            knockback,
+        )
+        self.assertIn("WGL_BreakKnockbackTree(hitTree)", knockback)
+        self.assertIn("call KillDestructable(tree)", knockback)
+        self.assertNotIn("call WGL_BreakTreesOnPath(", knockback)
+        self.assertIn(
+            "WGL_PathingSegmentClear(currentX, currentY, nextX, nextY)",
+            knockback,
+        )
+        self.assertIn(
+            'WGL_DealChargeDamage("KNOCKBACK", '
+            "chargeTimerId, caster, victim, damage)",
+            knockback,
+        )
+        self.assertIn('reason == "TREE"', knockback)
+        self.assertIn(
+            'call WGL_ApplyKnockbackImpact(chargeTimerId, caster, '
+            'victim, impactDamage, "TERRAIN", null)',
+            knockback,
+        )
+        self.assertIn(
+            "set reason = WGL_KnockbackWorldReason(",
+            knockback,
+        )
+        self.assertIn('"BUILDING"', knockback)
+        self.assertIn("event=KNOCKBACK_BEGIN", knockback)
+        self.assertIn("event=KNOCKBACK_STOP", knockback)
+        self.assertIn('call SetUnitAnimation(victim, "walk")', knockback)
+        self.assertNotIn('call SetUnitAnimation(victim, "death")', knockback)
+        self.assertIn(
+            "call SetUnitTimeScale(victim, "
+            "WGL_KNOCKBACK_POSE_TIME_SCALE)",
+            knockback,
+        )
+        self.assertIn("call ResetUnitAnimation(victim)", knockback)
+        self.assertNotIn("SetUnitPathing(victim", knockback)
+        self.assertNotIn("IssuePointOrder", knockback)
+        self.assertIn(
+            "WGL_EXPLODE_CHARGE_KILL_CHANCE = 30",
+            warglaive_globals,
+        )
+        self.assertIn("WGL_EXPLOSION_RADIUS = 200.0", warglaive_globals)
+        self.assertIn(
+            "WGL_EXPLOSION_DAMAGE_RATIO = 0.5",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "GetRandomInt(1, 100) <= WGL_EXPLODE_CHARGE_KILL_CHANCE",
+            warglaive,
+        )
+        self.assertIn("call SetUnitExploded(victim, true)", warglaive)
+        self.assertIn("call SetUnitExploded(victim, false)", warglaive)
+        self.assertIn("event=CHARGE_EXPLODE", warglaive)
+        explosion = warglaive[
+            warglaive.index("function WGL_ExplodeChargeKill takes"):
+            warglaive.index("function WGL_ChargeTick takes")
+        ]
+        self.assertIn(
+            "GroupEnumUnitsInRange(WGL_EXPLOSION_GROUP, x, y, "
+            "WGL_EXPLOSION_RADIUS, null)",
+            explosion,
+        )
+        self.assertIn(
+            'call WGL_DealChargeDamage("EXPLOSION", '
+            "chargeTimerId, caster, target, explosionDamage)",
+            explosion,
+        )
+        self.assertNotIn("ThunderClapCaster.mdl", explosion)
+        self.assertEqual(explosion.count("WGL_ExplodeChargeKill"), 1)
+        self.assertIn(
+            "function WGL_KnockbackTreeCallback takes nothing returns nothing",
+            warglaive,
+        )
+        self.assertIn(
+            "if not sealedCharge and WGL_AgilityNode(caster, 'T616') then",
+            warglaive,
+        )
+        self.assertIn(
+            "call WGL_BeginKnockback(timerId, caster, victim, "
+            "movementAngle, damage)",
+            warglaive,
+        )
+        begin = warglaive[
+            warglaive.index("function WGL_BeginHuntingPursuit takes"):
+            warglaive.index("function WGL_FinishKnockback takes")
+        ]
+        self.assertIn(
+            "if caster == null or LoadInteger(WGL_CHARGE_HT, timerId, 51) != 1 then",
+            begin,
+        )
+        self.assertIn(
+            "if not WGL_HuntingPlanNext(t) then",
+            begin,
+        )
         self.assertIn(
             "call SaveInteger(WGL_CHARGE_HT, timerId, 71, 0)",
             begin,
         )
-        self.assertIn(
-            "call SaveReal(WGL_CHARGE_HT, timerId, 72, 0.0)",
-            begin,
-        )
-        self.assertIn(
-            "call SaveReal(WGL_CHARGE_HT, timerId, 64, 0.0)",
-            begin,
-        )
         self.assertNotIn("call SetUnitX(", begin)
         self.assertNotIn("call SetUnitY(", begin)
+        self.assertNotIn("WGL_HuntingFindPath", begin)
+        self.assertNotIn("WGL_AddChargeStack", begin)
+        self.assertNotIn("BlzStartUnitAbilityCooldown", begin)
         self.assertIn(
             "call SaveGroupHandle(WGL_CHARGE_HT, timerId, 75, CreateGroup())",
             begin,
@@ -623,11 +945,11 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             warglaive.index("function WGL_OnChargePoint takes"):
             warglaive.index("function WGL_OnChargeOrder takes")
         ]
-        self.assertIn(
+        self.assertNotIn(
             "if WGL_AgilityNode(caster, 'T616') then",
             charge,
         )
-        self.assertIn(
+        self.assertNotIn(
             "set chargeDistanceCap = WGL_CHARGE_MAX_DISTANCE",
             charge,
         )

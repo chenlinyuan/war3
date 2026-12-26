@@ -1389,7 +1389,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         glaive = fields(self.items[TALENT.SEALED_ARTIFACT_WARGLAIVE_ID])["utub"]
         self.assertIn("敏捷+10。|n", glaive)
         self.assertIn("|cff5ddf26攻击速度+30%。|r|n", glaive)
-        self.assertNotIn("雷霆冲锋：", glaive)
+        self.assertNotIn("冲锋：", glaive)
         self.assertNotIn("不会触发命中叠层", glaive)
         self.assertIn(
             "|cff5ddf26裂波：普通攻击有15%概率触发，"
@@ -1398,7 +1398,7 @@ class ArtifactContractTalentTreeTests(unittest.TestCase):
         )
         self.assertNotIn("装备后获得技能", glaive)
         self.assertNotIn("封印裂波", glaive)
-        self.assertNotIn("不提供雷霆冲锋", glaive)
+        self.assertNotIn("不提供冲锋", glaive)
 
         frost = fields(
             self.items[TALENT.SEALED_ARTIFACT_FROSTMOURNE_ID]

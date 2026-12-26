@@ -145,7 +145,7 @@ WARGLAIVE_ITEM_TOOLTIP = WGL.ITEM_TOOLTIP
 WARGLAIVE_ITEM_DESCRIPTION = WGL.ITEM_DESCRIPTION
 WARGLAIVE_CHARGE_DESCRIPTION = WGL.CHARGE_DESCRIPTION
 LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION = (
-    "向目标方向雷霆冲锋，对沿途命中的敌人造成伤害并眩晕。|n"
+    "向目标方向冲锋，对沿途命中的敌人造成伤害并眩晕。|n"
     "天赋版基础伤害为40+1.5×敏捷，距离为200+6×敏捷，"
     "最低450、最高1800，冷却20秒、眩晕1.5秒。"
 )
@@ -578,7 +578,11 @@ def configure_equipment_ownership(
         )
 
 
-def prepare_alas_startup(work: Path) -> Path:
+def prepare_alas_startup(
+    work: Path,
+    *,
+    losttemple_test_kit: bool = False,
+) -> Path:
     """Copy startup scripts and install the manual qt full-map command."""
     source = ROOT / "scripts" / "alas-startup"
     target = work / "_startup"
@@ -587,7 +591,9 @@ def prepare_alas_startup(work: Path) -> Path:
     shutil.copytree(source, target)
     globals_path = target / "g.j"
     globals_path.write_text(
-        "boolean ALAS_QT_ACTIVE = false\n",
+        "boolean ALAS_QT_ACTIVE = false\n"
+        "boolean ALAS_LOSTTEMPLE_TEST_KIT = %s\n"
+        % ("true" if losttemple_test_kit else "false"),
         encoding="utf-8",
     )
     functions = target / "f.j"
@@ -633,7 +639,8 @@ def prepare_alas_startup(work: Path) -> Path:
     (target / "m.j").write_text(
         "call ALAS_StartupMessage()\n"
         "call ALAS_InitGuide()\n"
-        "call ALAS_InitQtCommand()\n",
+        "call ALAS_InitQtCommand()\n"
+        "call ALAS_ScheduleLostTempleTestHero()\n",
         encoding="utf-8",
     )
     return target
@@ -1471,6 +1478,15 @@ def patch_losttemple_agility_charge_description(object_dir: Path) -> None:
         0,
         LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION,
     )
+    set_object_mod_value(
+        object_dir / "merged.w3a",
+        "w3a",
+        "A113",
+        "atp1",
+        1,
+        0,
+        "冲锋",
+    )
 
 
 def ability_mod(
@@ -1581,7 +1597,7 @@ def patch_warglaive_sources(sources: dict[str, Path]) -> None:
         [
             ("aart", 0, 0, GARREK_CHARGE_ICON),
             ("arar", 0, 0, GARREK_CHARGE_ICON),
-            ("atp1", 1, 0, "雷霆冲锋"),
+            ("atp1", 1, 0, "冲锋"),
             ("aub1", 1, 0, WARGLAIVE_CHARGE_DESCRIPTION),
         ],
     )

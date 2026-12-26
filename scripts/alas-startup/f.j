@@ -24,7 +24,7 @@ function ALAS_InitGuide takes nothing returns nothing
     set description = description + "|cffff8c00三、三神器与主动技能|r|n"
     set description = description + "|cff66ccff魔神之握|r：对应主动技能“死亡之指”，也可用 |cffffcc00addskill 死亡之指|r 手动添加。|n"
     set description = description + "|cff66ccff霜之哀伤|r：对应主动技能“冰封践踏”，也可用 |cffffcc00addskill 冰封践踏|r 手动添加。|n"
-    set description = description + "|cff66ccff埃辛诺斯战刃|r：对应主动技能“雷霆冲锋”，也可用 |cffffcc00addskill 雷霆冲锋|r 手动添加。|n"
+    set description = description + "|cff66ccff埃辛诺斯战刃|r：对应主动技能“冲锋”，也可用 |cffffcc00addskill 冲锋|r 手动添加。|n"
     set description = description + "|cffaaaaaa神器正常获得后会自动提供对应主动技能；addskill只添加技能本身，不替代additem获取神器。|r|n"
     set description = description + "|cffff8c00四、四翼|r|n"
     set description = description + "堕落天使之翼：吸血与生存；炽天使之翼：团队辅助与重生。|n"
@@ -56,4 +56,38 @@ function ALAS_InitGuide takes nothing returns nothing
     call QuestItemSetCompleted(guideEntry, false)
     set guide = null
     set guideEntry = null
+endfunction
+
+function ALAS_SpawnLostTempleTestHero takes nothing returns nothing
+    local player owner = Player(0)
+    local integer startIndex
+    local real x
+    local real y
+    local unit hero
+    if not ALAS_LOSTTEMPLE_TEST_KIT then
+        return
+    endif
+    set startIndex = GetPlayerStartLocation(owner)
+    if startIndex < 0 then
+        set startIndex = 0
+    endif
+    set x = GetStartLocationX(startIndex)
+    set y = GetStartLocationY(startIndex)
+    set hero = CreateUnit(owner, 'Hmkg', x, y, 270.0)
+    if hero == null then
+        return
+    endif
+    call SetHeroLevel(hero, 10, false)
+    call SetHeroAgi(hero, 100, true)
+    call SetHeroInt(hero, 100, true)
+    call CreateItem('ecof', x + 128.0, y)
+    call CreateItem('ecof', x - 128.0, y)
+    set hero = null
+endfunction
+
+function ALAS_ScheduleLostTempleTestHero takes nothing returns nothing
+    if not ALAS_LOSTTEMPLE_TEST_KIT then
+        return
+    endif
+    call TimerStart(CreateTimer(), 0.20, false, function ALAS_SpawnLostTempleTestHero)
 endfunction

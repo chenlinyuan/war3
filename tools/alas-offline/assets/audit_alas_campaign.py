@@ -1899,9 +1899,9 @@ def audit(
                                 f"{name}: forbidden custom native buff "
                                 f"override {buff_id}"
                             )
-                    if buff_fields.get(charge_buff, {}).get("fnam") != "雷霆冲锋":
+                    if buff_fields.get(charge_buff, {}).get("fnam") != "冲锋":
                         failures.append(
-                            f"{name}: {charge_buff} name is not 雷霆冲锋"
+                            f"{name}: {charge_buff} name is not 冲锋"
                         )
                     for required in ("埃辛诺斯战刃", "+15", "20", "7"):
                         if required not in buff_fields.get(charge_buff, {}).get(

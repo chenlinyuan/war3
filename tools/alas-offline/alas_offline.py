@@ -1151,7 +1151,7 @@ class OfflineApp:
         for text, variable in (
             ("死亡之指", self.finger_hotkey_var),
             ("冰封践踏", self.frost_hotkey_var),
-            ("雷霆冲锋", self.warglaive_hotkey_var),
+            ("冲锋", self.warglaive_hotkey_var),
         ):
             ttk.Label(hotkey_row, text=text).pack(
                 side="left", padx=(12, 3)

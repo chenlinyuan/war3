@@ -211,9 +211,9 @@ ENDUR_BUFF_TEXT = (
     "受到恶魔之翼的耐久光环影响：|n"
     "攻击速度提高40%，有效范围700。"
 )
-WARGLAIVE_CHARGE_BUFF_NAME = "雷霆冲锋"
+WARGLAIVE_CHARGE_BUFF_NAME = "冲锋"
 WARGLAIVE_CHARGE_BUFF_TEXT = (
-    "受到埃辛诺斯战刃的雷霆冲锋影响：|n"
+    "受到冲锋影响：|n"
     "每命中1个不同敌人，攻击力+15，|n"
     "最多20层，持续7秒。"
 )

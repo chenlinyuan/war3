@@ -285,6 +285,7 @@ Lost Temple 重新打包：
   --new-backpack-panels inventory,equipment,stats,talents `
   --universal-talents `
   --talent-tree sealed-artifact-contract `
+  --agility-talents `
   --wild-equipment-drops `
   --runtime-debug-logs `
   --no-drop-art

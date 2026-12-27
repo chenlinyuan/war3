@@ -2069,6 +2069,20 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             target_filter.index("PLAYER_NEUTRAL_PASSIVE"),
             target_filter.index("UNIT_TYPE_STRUCTURE"),
         )
+        hunting_filter = runtime[
+            runtime.index("function WGL_IsHuntingTarget takes"):
+            runtime.index("function WGL_StunChargeVictim takes")
+        ]
+        self.assertIn(
+            "if not WGL_IsChargeTarget(caster, target) then",
+            hunting_filter,
+        )
+        self.assertIn(
+            "if GetPlayerId(GetOwningPlayer(target)) == "
+            "PLAYER_NEUTRAL_PASSIVE then\n"
+            "        return false",
+            hunting_filter,
+        )
 
     def test_route_mode_uses_bounded_grid_astar(self) -> None:
         runtime = (
@@ -3309,7 +3323,8 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn("set WGL_ASTAR_STATUS = 4", runtime)
         self.assertIn(
-            "elseif WGL_ASTAR_STATUS == 4 then\n"
+            "elseif status == 4 then\n"
+            "        set WGL_PLAN_PATH_EXACT = false\n"
             "        set result = WGL_AStarUseReachableFallback()",
             runtime,
         )
@@ -3827,11 +3842,11 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             globals_text,
         )
         self.assertIn(
-            "WGL_HUNTING_MAX_PATH_LENGTH = 800.0",
+            "WGL_HUNTING_MAX_PATH_LENGTH = 1000.0",
             globals_text,
         )
         self.assertIn(
-            "WGL_HUNTING_PASSTHROUGH_DISTANCE = 80.0",
+            "WGL_HUNTING_PASSTHROUGH_DISTANCE = 20.0",
             globals_text,
         )
         self.assertIn(
@@ -3839,7 +3854,79 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             globals_text,
         )
         self.assertIn(
-            "WGL_HUNTING_MARKER_FOLLOW_TICKS = 15",
+            "WGL_HUNTING_FALLBACK_TARGET_RADIUS = 700.0",
+            globals_text,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_ROUND_TARGET_RADIUS = 0.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_LANDING_CLEARANCE = 32.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_LANDING_BACKOFF_STEP = 32.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_LANDING_MAX_OFFSET = 96.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_ASTAR_MAX_NODES = 768",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_ASTAR_MAX_ATTEMPTS = 2",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES = 1",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PIVOT_TICKS = 9",
+            globals_text,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_OUTER_CANDIDATES = 0",
+            globals_text,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_ROUND_OUTER_ONLY = false",
+            globals_text,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_PATH_NEEDS_PIVOT = false",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_REJECTED_PARENT = -1",
+            globals_text,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_CANDIDATES = 0",
+            globals_text,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0",
+            globals_text,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_ROUND_START_TIME = 0.0",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_FOLLOW_TICKS = 25",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_LIFESPAN = 1.80",
+            globals_text,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_FADE_POINT = 1.20",
             globals_text,
         )
         self.assertNotIn("WGL_CHARGE_MIN_WALK_TIME", globals_text)
@@ -3854,6 +3941,23 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertNotIn("WGL_CHARGE_CHANNEL_FALLBACK", globals_text)
         self.assertIn("WGL_CHARGE_COOLDOWN = 16.0", globals_text)
         self.assertIn("WGL_CHARGE_COOLDOWN", module)
+        self.assertIn("boolean WGL_PLAN_PATH_EXACT = false", globals_text)
+        self.assertIn(
+            "set WGL_PLAN_PATH_EXACT = true",
+            module,
+        )
+        self.assertIn(
+            "event=BUDGET_EXTEND old=",
+            module,
+        )
+        self.assertIn(
+            "WGL_PLAN_PATH_LENGTH <= WGL_CHARGE_MAX_DISTANCE + 0.5",
+            module,
+        )
+        self.assertIn(
+            "WGL_PLAN_CLICK_DISTANCE <= WGL_PLAN_CHARGE_DISTANCE + 0.5",
+            module,
+        )
         self.assertNotIn("WGL_CHARGE_DISPATCH", globals_text)
         self.assertNotIn("WGL_WindupTick", module)
         self.assertNotIn("WGL_CHARGE_WINDUP", module)
@@ -4105,6 +4209,381 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "call UnitAddAbility(u, WGL_SEALED_AGILITY_ABILITY)",
             sync,
         )
+
+    def test_hunting_round_rejects_failed_targets_and_caps_astar(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        choose = runtime[
+            runtime.index("function WGL_HuntingChooseTarget takes"):
+            runtime.index("function WGL_HuntingSelectTarget takes")
+        ]
+        select = runtime[
+            runtime.index("function WGL_HuntingSelectTarget takes"):
+            runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        fallback = runtime[
+            runtime.index("function WGL_HuntingTryAStarFallback takes"):
+            runtime.index("function WGL_HuntingFindPath takes")
+        ]
+        connection = runtime[
+            runtime.index("function WGL_HuntingTryConnectionPath takes"):
+            runtime.index("function WGL_HuntingRoundElapsed takes")
+        ]
+
+        self.assertIn("WGL_HUNTING_ASTAR_MAX_ATTEMPTS = 2", runtime_globals)
+        self.assertIn("WGL_HUNTING_REJECTED_PARENT = -1", runtime_globals)
+        self.assertIn("WGL_HUNTING_ROUND_CANDIDATES = 0", runtime_globals)
+        self.assertIn("WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0", runtime_globals)
+        self.assertIn("WGL_HUNTING_FALLBACK_TARGET_RADIUS = 700.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_ROUND_TARGET_RADIUS = 0.0", runtime_globals)
+        self.assertIn(
+            "function WGL_HuntingChooseTarget takes unit caster, "
+            "group markedTargets, unit previousTarget, real searchRadius, "
+            "boolean preferFarthest returns unit",
+            runtime,
+        )
+        self.assertIn(
+            "if WGL_IsHuntingTarget(caster, victim) and not "
+            "HaveSavedInteger(WGL_CHARGE_HT, "
+            "WGL_HUNTING_REJECTED_PARENT, GetHandleId(victim)) then",
+            choose,
+        )
+        self.assertNotIn("rejectedTargets", choose)
+        self.assertNotIn("CreateGroup()", select)
+        self.assertNotIn("DestroyGroup(rejected)", select)
+        self.assertIn(
+            "call FlushChildHashtable("
+            "WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)",
+            select,
+        )
+        self.assertIn("set WGL_HUNTING_ROUND_CANDIDATES = 0", select)
+        self.assertIn("set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0", select)
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_TARGET_RADIUS = "
+            "WGL_HUNTING_NEARBY_TARGET_RADIUS",
+            select,
+        )
+        self.assertIn(
+            "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
+            "WGL_HUNTING_NEARBY_TARGET_RADIUS, true)",
+            select,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_TARGET_RADIUS = "
+            "WGL_HUNTING_FALLBACK_TARGET_RADIUS",
+            select,
+        )
+        self.assertIn(
+            "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
+            "WGL_HUNTING_FALLBACK_TARGET_RADIUS, false)",
+            select,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, "
+            "WGL_HUNTING_REJECTED_PARENT, GetHandleId(target), 1)",
+            select,
+        )
+        self.assertIn(
+            "event=HUNTING_TARGET_SKIP reason=NO_PATH candidate=",
+            select,
+        )
+        self.assertIn("attempts=", select)
+        self.assertIn("elapsed=", select)
+        self.assertIn("radius=", select)
+        self.assertIn(
+            "if WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= "
+            "WGL_HUNTING_ASTAR_MAX_ATTEMPTS then",
+            select,
+        )
+        self.assertIn("exitwhen true", select)
+        budget_gate = fallback.index(
+            "if WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= "
+            "WGL_HUNTING_ASTAR_MAX_ATTEMPTS then"
+        )
+        astar_begin = fallback.index("call WGL_AStarBeginExact(")
+        self.assertLess(budget_gate, astar_begin)
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = "
+            "WGL_HUNTING_ROUND_ASTAR_ATTEMPTS + 1",
+            fallback,
+        )
+        self.assertIn(
+            "event=HUNTING_ASTAR_SKIP reason=ROUND_BUDGET candidate=",
+            fallback,
+        )
+        self.assertIn("explored=", fallback)
+        self.assertIn("elapsed=", fallback)
+        self.assertIn("partial=", fallback)
+        self.assertIn("remaining=", fallback)
+        self.assertIn(
+            "remaining=\" + R2S(RMaxBJ(0.0, "
+            "WGL_HUNTING_MAX_PATH_LENGTH - WGL_ROUTE_PATH_LENGTH))",
+            fallback,
+        )
+        self.assertIn("local integer radiusIndex = 0", connection)
+        self.assertIn("exitwhen radiusIndex >= 3", connection)
+        self.assertIn("set turnRadius = 120.0", connection)
+        self.assertIn("set turnRadius = 60.0", connection)
+        self.assertIn("set turnRadius = 30.0", connection)
+        self.assertNotIn("set turnRadius = turnRadius - 20.0", connection)
+
+    def test_hunting_landing_preselection_uses_unit_clearance(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        point_clear = runtime[
+            runtime.index("function WGL_HuntingLandingPointClear takes"):
+            runtime.index("function WGL_HuntingLandingCandidateValid takes")
+        ]
+        candidate = runtime[
+            runtime.index("function WGL_HuntingLandingCandidateValid takes"):
+            runtime.index("function WGL_TryOptimizeHuntingLanding takes")
+        ]
+        optimize = runtime[
+            runtime.index("function WGL_TryOptimizeHuntingLanding takes"):
+            runtime.index("function WGL_RouteSegmentClear takes")
+        ]
+        setup = runtime[
+            runtime.index("function WGL_RouteJobSetup takes"):
+            runtime.index("function WGL_RouteFinishSearch takes")
+        ]
+        charge = runtime[
+            runtime.index("function WGL_OnChargePoint takes"):
+            runtime.index("function WGL_OnChargeOrder takes")
+        ]
+
+        self.assertIn("WGL_HUNTING_LANDING_CLEARANCE = 32.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_LANDING_BACKOFF_STEP = 32.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_LANDING_MAX_OFFSET = 96.0", runtime_globals)
+        self.assertIn(
+            "function WGL_HuntingLandingPointClear takes unit caster, "
+            "real x, real y, boolean ignoreTrees returns boolean",
+            runtime,
+        )
+        self.assertIn("RectContainsCoords(bj_mapInitialPlayableArea, x, y)", point_clear)
+        self.assertIn("WGL_PathingPointClear(x, y)", point_clear)
+        self.assertIn("WGL_TreeBlocksPoint(x, y)", point_clear)
+        self.assertIn("BlzGetUnitCollisionSize(caster)", point_clear)
+        self.assertIn(
+            "set clearance = clearance + WGL_HUNTING_LANDING_CLEARANCE",
+            point_clear,
+        )
+        self.assertIn("exitwhen index >= 8", point_clear)
+        self.assertIn("set angle = I2R(index) * bj_PI * 0.25", point_clear)
+        self.assertIn(
+            "dx * dx + dy * dy > (maxDistance + 0.5) * "
+            "(maxDistance + 0.5)",
+            candidate,
+        )
+        self.assertIn(
+            "Atan2(startY - targetY, startX - targetX)",
+            optimize,
+        )
+        self.assertIn(
+            "set candidateRadius = candidateRadius + "
+            "WGL_HUNTING_LANDING_BACKOFF_STEP",
+            optimize,
+        )
+        self.assertIn(
+            "set candidateAngle = backAngle + bj_PI * 0.25",
+            optimize,
+        )
+        self.assertIn(
+            "set candidateAngle = backAngle - bj_PI * 0.25",
+            optimize,
+        )
+        self.assertIn(
+            "set candidateAngle = backAngle + bj_PI * 0.5",
+            optimize,
+        )
+        self.assertIn(
+            "set candidateAngle = backAngle - bj_PI * 0.5",
+            optimize,
+        )
+        self.assertIn(
+            "if WGL_AgilityNode(caster, 'T610') and not sealedCharge "
+            "and clickDistance <= originalChargeDistance + 0.5 then",
+            charge,
+        )
+        self.assertIn(
+            "if LoadInteger(WGL_CHARGE_HT, timerId, 51) == 1 and "
+            "WGL_TryOptimizeHuntingLanding(caster, startX, startY, "
+            "planTargetX, planTargetY, planningDistance, treeBreaking or "
+            "terrainMode == WGL_TERRAIN_MODE_THROUGH) then",
+            setup,
+        )
+        building_load = setup.index(
+            "call WGL_LoadBuildingBlocks(startX, startY, chargeDistance)"
+        )
+        optimize_call = setup.index("WGL_TryOptimizeHuntingLanding(")
+        astar_begin = setup.index("call WGL_AStarBeginExact(")
+        self.assertLess(building_load, optimize_call)
+        self.assertLess(optimize_call, astar_begin)
+        self.assertIn("event=LANDING_OPTIMIZE reason=INSUFFICIENT_CLEARANCE", setup)
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 30, planTargetX)",
+            setup,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 31, planTargetY)",
+            setup,
+        )
+
+    def test_hunting_outer_local_fallback_and_gradual_start_pivot(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        select = runtime[
+            runtime.index("function WGL_HuntingSelectTarget takes"):
+            runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        find_path = runtime[
+            runtime.index("function WGL_HuntingFindPath takes"):
+            runtime.index("function WGL_PointSegmentDistanceSquared takes")
+        ]
+        fallback = runtime[
+            runtime.index("function WGL_HuntingTryAStarFallback takes"):
+            runtime.index("function WGL_HuntingFindPath takes")
+        ]
+        install = runtime[
+            runtime.index("function WGL_HuntingInstallPath takes"):
+            runtime.index("function WGL_HuntingAppendPassThrough takes")
+        ]
+        pivot = runtime[
+            runtime.index("function WGL_HuntingPivotTick takes"):
+            runtime.index("function WGL_HuntingTick takes")
+        ]
+        tick = runtime[
+            runtime.index("function WGL_HuntingTick takes"):
+            runtime.index("function WGL_BeginHuntingPursuit takes")
+        ]
+
+        self.assertIn(
+            "WGL_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES = 1",
+            runtime_globals,
+        )
+        self.assertIn("WGL_HUNTING_PIVOT_TICKS = 9", runtime_globals)
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_OUTER_CANDIDATES = 0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_ROUND_OUTER_ONLY = false",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_PATH_NEEDS_PIVOT = false",
+            runtime_globals,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_OUTER_CANDIDATES = 0",
+            select,
+        )
+        self.assertIn("set WGL_HUNTING_ROUND_OUTER_ONLY = false", select)
+        self.assertIn(
+            "if WGL_HUNTING_ROUND_OUTER_ONLY or "
+            "WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= "
+            "WGL_HUNTING_ASTAR_MAX_ATTEMPTS then",
+            select,
+        )
+        self.assertIn(
+            "WGL_HuntingFindPath(caster, startX, startY, startAngle, "
+            "targetX, targetY, treeBreaking, releaseDistance, "
+            "not WGL_HUNTING_ROUND_OUTER_ONLY)",
+            select,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_OUTER_ONLY = true",
+            select,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_ROUND_OUTER_ONLY and "
+            "WGL_HUNTING_ROUND_OUTER_CANDIDATES >= "
+            "WGL_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES then",
+            select,
+        )
+        self.assertIn(
+            "function WGL_HuntingFindPath takes unit caster, real startX, "
+            "real startY, real startAngle, real targetX, real targetY, "
+            "boolean treeBreaking, real releaseDistance, "
+            "boolean allowAStar returns boolean",
+            runtime,
+        )
+        self.assertIn(
+            "if allowAStar and releaseDistance <= 0.0 then",
+            find_path,
+        )
+        self.assertIn(
+            "if currentWaypoint == 0 and WGL_ROUTE_PATH_LENGTH <= 0.5 "
+            "and waypointCount >= 2 then",
+            fallback,
+        )
+        self.assertIn("set pivotAngle = Atan2(pivotY, pivotX)", fallback)
+        self.assertIn(
+            "WGL_HuntingTryConnectionPath(currentX, currentY, "
+            "pivotAngle,",
+            fallback,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_PATH_NEEDS_PIVOT = true",
+            fallback,
+        )
+        self.assertIn(
+            "event=HUNTING_ASTAR_PIVOT candidate=",
+            fallback,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 90, 1)",
+            install,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 91, "
+            "LoadReal(WGL_CHARGE_HT, timerId, 26))",
+            install,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 92, "
+            "WGL_HUNTING_PATH_PIVOT_ANGLE)",
+            install,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 94, "
+            "WGL_HUNTING_PIVOT_TICKS)",
+            install,
+        )
+        self.assertIn("event=HUNTING_PIVOT angle=", install)
+        self.assertIn(
+            "set facingAngle = startAngle + delta * I2R(tick) / "
+            "I2R(total)",
+            pivot,
+        )
+        self.assertIn(
+            "call BlzSetUnitFacingEx(caster, facingAngle * bj_RADTODEG)",
+            pivot,
+        )
+        self.assertNotIn("call SetUnitFacing(caster", pivot)
+        self.assertIn(
+            "if LoadInteger(WGL_CHARGE_HT, timerId, 90) != 0 then",
+            tick,
+        )
+        self.assertIn(
+            "call WGL_HuntingPivotTick(timerId, caster)",
+            tick,
+        )
+        self.assertIn("pivot=\" + WGL_DebugBool(", runtime)
 
     def test_canonical_warglaive_module_passes_pjass(self) -> None:
         globals_text = (

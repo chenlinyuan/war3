@@ -409,11 +409,55 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             warglaive_globals,
         )
         self.assertIn(
-            "WGL_HUNTING_MAX_PATH_LENGTH = 800.0",
+            "WGL_HUNTING_MAX_PATH_LENGTH = 1000.0",
             warglaive_globals,
         )
         self.assertIn(
-            "WGL_HUNTING_PASSTHROUGH_DISTANCE = 80.0",
+            "WGL_HUNTING_PASSTHROUGH_DISTANCE = 20.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_ASTAR_MAX_NODES = 768",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_ASTAR_SLICE_NODES = 96",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_ASTAR_MAX_ATTEMPTS = 2",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES = 1",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PIVOT_TICKS = 9",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_OUTER_CANDIDATES = 0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_ROUND_OUTER_ONLY = false",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_PATH_NEEDS_PIVOT = false",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_REJECTED_PARENT = -1",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_CANDIDATES = 0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0",
             warglaive_globals,
         )
         self.assertIn(
@@ -422,6 +466,26 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertIn(
             "WGL_HUNTING_NEARBY_TARGET_RADIUS = 500.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_FALLBACK_TARGET_RADIUS = 700.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_ROUND_TARGET_RADIUS = 0.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_LANDING_CLEARANCE = 32.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_LANDING_BACKOFF_STEP = 32.0",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_LANDING_MAX_OFFSET = 96.0",
             warglaive_globals,
         )
         self.assertIn(
@@ -437,15 +501,19 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             warglaive_globals,
         )
         self.assertIn(
-            "WGL_HUNTING_MARKER_FOLLOW_TICKS = 15",
+            "WGL_HUNTING_MARKER_FOLLOW_TICKS = 25",
             warglaive_globals,
         )
         self.assertIn(
-            "WGL_HUNTING_MARKER_LIFESPAN = 1.10",
+            "WGL_HUNTING_MARKER_LIFESPAN = 1.80",
             warglaive_globals,
         )
         self.assertIn(
-            "WGL_HUNTING_MARKER_FADE_POINT = 0.70",
+            "WGL_HUNTING_MARKER_FADE_POINT = 1.20",
+            warglaive_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MARKER_RISE_SPEED = 0.02",
             warglaive_globals,
         )
         self.assertIn(
@@ -500,7 +568,7 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertIn(
             "GroupEnumUnitsInRange(scan, GetUnitX(caster), "
-            "GetUnitY(caster), WGL_HUNTING_NEARBY_TARGET_RADIUS, null)",
+            "GetUnitY(caster), searchRadius, null)",
             hunting_runtime,
         )
         self.assertIn("not IsUnitInGroup(victim, markedTargets)", hunting_runtime)
@@ -510,24 +578,60 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             hunting_runtime,
         )
         self.assertIn(
-            "priority == bestPriority and "
+            "set betterDistance = preferFarthest and "
             "distanceSquared > bestDistanceSquared",
             hunting_runtime,
         )
         self.assertIn(
-            "if WGL_IsChargeTarget(caster, victim) and "
-            "(rejectedTargets == null or not IsUnitInGroup(victim, rejectedTargets)) then",
+            "if not preferFarthest and (best == null or "
+            "distanceSquared < bestDistanceSquared) then",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "priority == bestPriority and betterDistance",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
+            "WGL_HUNTING_NEARBY_TARGET_RADIUS, true)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
+            "WGL_HUNTING_FALLBACK_TARGET_RADIUS, false)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if WGL_IsHuntingTarget(caster, victim) and not "
+            "HaveSavedInteger(WGL_CHARGE_HT, "
+            "WGL_HUNTING_REJECTED_PARENT, GetHandleId(victim)) then",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "function WGL_IsHuntingTarget takes unit caster, unit target "
+            "returns boolean",
+            warglaive,
+        )
+        self.assertIn(
+            "if GetPlayerId(GetOwningPlayer(target)) == "
+            "PLAYER_NEUTRAL_PASSIVE then",
+            warglaive,
+        )
+        self.assertIn(
+            "if not WGL_IsHuntingTarget(caster, victim) then",
             hunting_runtime,
         )
         self.assertIn(
             "if WGL_HuntingFindPath(caster, startX, startY, startAngle, "
-            "targetX, targetY, treeBreaking, releaseDistance) then",
+            "targetX, targetY, treeBreaking, releaseDistance, "
+            "not WGL_HUNTING_ROUND_OUTER_ONLY) then",
             hunting_runtime,
         )
         self.assertIn("if releaseDistance > 0.0 then", hunting_runtime)
         self.assertIn(
             "WGL_HuntingFindPath(caster, startX, startY, startAngle, "
-            "targetX, targetY, treeBreaking, 0.0)",
+            "targetX, targetY, treeBreaking, 0.0, "
+            "not WGL_HUNTING_ROUND_OUTER_ONLY)",
             hunting_runtime,
         )
         self.assertIn(
@@ -535,7 +639,7 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             hunting_runtime,
         )
         self.assertIn(
-            "event=HUNTING_TARGET_SKIP reason=NO_PATH target=",
+            "event=HUNTING_TARGET_SKIP reason=NO_PATH candidate=",
             hunting_runtime,
         )
         self.assertIn("releaseDistance=", hunting_runtime)
@@ -654,6 +758,114 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             "if totalLength > WGL_HUNTING_MAX_PATH_LENGTH + 0.5 then",
             hunting_runtime,
         )
+        self.assertIn(
+            "function WGL_HuntingTryConnectionPath takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingBuildDirectGuides takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingBuildAStarGuides takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set WGL_PATH_RESULT_X[count] = ModuloInteger("
+            "current, WGL_PATH_WIDTH) + WGL_PATH_MIN_X",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set appendGuide = index == 0 or "
+            "guideDistanceSquared >= 4096.0",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if stepX != nextX or stepY != nextY then",
+            hunting_runtime,
+        )
+        self.assertIn("local integer radiusIndex = 0", hunting_runtime)
+        self.assertIn("exitwhen radiusIndex >= 3", hunting_runtime)
+        self.assertIn("set turnRadius = 120.0", hunting_runtime)
+        self.assertIn("set turnRadius = 60.0", hunting_runtime)
+        self.assertIn("set turnRadius = 30.0", hunting_runtime)
+        self.assertIn(
+            "set radiusIndex = radiusIndex + 1",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingTryAStarFallback takes",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= "
+            "WGL_HUNTING_ASTAR_MAX_ATTEMPTS",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = "
+            "WGL_HUNTING_ROUND_ASTAR_ATTEMPTS + 1",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_ASTAR_SKIP reason=ROUND_BUDGET candidate=",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_AStarBeginExact(startX, startY, targetX, targetY, "
+            "WGL_PATH_BOUND_MARGIN, 0, WGL_HUNTING_ASTAR_MAX_NODES)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_AStarStepExact(WGL_HUNTING_ASTAR_SLICE_NODES)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set waypointCount = WGL_HuntingBuildAStarGuides("
+            "startX, startY, targetX, targetY)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "set waypointCount = WGL_HuntingBuildDirectGuides("
+            "startX, startY, targetX, targetY)",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if WGL_ROUTE_ACTIVE_JOB != null or "
+            "WGL_ROUTE_JOB_QUEUE_COUNT > 0 then",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "WGL_ROUTE_PATH_LENGTH + WGL_HUNTING_PATH_LENGTH <= "
+            "WGL_HUNTING_MAX_PATH_LENGTH + 0.5",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_ASTAR_ROUTE radius=",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_ASTAR_SKIP reason=NO_GRID_PATH",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_ASTAR_SKIP reason=NO_SMOOTH_ROUTE",
+            hunting_runtime,
+        )
+        self.assertIn("partial=\" + R2S(WGL_ROUTE_PATH_LENGTH)", hunting_runtime)
+        self.assertIn(
+            "remaining=\" + R2S(RMaxBJ(0.0, "
+            "WGL_HUNTING_MAX_PATH_LENGTH - WGL_ROUTE_PATH_LENGTH))",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "elapsed=\" + R2S(WGL_HuntingRoundElapsed())",
+            hunting_runtime,
+        )
+        self.assertIn(
+            "if allowAStar and releaseDistance <= 0.0 then",
+            hunting_runtime,
+        )
         self.assertIn("set delta = Acos(turnRadius / centerDistance)", hunting_runtime)
         self.assertIn(
             "function WGL_HuntingTryDoubleArcPath takes",
@@ -728,7 +940,7 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertIn(
             "if not targetContacted and not "
-            "WGL_IsChargeTarget(caster, currentTarget) then",
+            "WGL_IsHuntingTarget(caster, currentTarget) then",
             hunting_tick,
         )
         self.assertIn(
@@ -744,6 +956,14 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn(
             "if victim != currentTarget or contactReleased then",
             hunting_runtime,
+        )
+        pursuit_collisions = warglaive[
+            warglaive.index("function WGL_HuntingPursuitCollisions takes"):
+            warglaive.index("function WGL_HuntingTick takes")
+        ]
+        self.assertIn(
+            "WGL_IsChargeTarget(caster, victim)",
+            pursuit_collisions,
         )
         self.assertIn(
             "if hitTarget and not targetContacted then",

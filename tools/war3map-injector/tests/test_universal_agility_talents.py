@@ -62,6 +62,15 @@ class UniversalAgilityTalentTests(unittest.TestCase):
                     globals_text,
                 )
                 self.assertIn(
+                    "boolean TT_AGILITY_TALENT_DEFAULT = true",
+                    globals_text,
+                )
+                self.assertIn(
+                    "if TT_AGILITY_TALENT_TREE and "
+                    "TT_AGILITY_TALENT_DEFAULT then",
+                    runtime,
+                )
+                self.assertIn(
                     "call WGL_ScheduleSync(u)",
                     runtime,
                 )

@@ -299,6 +299,9 @@ function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
     if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
         return TT_TREE_KIND_ILLIDAN
     endif
+    if TT_AGILITY_TALENT_TREE and TT_AGILITY_TALENT_DEFAULT then
+        return TT_TREE_KIND_AGILITY
+    endif
     return TT_TREE_KIND_COMMON
 endfunction
 

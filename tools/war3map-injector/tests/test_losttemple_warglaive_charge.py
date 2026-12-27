@@ -4222,9 +4222,17 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime.index("function WGL_HuntingChooseTarget takes"):
             runtime.index("function WGL_HuntingSelectTarget takes")
         ]
+        begin = runtime[
+            runtime.index("function WGL_HuntingBeginPlanningRound takes"):
+            runtime.index("function WGL_HuntingSelectTarget takes")
+        ]
         select = runtime[
             runtime.index("function WGL_HuntingSelectTarget takes"):
             runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        planner = runtime[
+            runtime.index("function WGL_HuntingPlanNext takes"):
+            runtime.index("function WGL_HuntingCompleteSegment takes")
         ]
         fallback = runtime[
             runtime.index("function WGL_HuntingTryAStarFallback takes"):
@@ -4259,10 +4267,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn(
             "call FlushChildHashtable("
             "WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)",
-            select,
+            begin,
         )
-        self.assertIn("set WGL_HUNTING_ROUND_CANDIDATES = 0", select)
-        self.assertIn("set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0", select)
+        self.assertIn("set WGL_HUNTING_ROUND_CANDIDATES = 0", begin)
+        self.assertIn("set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0", begin)
         self.assertIn(
             "set WGL_HUNTING_ROUND_TARGET_RADIUS = "
             "WGL_HUNTING_NEARBY_TARGET_RADIUS",
@@ -4300,7 +4308,30 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "WGL_HUNTING_ASTAR_MAX_ATTEMPTS then",
             select,
         )
-        self.assertIn("exitwhen true", select)
+        self.assertNotIn("exitwhen true", select)
+        self.assertIn("return attemptedTarget", select)
+        self.assertIn(
+            "WGL_HUNTING_ROUND_ROUTE_CANDIDATES >= "
+            "WGL_HUNTING_MAX_ROUTE_CANDIDATES",
+            planner,
+        )
+        self.assertIn(
+            "WGL_HuntingPlanTick",
+            runtime,
+        )
+        self.assertEqual(
+            planner.count("WGL_HuntingSelectTarget("),
+            1,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 100, "
+            "WGL_HUNTING_STATE_WAITING)",
+            planner,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeginPlanningRound(timerId, caster)",
+            planner,
+        )
         budget_gate = fallback.index(
             "if WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= "
             "WGL_HUNTING_ASTAR_MAX_ATTEMPTS then"
@@ -4363,6 +4394,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         select = runtime[
             runtime.index("function WGL_HuntingSelectTarget takes"):
             runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        planner = runtime[
+            runtime.index("function WGL_HuntingPlanNext takes"):
+            runtime.index("function WGL_HuntingCompleteSegment takes")
         ]
         tick = runtime[
             runtime.index("function WGL_HuntingTick takes"):
@@ -4468,7 +4503,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "WGL_HUNTING_MAX_ROUTE_CANDIDATES",
             select,
         )
-        self.assertIn("set routeCandidates = routeCandidates + 1", select)
+        self.assertIn(
+            "set WGL_HUNTING_ROUND_ROUTE_CANDIDATES = "
+            "WGL_HUNTING_ROUND_ROUTE_CANDIDATES + 1",
+            select,
+        )
+        self.assertNotIn("loop", select)
         self.assertLess(
             select.index(
                 "WGL_HuntingAppendPassThrough(caster, startX, startY, "
@@ -4481,13 +4521,16 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn(
             "set WGL_HUNTING_PATH_X[index] = "
             "WGL_HUNTING_BEST_PATH_X[index]",
-            select,
+            planner,
         )
         self.assertIn(
             "event=HUNTING_ROUTE_EVALUATE candidate=",
             select,
         )
-        self.assertIn("event=HUNTING_ROUTE_SELECT routes=", select)
+        self.assertIn("event=HUNTING_ROUTE_SELECT routes=", planner)
+        self.assertIn("call WGL_HuntingPlanTick(t)", tick)
+        self.assertIn("local group routeEnemies = WGL_HUNTING_ROUND_ENEMIES", evaluate)
+        self.assertIn("call GroupAddGroup(routeEnemies, scan)", evaluate)
 
         self.assertNotIn("WGL_HuntingFindPath", tick)
         self.assertNotIn("WGL_HuntingEvaluateRouteHits", tick)
@@ -4611,6 +4654,14 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             runtime.index("function WGL_HuntingSelectTarget takes"):
             runtime.index("function WGL_HuntingInstallPath takes")
         ]
+        begin = runtime[
+            runtime.index("function WGL_HuntingBeginPlanningRound takes"):
+            runtime.index("function WGL_HuntingSelectTarget takes")
+        ]
+        planner = runtime[
+            runtime.index("function WGL_HuntingPlanNext takes"):
+            runtime.index("function WGL_HuntingCompleteSegment takes")
+        ]
         find_path = runtime[
             runtime.index("function WGL_HuntingFindPath takes"):
             runtime.index("function WGL_PointSegmentDistanceSquared takes")
@@ -4651,9 +4702,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn(
             "set WGL_HUNTING_ROUND_OUTER_CANDIDATES = 0",
-            select,
+            begin,
         )
-        self.assertIn("set WGL_HUNTING_ROUND_OUTER_ONLY = false", select)
+        self.assertIn("set WGL_HUNTING_ROUND_OUTER_ONLY = false", begin)
         self.assertIn(
             "if WGL_HUNTING_ROUND_OUTER_ONLY or "
             "WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= "
@@ -4671,10 +4722,10 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             select,
         )
         self.assertIn(
-            "if WGL_HUNTING_ROUND_OUTER_ONLY and "
+            "WGL_HUNTING_ROUND_OUTER_ONLY and "
             "WGL_HUNTING_ROUND_OUTER_CANDIDATES >= "
-            "WGL_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES then",
-            select,
+            "WGL_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES) then",
+            planner,
         )
         self.assertIn(
             "function WGL_HuntingFindPath takes unit caster, real startX, "
@@ -4745,6 +4796,67 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             tick,
         )
         self.assertIn("pivot=\" + WGL_DebugBool(", runtime)
+
+    def test_hunting_sidesteps_before_in_place_pivot(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        starter = runtime[
+            runtime.index("function WGL_HuntingTryStartSideStep takes"):
+            runtime.index("function WGL_HuntingSideStepTick takes")
+        ]
+        side_tick = runtime[
+            runtime.index("function WGL_HuntingSideStepTick takes"):
+            runtime.index("function WGL_HuntingTick takes")
+        ]
+        tick = runtime[
+            runtime.index("function WGL_HuntingTick takes"):
+            runtime.index("function WGL_BeginHuntingPursuit takes")
+        ]
+
+        self.assertIn("WGL_HUNTING_SIDESTEP_DISTANCE = 64.0", runtime_globals)
+        self.assertIn(
+            "WGL_HUNTING_SIDESTEP_LONG_DISTANCE = 96.0",
+            runtime_globals,
+        )
+        self.assertIn("WGL_HUNTING_SIDESTEP_TICKS = 6", runtime_globals)
+        self.assertIn(
+            "set sideAngle = currentAngle + I2R(side) * bj_PI * 0.5",
+            starter,
+        )
+        self.assertIn("set side = preferredSide", starter)
+        self.assertIn("set side = -preferredSide", starter)
+        self.assertIn("WGL_HuntingSegmentClear(", starter)
+        self.assertIn(
+            "event=HUNTING_SIDESTEP_START angle=",
+            starter,
+        )
+        self.assertIn(
+            "call WGL_HuntingPlanNext(t)",
+            side_tick,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 113, 1)",
+            side_tick,
+        )
+        self.assertIn(
+            "call RemoveSavedInteger(WGL_CHARGE_HT, timerId, 90)",
+            side_tick,
+        )
+        self.assertNotIn("WGL_DealChargeDamage", side_tick)
+        self.assertNotIn("currentAngle + bj_PI", starter)
+        self.assertLess(
+            tick.index("LoadInteger(WGL_CHARGE_HT, timerId, 105)"),
+            tick.index("LoadInteger(WGL_CHARGE_HT, timerId, 90)"),
+        )
+        self.assertLess(
+            tick.index("WGL_HuntingTryStartSideStep(timerId, caster)"),
+            tick.index("call WGL_HuntingPivotTick(timerId, caster)"),
+        )
 
     def test_canonical_warglaive_module_passes_pjass(self) -> None:
         globals_text = (

@@ -1018,6 +1018,16 @@ def _render_script(
         raise ValueError(
             "talent global TT_AGILITY_TALENT_TREE anchor is not unique"
         )
+    updated, count = re.subn(
+        r"(?m)^boolean TT_AGILITY_TALENT_DEFAULT = (?:true|false)$",
+        "boolean TT_AGILITY_TALENT_DEFAULT = "
+        + ("true" if agility_talent_tree else "false"),
+        updated,
+    )
+    if count != 1:
+        raise ValueError(
+            "talent global TT_AGILITY_TALENT_DEFAULT anchor is not unique"
+        )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
     SYNTHESIS.patch_talent_script(
         target,
@@ -1765,6 +1775,11 @@ def _verify_script(
             raise ValueError(
                 "%s did not enable the agility talent tree" % label
             )
+        agility_default_true = "TT_AGILITY_TALENT_DEFAULT = true"
+        if agility_default_true not in text:
+            raise ValueError(
+                "%s did not make agility the default talent tree" % label
+            )
         if warglaive_talent_sync and "call WGL_ScheduleSync(u)" not in text:
             raise ValueError(
                 "%s did not wire Warglaive talent synchronization"
@@ -1783,6 +1798,10 @@ def _verify_script(
     elif agility_flag_false not in text:
         raise ValueError(
             "%s did not disable the agility talent tree" % label
+        )
+    elif "TT_AGILITY_TALENT_DEFAULT = false" not in text:
+        raise ValueError(
+            "%s did not disable the default agility talent tree" % label
         )
     artifact_flag_true = (
         "TT_ARTIFACT_CONTRACT = true"

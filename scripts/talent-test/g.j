@@ -34,6 +34,7 @@ boolean TT_START_READY = false
 boolean TT_MELEE_HERO_TALENTS = false
 boolean TT_TREE_SWITCH_COMMANDS = false
 boolean TT_AGILITY_TALENT_TREE = false
+boolean TT_AGILITY_TALENT_DEFAULT = false
 boolean TT_ARTIFACT_CONTRACT = false
 boolean TT_REPLACEMENT_ACTIVE = false
 boolean TT_REPLACEMENT_WAS_SELECTED = false

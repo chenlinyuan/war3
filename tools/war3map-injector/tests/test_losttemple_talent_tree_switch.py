@@ -721,11 +721,14 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             hunting_runtime,
         )
         self.assertIn(
-            "set releaseFallback = LoadInteger("
-            "WGL_CHARGE_HT, timerId, 81) != 0",
+            "set releaseFallback = "
+            "WGL_HUNTING_BEST_RELEASE_FALLBACK",
             hunting_runtime,
         )
-        self.assertIn("if releaseFallback then", hunting_runtime)
+        self.assertIn(
+            "if WGL_HUNTING_BEST_RELEASE_FALLBACK then",
+            hunting_runtime,
+        )
         plan_next = warglaive[
             warglaive.index("function WGL_HuntingPlanNext takes"):
             warglaive.index("function WGL_HuntingCompleteSegment takes")

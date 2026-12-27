@@ -35,6 +35,7 @@ boolean TT_START_READY = false
 boolean TT_MELEE_HERO_TALENTS = false
 boolean TT_TREE_SWITCH_COMMANDS = false
 boolean TT_AGILITY_TALENT_TREE = false
+boolean TT_AGILITY_TALENT_DEFAULT = false
 boolean TT_ARTIFACT_CONTRACT = false
 boolean TT_REPLACEMENT_ACTIVE = false
 boolean TT_REPLACEMENT_WAS_SELECTED = false
@@ -475,6 +476,9 @@ function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
     endif
     if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
         return TT_TREE_KIND_ILLIDAN
+    endif
+    if TT_AGILITY_TALENT_TREE and TT_AGILITY_TALENT_DEFAULT then
+        return TT_TREE_KIND_AGILITY
     endif
     return TT_TREE_KIND_COMMON
 endfunction

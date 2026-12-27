@@ -2777,6 +2777,7 @@ def prepare_artifact_contract_script(
     work: Path,
     *,
     item_synthesis: bool = False,
+    agility_talent_tree: bool = False,
 ) -> Path:
     target = work / "talent-script"
     shutil.copytree(TALENT_SCRIPT, target)
@@ -2804,6 +2805,16 @@ def prepare_artifact_contract_script(
             raise ValueError(
                 "talent global %s anchor is not unique" % global_name
             )
+    updated, count = re.subn(
+        r"(?m)^boolean TT_AGILITY_TALENT_DEFAULT = (?:true|false)$",
+        "boolean TT_AGILITY_TALENT_DEFAULT = "
+        + ("true" if agility_talent_tree else "false"),
+        updated,
+    )
+    if count != 1:
+        raise ValueError(
+            "talent global TT_AGILITY_TALENT_DEFAULT anchor is not unique"
+        )
     globals_path.write_text(updated, encoding="utf-8", newline="\n")
     SYNTHESIS.patch_talent_script(
         target,
@@ -2826,6 +2837,7 @@ def run_full_port(
     talent_script = prepare_artifact_contract_script(
         work.parent,
         item_synthesis=True,
+        agility_talent_tree=True,
     )
     env = dict(os.environ)
     env.update({

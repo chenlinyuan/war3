@@ -4614,8 +4614,11 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             optimize,
         )
         self.assertIn(
-            "if WGL_AgilityNode(caster, 'T610') and not sealedCharge "
-            "and clickDistance <= originalChargeDistance + 0.5 then",
+            "if WGL_AgilityNode(caster, 'T610') and not sealedCharge then",
+            charge,
+        )
+        self.assertNotIn(
+            "clickDistance <= originalChargeDistance + 0.5 then",
             charge,
         )
         self.assertIn(
@@ -4856,6 +4859,106 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertLess(
             tick.index("WGL_HuntingTryStartSideStep(timerId, caster)"),
             tick.index("call WGL_HuntingPivotTick(timerId, caster)"),
+        )
+
+    def test_hunting_terminal_relaxation_and_preplanned_continuation(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        relaxed = runtime[
+            runtime.index("function WGL_HuntingAppendRelaxedEndpoint takes"):
+            runtime.index("function WGL_HuntingEvaluateRouteHits takes")
+        ]
+        select = runtime[
+            runtime.index("function WGL_HuntingSelectTarget takes"):
+            runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        preplan = runtime[
+            runtime.index("function WGL_HuntingSchedulePreplan takes"):
+            runtime.index("function WGL_HuntingPlanNext takes")
+        ]
+        plan_next = runtime[
+            runtime.index("function WGL_HuntingPlanNext takes"):
+            runtime.index("function WGL_HuntingCompleteSegment takes")
+        ]
+        complete = runtime[
+            runtime.index("function WGL_HuntingCompleteSegment takes"):
+            runtime.index("function WGL_HuntingPursuitCollisions takes")
+        ]
+        charge = runtime[
+            runtime.index("function WGL_ChargeTick takes"):
+            runtime.index("function WGL_BeginChargeMove takes")
+        ]
+
+        self.assertIn(
+            "WGL_HUNTING_ENDPOINT_MAX_DISTANCE = 210.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PREPLAN_PATH_MARGIN = 10",
+            runtime_globals,
+        )
+        self.assertIn("WGL_HUNTING_STATE_PRECALC = 3", runtime_globals)
+        self.assertIn("WGL_HuntingPointClear(candidateX, candidateY, treeBreaking)", relaxed)
+        self.assertNotIn("WGL_HuntingEndpointPointClear", relaxed)
+        self.assertIn(
+            "if WGL_HuntingPointClear(targetX, targetY, treeBreaking) then",
+            relaxed,
+        )
+        self.assertIn(
+            "local boolean finalPursuit = LoadInteger("
+            "WGL_CHARGE_HT, timerId, 133) >= "
+            "WGL_HuntingRequiredPursuits(caster)",
+            select,
+        )
+        self.assertIn(
+            "WGL_HuntingAppendRelaxedEndpoint(caster, startX, startY, "
+            "targetX, targetY, treeBreaking)",
+            select,
+        )
+        self.assertIn("set stopAfterRoute = true", select)
+        self.assertIn("WGL_HuntingStoreFallbackRoute(", select)
+        self.assertIn(
+            "if target == null and WGL_HUNTING_FALLBACK_TARGET != null then",
+            plan_next,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 114, 1)",
+            plan_next,
+        )
+        self.assertIn(
+            "call WGL_HuntingSchedulePreplan(t)",
+            runtime,
+        )
+        self.assertIn(
+            "SaveReal(WGL_CHARGE_HT, timerId, 5000 + index",
+            preplan,
+        )
+        self.assertIn("event=HUNTING_PREPLAN_SCHEDULE", preplan)
+        self.assertIn("event=HUNTING_PREPLAN_READY", preplan)
+        self.assertIn("preplanned=1", preplan)
+        self.assertIn(
+            "stopAfterSegment = LoadInteger(WGL_CHARGE_HT, timerId, 114) != 0",
+            complete,
+        )
+        self.assertIn(
+            "if WGL_HuntingActivatePrepared(t) then",
+            complete,
+        )
+        self.assertIn(
+            "not blockedByTree and not blockedByPathing and "
+            "(waypointIndex >= waypointCount or movedDistance >= "
+            "chargeDistance - 0.001) and WGL_BeginHuntingPursuit(t)",
+            charge,
+        )
+        self.assertIn(
+            "not blockedByPathing and not blockedByTree and "
+            "traveled >= chargeDistance and WGL_BeginHuntingPursuit(t)",
+            charge,
         )
 
     def test_canonical_warglaive_module_passes_pjass(self) -> None:

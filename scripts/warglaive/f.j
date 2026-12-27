@@ -2644,6 +2644,45 @@ function WGL_TryOptimizeHuntingLanding takes unit caster, real startX, real star
     return false
 endfunction
 
+function WGL_HuntingEndpointPointClear takes unit caster, real x, real y, boolean ignoreTrees returns boolean
+    local real clearance
+    local integer index = 0
+    local real angle
+    local real sampleX
+    local real sampleY
+    if not RectContainsCoords(bj_mapInitialPlayableArea, x, y) then
+        return false
+    endif
+    if not WGL_PathingPointClear(x, y) then
+        return false
+    endif
+    if not ignoreTrees and WGL_TreeBlocksPoint(x, y) then
+        return false
+    endif
+    set clearance = BlzGetUnitCollisionSize(caster)
+    if clearance < 0.0 then
+        set clearance = 0.0
+    endif
+    set clearance = clearance + WGL_HUNTING_ENDPOINT_CLEARANCE
+    loop
+        exitwhen index >= WGL_HUNTING_ENDPOINT_DIRECTIONS
+        set angle = I2R(index) * bj_PI * 2.0 / I2R(WGL_HUNTING_ENDPOINT_DIRECTIONS)
+        set sampleX = x + Cos(angle) * clearance
+        set sampleY = y + Sin(angle) * clearance
+        if not RectContainsCoords(bj_mapInitialPlayableArea, sampleX, sampleY) then
+            return false
+        endif
+        if not WGL_PathingPointClear(sampleX, sampleY) then
+            return false
+        endif
+        if not ignoreTrees and WGL_TreeBlocksPoint(sampleX, sampleY) then
+            return false
+        endif
+        set index = index + 1
+    endloop
+    return true
+endfunction
+
 function WGL_RouteSegmentClear takes real x1, real y1, real x2, real y2 returns boolean
     if not WGL_PathingSegmentClear(x1, y1, x2, y2) then
         return false
@@ -5457,6 +5496,198 @@ function WGL_HuntingTargetWithinReleaseDistance takes unit caster, unit victim, 
     return dx * dx + dy * dy <= releaseRadius * releaseRadius
 endfunction
 
+function WGL_HuntingAppendPassThrough takes unit caster, real startX, real startY, real targetX, real targetY, boolean treeBreaking returns boolean
+    local integer index = WGL_HUNTING_PATH_COUNT - 2
+    local integer distanceIndex = 0
+    local integer directionIndex
+    local integer originalCount = WGL_HUNTING_PATH_COUNT
+    local real originalLength = WGL_HUNTING_PATH_LENGTH
+    local real dx
+    local real dy
+    local real distance
+    local real approachAngle
+    local real candidateDistance
+    local real candidateAngle
+    local real candidateX
+    local real candidateY
+    if WGL_HUNTING_PATH_COUNT < 2 then
+        return false
+    endif
+    loop
+        exitwhen index < 0
+        set dx = targetX - WGL_HUNTING_PATH_X[index]
+        set dy = targetY - WGL_HUNTING_PATH_Y[index]
+        set distance = SquareRoot(dx * dx + dy * dy)
+        if distance > 4.0 then
+            set approachAngle = Atan2(dy, dx)
+            set index = -1
+        else
+            set index = index - 1
+        endif
+    endloop
+    if index == -1 and distance <= 4.0 then
+        set dx = targetX - startX
+        set dy = targetY - startY
+        if dx * dx + dy * dy > 1.0 then
+            set approachAngle = Atan2(dy, dx)
+        else
+            return false
+        endif
+    elseif index != -1 then
+        return false
+    endif
+    loop
+        exitwhen distanceIndex >= 3 or WGL_HUNTING_ENDPOINT_SEARCH_DIRECTIONS < 1
+        set candidateDistance = WGL_HUNTING_PASSTHROUGH_DISTANCE + I2R(distanceIndex) * WGL_HUNTING_ENDPOINT_DISTANCE_STEP
+        set directionIndex = 0
+        loop
+            exitwhen directionIndex >= WGL_HUNTING_ENDPOINT_SEARCH_DIRECTIONS
+            if directionIndex == 0 then
+                set candidateAngle = approachAngle
+            elseif directionIndex == 1 then
+                set candidateAngle = approachAngle + bj_PI * 0.25
+            elseif directionIndex == 2 then
+                set candidateAngle = approachAngle - bj_PI * 0.25
+            elseif directionIndex == 3 then
+                set candidateAngle = approachAngle + bj_PI * 0.5
+            else
+                set candidateAngle = approachAngle - bj_PI * 0.5
+            endif
+            set candidateX = targetX + Cos(candidateAngle) * candidateDistance
+            set candidateY = targetY + Sin(candidateAngle) * candidateDistance
+            if WGL_HuntingEndpointPointClear(caster, candidateX, candidateY, treeBreaking) then
+                set WGL_HUNTING_PATH_COUNT = originalCount
+                set WGL_HUNTING_PATH_LENGTH = originalLength
+                if WGL_HuntingAppendStraight(targetX, targetY, candidateX, candidateY, treeBreaking) and WGL_HUNTING_PATH_LENGTH <= WGL_HUNTING_MAX_PATH_LENGTH + 0.5 then
+                    return true
+                endif
+            endif
+            set WGL_HUNTING_PATH_COUNT = originalCount
+            set WGL_HUNTING_PATH_LENGTH = originalLength
+            set directionIndex = directionIndex + 1
+        endloop
+        set distanceIndex = distanceIndex + 1
+    endloop
+    set WGL_HUNTING_PATH_COUNT = originalCount
+    set WGL_HUNTING_PATH_LENGTH = originalLength
+    return false
+endfunction
+
+function WGL_HuntingEvaluateRouteHits takes unit caster, group alreadyHit, real damageRadius returns nothing
+    local group scan = WGL_CHARGE_CANDIDATE_GROUP
+    local unit victim
+    local integer pathIndex
+    local integer pathCount = WGL_HUNTING_PATH_COUNT
+    local real contactRadius
+    local real distanceSquared
+    local real scanRadius = WGL_HUNTING_MAX_PATH_LENGTH + WGL_HUNTING_CONTACT_SCAN_RADIUS + damageRadius
+    local integer newHits = 0
+    local integer totalHits = 0
+    local boolean victimHit
+    set WGL_HUNTING_ROUTE_NEW_HITS = 0
+    set WGL_HUNTING_ROUTE_TOTAL_HITS = 0
+    if caster == null or GetUnitTypeId(caster) == 0 or pathCount < 2 then
+        return
+    endif
+    if scan == null then
+        set scan = CreateGroup()
+        set WGL_CHARGE_CANDIDATE_GROUP = scan
+    else
+        call GroupClear(scan)
+    endif
+    call GroupEnumUnitsInRange(scan, GetUnitX(caster), GetUnitY(caster), scanRadius, null)
+    loop
+        set victim = FirstOfGroup(scan)
+        exitwhen victim == null
+        call GroupRemoveUnit(scan, victim)
+        if WGL_IsHuntingTarget(caster, victim) then
+            set contactRadius = WGL_HuntingContactRadius(caster, victim, damageRadius)
+            set victimHit = false
+            set pathIndex = 0
+            loop
+                exitwhen pathIndex >= pathCount - 1
+                set distanceSquared = WGL_PointSegmentDistanceSquared(GetUnitX(victim), GetUnitY(victim), WGL_HUNTING_PATH_X[pathIndex], WGL_HUNTING_PATH_Y[pathIndex], WGL_HUNTING_PATH_X[pathIndex + 1], WGL_HUNTING_PATH_Y[pathIndex + 1])
+                if distanceSquared <= contactRadius * contactRadius then
+                    set victimHit = true
+                    set pathIndex = pathCount
+                else
+                    set pathIndex = pathIndex + 1
+                endif
+            endloop
+            if victimHit then
+                set totalHits = totalHits + 1
+                if alreadyHit == null or not IsUnitInGroup(victim, alreadyHit) then
+                    set newHits = newHits + 1
+                endif
+            endif
+        endif
+    endloop
+    call GroupClear(scan)
+    set scan = null
+    set victim = null
+    set WGL_HUNTING_ROUTE_NEW_HITS = newHits
+    set WGL_HUNTING_ROUTE_TOTAL_HITS = totalHits
+endfunction
+
+function WGL_HuntingPathTurnCount takes nothing returns integer
+    local integer index = 1
+    local integer turnCount = 0
+    local real dx
+    local real dy
+    local real distance
+    local real angle
+    local real previousAngle = 0.0
+    local boolean hasPrevious = false
+    loop
+        exitwhen index >= WGL_HUNTING_PATH_COUNT
+        set dx = WGL_HUNTING_PATH_X[index] - WGL_HUNTING_PATH_X[index - 1]
+        set dy = WGL_HUNTING_PATH_Y[index] - WGL_HUNTING_PATH_Y[index - 1]
+        set distance = SquareRoot(dx * dx + dy * dy)
+        if distance > 0.5 then
+            set angle = Atan2(dy, dx)
+            if hasPrevious and RAbsBJ(Atan2(Sin(angle - previousAngle), Cos(angle - previousAngle))) > 0.35 then
+                set turnCount = turnCount + 1
+            endif
+            set previousAngle = angle
+            set hasPrevious = true
+        endif
+        set index = index + 1
+    endloop
+    return turnCount
+endfunction
+
+function WGL_HuntingRouteIsBetter takes integer newHits, integer totalHits, real pathLength, integer turnCount returns boolean
+    if newHits != WGL_HUNTING_BEST_ROUTE_NEW_HITS then
+        return newHits > WGL_HUNTING_BEST_ROUTE_NEW_HITS
+    endif
+    if totalHits != WGL_HUNTING_BEST_ROUTE_TOTAL_HITS then
+        return totalHits > WGL_HUNTING_BEST_ROUTE_TOTAL_HITS
+    endif
+    if RAbsBJ(pathLength - WGL_HUNTING_BEST_PATH_LENGTH) > 0.5 then
+        return pathLength < WGL_HUNTING_BEST_PATH_LENGTH
+    endif
+    return turnCount < WGL_HUNTING_BEST_ROUTE_TURN_COUNT
+endfunction
+
+function WGL_HuntingStoreBestRoute takes real targetRadius, boolean releaseFallback, integer newHits, integer totalHits, real pathLength, integer turnCount returns nothing
+    local integer index = 0
+    set WGL_HUNTING_BEST_ROUTE_NEW_HITS = newHits
+    set WGL_HUNTING_BEST_ROUTE_TOTAL_HITS = totalHits
+    set WGL_HUNTING_BEST_ROUTE_TURN_COUNT = turnCount
+    set WGL_HUNTING_BEST_PATH_COUNT = WGL_HUNTING_PATH_COUNT
+    set WGL_HUNTING_BEST_PATH_LENGTH = pathLength
+    set WGL_HUNTING_BEST_TARGET_RADIUS = targetRadius
+    set WGL_HUNTING_BEST_RELEASE_FALLBACK = releaseFallback
+    set WGL_HUNTING_BEST_PATH_NEEDS_PIVOT = WGL_HUNTING_PATH_NEEDS_PIVOT
+    set WGL_HUNTING_BEST_PATH_PIVOT_ANGLE = WGL_HUNTING_PATH_PIVOT_ANGLE
+    loop
+        exitwhen index >= WGL_HUNTING_PATH_COUNT
+        set WGL_HUNTING_BEST_PATH_X[index] = WGL_HUNTING_PATH_X[index]
+        set WGL_HUNTING_BEST_PATH_Y[index] = WGL_HUNTING_PATH_Y[index]
+        set index = index + 1
+    endloop
+endfunction
+
 function WGL_HuntingChooseTarget takes unit caster, group markedTargets, unit previousTarget, real searchRadius, boolean preferFarthest returns unit
     local group scan
     local unit victim
@@ -5519,19 +5750,37 @@ endfunction
 
 function WGL_HuntingSelectTarget takes integer timerId, unit caster, group markedTargets, unit previousTarget returns unit
     local unit target
+    local unit bestTarget = null
+    local group hitGroup = LoadGroupHandle(WGL_CHARGE_HT, timerId, 1)
     local real startX = GetUnitX(caster)
     local real startY = GetUnitY(caster)
     local real startAngle = LoadReal(WGL_CHARGE_HT, timerId, 26)
     local real damageRadius = LoadReal(WGL_CHARGE_HT, timerId, 49)
+    local real routeLength
+    local real candidateTargetRadius
     local real targetX
     local real targetY
     local real releaseDistance = 0.0
     local boolean treeBreaking = WGL_AgilityNode(caster, 'T616')
+    local boolean pathPrepared
+    local boolean releaseFallback
+    local integer routeCandidates = 0
+    local integer routeTurnCount
+    local integer index
     call FlushChildHashtable(WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)
     set WGL_HUNTING_ROUND_CANDIDATES = 0
     set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0
     set WGL_HUNTING_ROUND_OUTER_CANDIDATES = 0
     set WGL_HUNTING_ROUND_OUTER_ONLY = false
+    set WGL_HUNTING_BEST_ROUTE_NEW_HITS = 0
+    set WGL_HUNTING_BEST_ROUTE_TOTAL_HITS = 0
+    set WGL_HUNTING_BEST_ROUTE_TURN_COUNT = 0
+    set WGL_HUNTING_BEST_PATH_COUNT = 0
+    set WGL_HUNTING_BEST_PATH_LENGTH = 0.0
+    set WGL_HUNTING_BEST_TARGET_RADIUS = 0.0
+    set WGL_HUNTING_BEST_RELEASE_FALLBACK = false
+    set WGL_HUNTING_BEST_PATH_NEEDS_PIVOT = false
+    set WGL_HUNTING_BEST_PATH_PIVOT_ANGLE = 0.0
     if WGL_COOLDOWN_CLOCK != null then
         set WGL_HUNTING_ROUND_START_TIME = TimerGetElapsed(WGL_COOLDOWN_CLOCK)
     else
@@ -5561,20 +5810,42 @@ function WGL_HuntingSelectTarget takes integer timerId, unit caster, group marke
         if WGL_HuntingTargetWithinReleaseDistance(caster, target, damageRadius, startX, startY) then
             set releaseDistance = WGL_HuntingContactRadius(caster, target, damageRadius) + WGL_HUNTING_CONTACT_RELEASE_MARGIN
         endif
+        set pathPrepared = false
+        set releaseFallback = false
         if WGL_HuntingFindPath(caster, startX, startY, startAngle, targetX, targetY, treeBreaking, releaseDistance, not WGL_HUNTING_ROUND_OUTER_ONLY) then
-            call FlushChildHashtable(WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)
-            return target
+            set pathPrepared = true
         endif
         if releaseDistance > 0.0 then
-            if WGL_HuntingFindPath(caster, startX, startY, startAngle, targetX, targetY, treeBreaking, 0.0, not WGL_HUNTING_ROUND_OUTER_ONLY) then
-                call SaveInteger(WGL_CHARGE_HT, timerId, 81, 1)
-                call FlushChildHashtable(WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)
-                return target
+            if not pathPrepared then
+                if WGL_HuntingFindPath(caster, startX, startY, startAngle, targetX, targetY, treeBreaking, 0.0, not WGL_HUNTING_ROUND_OUTER_ONLY) then
+                    set pathPrepared = true
+                    set releaseFallback = true
+                endif
             endif
         endif
-        call WGL_LogRoute("event=HUNTING_TARGET_SKIP reason=NO_PATH candidate=" + I2S(WGL_HUNTING_ROUND_CANDIDATES) + " radius=" + R2S(WGL_HUNTING_ROUND_TARGET_RADIUS) + " attempts=" + I2S(WGL_HUNTING_ROUND_ASTAR_ATTEMPTS) + "/" + I2S(WGL_HUNTING_ASTAR_MAX_ATTEMPTS) + " outerOnly=" + WGL_DebugBool(WGL_HUNTING_ROUND_OUTER_ONLY) + " aStar=" + WGL_DebugBool(not WGL_HUNTING_ROUND_OUTER_ONLY) + " elapsed=" + R2S(WGL_HuntingRoundElapsed()) + " target=" + I2S(GetUnitTypeId(target)) + " handle=" + I2S(GetHandleId(target)) + " releaseDistance=" + R2S(releaseDistance))
+        if pathPrepared then
+            if WGL_HuntingAppendPassThrough(caster, startX, startY, targetX, targetY, treeBreaking) then
+                set routeCandidates = routeCandidates + 1
+                set routeLength = WGL_HUNTING_PATH_LENGTH
+                call WGL_HuntingEvaluateRouteHits(caster, hitGroup, damageRadius)
+                set routeTurnCount = WGL_HuntingPathTurnCount()
+                call WGL_LogRoute("event=HUNTING_ROUTE_EVALUATE candidate=" + I2S(WGL_HUNTING_ROUND_CANDIDATES) + " routes=" + I2S(routeCandidates) + "/" + I2S(WGL_HUNTING_MAX_ROUTE_CANDIDATES) + " new=" + I2S(WGL_HUNTING_ROUTE_NEW_HITS) + " total=" + I2S(WGL_HUNTING_ROUTE_TOTAL_HITS) + " length=" + R2S(routeLength) + " turns=" + I2S(routeTurnCount) + " target=" + I2S(GetUnitTypeId(target)) + " radius=" + R2S(WGL_HUNTING_ROUND_TARGET_RADIUS))
+                if bestTarget == null or WGL_HuntingRouteIsBetter(WGL_HUNTING_ROUTE_NEW_HITS, WGL_HUNTING_ROUTE_TOTAL_HITS, routeLength, routeTurnCount) then
+                    set bestTarget = target
+                    set candidateTargetRadius = WGL_HUNTING_ROUND_TARGET_RADIUS
+                    call WGL_HuntingStoreBestRoute(candidateTargetRadius, releaseFallback, WGL_HUNTING_ROUTE_NEW_HITS, WGL_HUNTING_ROUTE_TOTAL_HITS, routeLength, routeTurnCount)
+                endif
+            else
+                call WGL_LogRoute("event=HUNTING_TARGET_SKIP reason=UNSAFE_ENDPOINT candidate=" + I2S(WGL_HUNTING_ROUND_CANDIDATES) + " radius=" + R2S(WGL_HUNTING_ROUND_TARGET_RADIUS) + " target=" + I2S(GetUnitTypeId(target)) + " handle=" + I2S(GetHandleId(target)))
+            endif
+        else
+            call WGL_LogRoute("event=HUNTING_TARGET_SKIP reason=NO_PATH candidate=" + I2S(WGL_HUNTING_ROUND_CANDIDATES) + " radius=" + R2S(WGL_HUNTING_ROUND_TARGET_RADIUS) + " attempts=" + I2S(WGL_HUNTING_ROUND_ASTAR_ATTEMPTS) + "/" + I2S(WGL_HUNTING_ASTAR_MAX_ATTEMPTS) + " outerOnly=" + WGL_DebugBool(WGL_HUNTING_ROUND_OUTER_ONLY) + " aStar=" + WGL_DebugBool(not WGL_HUNTING_ROUND_OUTER_ONLY) + " elapsed=" + R2S(WGL_HuntingRoundElapsed()) + " target=" + I2S(GetUnitTypeId(target)) + " handle=" + I2S(GetHandleId(target)) + " releaseDistance=" + R2S(releaseDistance))
+        endif
         call SaveInteger(WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT, GetHandleId(target), 1)
         set target = null
+        if routeCandidates >= WGL_HUNTING_MAX_ROUTE_CANDIDATES then
+            exitwhen true
+        endif
         if WGL_HUNTING_ROUND_ASTAR_ATTEMPTS >= WGL_HUNTING_ASTAR_MAX_ATTEMPTS then
             set WGL_HUNTING_ROUND_OUTER_ONLY = true
         endif
@@ -5582,8 +5853,34 @@ function WGL_HuntingSelectTarget takes integer timerId, unit caster, group marke
             exitwhen true
         endif
     endloop
+    if bestTarget == null then
+        call FlushChildHashtable(WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)
+        set target = null
+        set hitGroup = null
+        return null
+    endif
+    set WGL_HUNTING_ROUND_TARGET_RADIUS = WGL_HUNTING_BEST_TARGET_RADIUS
+    set WGL_HUNTING_PATH_COUNT = WGL_HUNTING_BEST_PATH_COUNT
+    set WGL_HUNTING_PATH_LENGTH = WGL_HUNTING_BEST_PATH_LENGTH
+    set WGL_HUNTING_PATH_NEEDS_PIVOT = WGL_HUNTING_BEST_PATH_NEEDS_PIVOT
+    set WGL_HUNTING_PATH_PIVOT_ANGLE = WGL_HUNTING_BEST_PATH_PIVOT_ANGLE
+    set index = 0
+    loop
+        exitwhen index >= WGL_HUNTING_PATH_COUNT
+        set WGL_HUNTING_PATH_X[index] = WGL_HUNTING_BEST_PATH_X[index]
+        set WGL_HUNTING_PATH_Y[index] = WGL_HUNTING_BEST_PATH_Y[index]
+        set index = index + 1
+    endloop
+    if WGL_HUNTING_BEST_RELEASE_FALLBACK then
+        call SaveInteger(WGL_CHARGE_HT, timerId, 81, 1)
+    else
+        call RemoveSavedInteger(WGL_CHARGE_HT, timerId, 81)
+    endif
+    call WGL_LogRoute("event=HUNTING_ROUTE_SELECT routes=" + I2S(routeCandidates) + " new=" + I2S(WGL_HUNTING_BEST_ROUTE_NEW_HITS) + " total=" + I2S(WGL_HUNTING_BEST_ROUTE_TOTAL_HITS) + " length=" + R2S(WGL_HUNTING_BEST_PATH_LENGTH) + " turns=" + I2S(WGL_HUNTING_BEST_ROUTE_TURN_COUNT) + " target=" + I2S(GetUnitTypeId(bestTarget)) + " radius=" + R2S(WGL_HUNTING_ROUND_TARGET_RADIUS))
     call FlushChildHashtable(WGL_CHARGE_HT, WGL_HUNTING_REJECTED_PARENT)
-    return null
+    set target = null
+    set hitGroup = null
+    return bestTarget
 endfunction
 
 function WGL_HuntingInstallPath takes integer timerId returns nothing
@@ -5612,39 +5909,6 @@ function WGL_HuntingInstallPath takes integer timerId returns nothing
         call SaveReal(WGL_CHARGE_HT, timerId, 4000 + index, WGL_HUNTING_PATH_Y[index])
         set index = index + 1
     endloop
-endfunction
-
-function WGL_HuntingAppendPassThrough takes real targetX, real targetY, boolean treeBreaking returns nothing
-    local integer index = WGL_HUNTING_PATH_COUNT - 2
-    local real dx
-    local real dy
-    local real distance
-    local real directionX = 0.0
-    local real directionY = 0.0
-    local real endX
-    local real endY
-    if WGL_HUNTING_PATH_COUNT < 2 then
-        return
-    endif
-    loop
-        exitwhen index < 0
-        set dx = targetX - WGL_HUNTING_PATH_X[index]
-        set dy = targetY - WGL_HUNTING_PATH_Y[index]
-        set distance = SquareRoot(dx * dx + dy * dy)
-        if distance > 4.0 then
-            set directionX = dx / distance
-            set directionY = dy / distance
-            set index = -1
-        else
-            set index = index - 1
-        endif
-    endloop
-    if directionX == 0.0 and directionY == 0.0 then
-        return
-    endif
-    set endX = targetX + directionX * WGL_HUNTING_PASSTHROUGH_DISTANCE
-    set endY = targetY + directionY * WGL_HUNTING_PASSTHROUGH_DISTANCE
-    call WGL_HuntingAppendStraight(targetX, targetY, endX, endY, treeBreaking)
 endfunction
 
 function WGL_HuntingShowSegmentMarker takes integer timerId, unit caster, integer pursuit, integer totalPursuits returns nothing
@@ -5741,7 +6005,6 @@ function WGL_HuntingPlanNext takes timer t returns boolean
         return false
     endif
     set releaseFallback = LoadInteger(WGL_CHARGE_HT, timerId, 81) != 0
-    call WGL_HuntingAppendPassThrough(GetUnitX(target), GetUnitY(target), WGL_AgilityNode(caster, 'T616'))
     call WGL_HuntingInstallPath(timerId)
     if segmentHits == null then
         set segmentHits = CreateGroup()

@@ -4332,6 +4332,167 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("set turnRadius = 30.0", connection)
         self.assertNotIn("set turnRadius = turnRadius - 20.0", connection)
 
+    def test_hunting_selects_safe_route_by_coverage_then_length_turns(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        endpoint_clear = runtime[
+            runtime.index("function WGL_HuntingEndpointPointClear takes"):
+            runtime.index("function WGL_RouteSegmentClear takes")
+        ]
+        append = runtime[
+            runtime.index("function WGL_HuntingAppendPassThrough takes"):
+            runtime.index("function WGL_HuntingEvaluateRouteHits takes")
+        ]
+        evaluate = runtime[
+            runtime.index("function WGL_HuntingEvaluateRouteHits takes"):
+            runtime.index("function WGL_HuntingPathTurnCount takes")
+        ]
+        better = runtime[
+            runtime.index("function WGL_HuntingRouteIsBetter takes"):
+            runtime.index("function WGL_HuntingStoreBestRoute takes")
+        ]
+        store = runtime[
+            runtime.index("function WGL_HuntingStoreBestRoute takes"):
+            runtime.index("function WGL_HuntingChooseTarget takes")
+        ]
+        select = runtime[
+            runtime.index("function WGL_HuntingSelectTarget takes"):
+            runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        tick = runtime[
+            runtime.index("function WGL_HuntingTick takes"):
+            runtime.index("function WGL_BeginHuntingPursuit takes")
+        ]
+
+        self.assertIn("WGL_HUNTING_MAX_ROUTE_CANDIDATES = 3", runtime_globals)
+        self.assertIn("WGL_HUNTING_ENDPOINT_CLEARANCE = 96.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_ENDPOINT_DIRECTIONS = 8", runtime_globals)
+        self.assertIn(
+            "WGL_HUNTING_ENDPOINT_SEARCH_DIRECTIONS = 5",
+            runtime_globals,
+        )
+        self.assertIn("WGL_HUNTING_MAX_PATH_LENGTH = 1000.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_NEARBY_TARGET_RADIUS = 500.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_FALLBACK_TARGET_RADIUS = 700.0", runtime_globals)
+        self.assertIn("WGL_HUNTING_BEST_ROUTE_NEW_HITS = 0", runtime_globals)
+        self.assertIn("WGL_HUNTING_BEST_ROUTE_TOTAL_HITS = 0", runtime_globals)
+        self.assertIn("WGL_HUNTING_BEST_ROUTE_TURN_COUNT = 0", runtime_globals)
+        self.assertIn("real array WGL_HUNTING_BEST_PATH_X", runtime_globals)
+        self.assertIn("real array WGL_HUNTING_BEST_PATH_Y", runtime_globals)
+
+        self.assertIn(
+            "clearance = clearance + WGL_HUNTING_ENDPOINT_CLEARANCE",
+            endpoint_clear,
+        )
+        self.assertIn(
+            "exitwhen index >= WGL_HUNTING_ENDPOINT_DIRECTIONS",
+            endpoint_clear,
+        )
+        self.assertIn("WGL_PathingPointClear(sampleX, sampleY)", endpoint_clear)
+        self.assertIn("WGL_TreeBlocksPoint(sampleX, sampleY)", endpoint_clear)
+        self.assertIn(
+            "set candidateDistance = WGL_HUNTING_PASSTHROUGH_DISTANCE + "
+            "I2R(distanceIndex) * WGL_HUNTING_ENDPOINT_DISTANCE_STEP",
+            append,
+        )
+        self.assertIn("set candidateAngle = approachAngle + bj_PI * 0.25", append)
+        self.assertIn("set candidateAngle = approachAngle - bj_PI * 0.25", append)
+        self.assertIn("set candidateAngle = approachAngle + bj_PI * 0.5", append)
+        self.assertIn("set candidateAngle = approachAngle - bj_PI * 0.5", append)
+        self.assertIn(
+            "WGL_HuntingEndpointPointClear(caster, candidateX, candidateY, "
+            "treeBreaking)",
+            append,
+        )
+        self.assertIn(
+            "WGL_HuntingAppendStraight(targetX, targetY, candidateX, "
+            "candidateY, treeBreaking)",
+            append,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PATH_LENGTH <= WGL_HUNTING_MAX_PATH_LENGTH + 0.5",
+            append,
+        )
+        self.assertIn("return false", append)
+
+        self.assertIn("WGL_PointSegmentDistanceSquared(", evaluate)
+        self.assertIn("WGL_IsHuntingTarget(caster, victim)", evaluate)
+        self.assertIn(
+            "WGL_HuntingContactRadius(caster, victim, damageRadius)",
+            evaluate,
+        )
+        self.assertIn(
+            "alreadyHit == null or not IsUnitInGroup(victim, alreadyHit)",
+            evaluate,
+        )
+        self.assertIn("set totalHits = totalHits + 1", evaluate)
+        self.assertIn("set newHits = newHits + 1", evaluate)
+        self.assertLess(
+            evaluate.index("set totalHits = totalHits + 1"),
+            evaluate.index("set newHits = newHits + 1"),
+        )
+        self.assertNotIn("markedTargets", evaluate)
+
+        self.assertLess(
+            better.index("return newHits > WGL_HUNTING_BEST_ROUTE_NEW_HITS"),
+            better.index(
+                "return totalHits > WGL_HUNTING_BEST_ROUTE_TOTAL_HITS"
+            ),
+        )
+        self.assertLess(
+            better.index(
+                "return totalHits > WGL_HUNTING_BEST_ROUTE_TOTAL_HITS"
+            ),
+            better.index("return pathLength < WGL_HUNTING_BEST_PATH_LENGTH"),
+        )
+        self.assertLess(
+            better.index("return pathLength < WGL_HUNTING_BEST_PATH_LENGTH"),
+            better.index(
+                "return turnCount < WGL_HUNTING_BEST_ROUTE_TURN_COUNT"
+            ),
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEST_PATH_COUNT = WGL_HUNTING_PATH_COUNT",
+            store,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEST_PATH_X[index] = WGL_HUNTING_PATH_X[index]",
+            store,
+        )
+        self.assertIn(
+            "WGL_HUNTING_MAX_ROUTE_CANDIDATES",
+            select,
+        )
+        self.assertIn("set routeCandidates = routeCandidates + 1", select)
+        self.assertLess(
+            select.index(
+                "WGL_HuntingAppendPassThrough(caster, startX, startY, "
+                "targetX, targetY, treeBreaking)"
+            ),
+            select.index("call WGL_HuntingEvaluateRouteHits("),
+        )
+        self.assertIn("WGL_HuntingRouteIsBetter(", select)
+        self.assertIn("call WGL_HuntingStoreBestRoute(", select)
+        self.assertIn(
+            "set WGL_HUNTING_PATH_X[index] = "
+            "WGL_HUNTING_BEST_PATH_X[index]",
+            select,
+        )
+        self.assertIn(
+            "event=HUNTING_ROUTE_EVALUATE candidate=",
+            select,
+        )
+        self.assertIn("event=HUNTING_ROUTE_SELECT routes=", select)
+
+        self.assertNotIn("WGL_HuntingFindPath", tick)
+        self.assertNotIn("WGL_HuntingEvaluateRouteHits", tick)
+        self.assertNotIn("WGL_AStar", tick)
+
     def test_hunting_landing_preselection_uses_unit_clearance(self) -> None:
         runtime = (
             ROOT / "scripts" / "warglaive" / "f.j"
@@ -4460,7 +4621,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         ]
         install = runtime[
             runtime.index("function WGL_HuntingInstallPath takes"):
-            runtime.index("function WGL_HuntingAppendPassThrough takes")
+            runtime.index("function WGL_HuntingShowSegmentMarker takes")
         ]
         pivot = runtime[
             runtime.index("function WGL_HuntingPivotTick takes"):

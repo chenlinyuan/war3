@@ -280,9 +280,14 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn("额外增加2次追击", value("T616", "aub1"))
         self.assertNotIn("环绕", value("T610", "aub1"))
         self.assertNotIn("环绕", value("T616", "aub1"))
-        self.assertIn("500范围内寻找可到达的敌人", value("T610", "aub1"))
+        self.assertIn("500范围内评估可到达的追击路线", value("T610", "aub1"))
         self.assertIn("自动追加1次追击冲锋", value("T610", "aub1"))
-        self.assertIn("优先选择本次尚未追击过的敌人", value("T610", "aub1"))
+        self.assertIn(
+            "优先穿过更多本次尚未命中的敌人",
+            value("T610", "aub1"),
+        )
+        self.assertIn("停在具备转向空间的开阔位置", value("T610", "aub1"))
+        self.assertNotIn("优先选择本次尚未追击过的敌人", value("T610", "aub1"))
         self.assertNotIn("距离上限提升至3000", value("T610", "aub1"))
         self.assertIn("攻击速度+200%", value("T615", "aub1"))
         self.assertIn("法术免疫", value("T615", "aub1"))
@@ -734,9 +739,15 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             hunting_runtime,
         )
         self.assertLess(
-            plan_next.index("call WGL_HuntingAppendPassThrough("),
-            plan_next.index("call WGL_HuntingInstallPath(timerId)"),
+            hunting_runtime.index(
+                "WGL_HuntingAppendPassThrough(caster, startX, startY, "
+                "targetX, targetY, treeBreaking)"
+            ),
+            hunting_runtime.index(
+                "call WGL_HuntingEvaluateRouteHits("
+            ),
         )
+        self.assertNotIn("call WGL_HuntingAppendPassThrough(", plan_next)
         self.assertIn(
             "WGL_HUNTING_PATH_X[index] - targetX",
             hunting_runtime,

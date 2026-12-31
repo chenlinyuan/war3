@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "name": "salahaer-chronicles",
+  "title": "alas 萨拉海尔编年史第一卷",
+  "source_sha256": "a15dc7fd3efb4caea7deb4fb67ad7e0cb39dab3803cf03e8a7b33a8c88e088b7",
+  "chapters": [
+    "C0-1.w3x",
+    "C0.w3x",
+    "C1-1.w3x",
+    "C1-2.w3x",
+    "C1.w3x",
+    "C10-0.w3x",
+    "C10.w3x",
+    "C2.w3x",
+    "C3-1.w3x",
+    "C3.w3x",
+    "C4.w3x",
+    "C5-1.w3x",
+    "C5-2.w3x",
+    "C5.w3x",
+    "C6-1.w3x",
+    "C6.w3x",
+    "C7-1.w3x",
+    "C7.w3x",
+    "C8-1.w3x",
+    "C8-2.w3x",
+    "C8.w3x",
+    "C9-1.w3x",
+    "C9-2.w3x",
+    "C9.w3x",
+    "Cend.w3x"
+  ],
+  "backpack_switch": {
+    "ability_ids": [
+      "A6BW"
+    ],
+    "source": "切换背包",
+    "object_fields": [
+      "uabi"
+    ],
+    "runtime_grants": [
+      "UnitAddAbility",
+      "UnitAddAbilityBJ",
+      "UnitMakeAbilityPermanent",
+      "UnitRemoveAbility",
+      "UnitRemoveAbilityBJ",
+      "SetPlayerAbilityAvailable"
+    ],
+    "expected_source_references": {
+      "ability_object_rows": 26,
+      "unit_field_tokens": 444,
+      "script_files": 15,
+      "spell_id_conditions": 53,
+      "script_call_replacements": 2
+    }
+  },
+  "clean_source_findings": {
+    "war3campaign.w3a": [
+      "A6BW is the authored backpack-switch ability based on Absk.",
+      "The campaign-level and chapter-level ability databases both contain A6BW."
+    ],
+    "war3campaign.w3u": [
+      "Seventeen authored hero variants carry A6BW in uabi.",
+      "Chapter-specific variants add more references in C5-1 and C6-1."
+    ],
+    "C1.w3x": [
+      "Trig_beibao_1 and Trig_beibao_2 match A6BW and swap the hero's six slots with e600 backpack units through udg_beibaox."
+    ],
+    "chapters": [
+      "Fifteen chapters contain A6BW spell-id conditions; C3 removes A6BW from HLAT and C8 hides it from Player(5).",
+      "The e600 backpack units are also the campaign's authored cross-chapter storage and must remain intact."
+    ]
+  },
+  "intentional_failure_paths_preserved": [
+    "The authored e600 backpack units and their StoreUnitBJ/RestoreUnit cross-chapter storage",
+    "All unrelated spell triggers and chapter progression",
+    "The ALAS B30B/Yxxx replacement backpack and talent systems"
+  ],
+  "runtime_tests": [
+    "Build the clean campaign with the new backpack enabled and confirm no hero has the authored 切换背包 command.",
+    "Confirm the ALAS backpack still opens, stores items in all 30 slots, and preserves equipment.",
+    "Cross representative chapters and confirm the authored e600 storage units still preserve campaign progress and custom items.",
+    "Confirm no A6BW command appears after hero skin replacements or chapter restoration."
+  ]
+}

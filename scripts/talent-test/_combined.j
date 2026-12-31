@@ -443,6 +443,14 @@ function TT_IsDemonHunter takes unit u returns boolean
     return unitTypeId == 'Edem' or unitTypeId == 'Edmm'
 endfunction
 
+function TT_IsAgilityPrimaryAttribute takes unit u returns boolean
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    // upra: 1 = strength, 2 = intelligence, 3 = agility.
+    return BlzGetUnitIntegerField(u, ConvertUnitIntegerField('upra')) == 3
+endfunction
+
 function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
     local integer slot = 0
     local item it
@@ -477,7 +485,7 @@ function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
     if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
         return TT_TREE_KIND_ILLIDAN
     endif
-    if TT_AGILITY_TALENT_TREE and TT_AGILITY_TALENT_DEFAULT then
+    if TT_AGILITY_TALENT_TREE and TT_AGILITY_TALENT_DEFAULT and TT_IsAgilityPrimaryAttribute(u) then
         return TT_TREE_KIND_AGILITY
     endif
     return TT_TREE_KIND_COMMON
@@ -2858,6 +2866,62 @@ function TT_CaptureTalentState takes unit u returns nothing
     endif
     call TT_PreserveTalentNodes(u)
     call TT_HideSelectedTalentAbilities(u)
+endfunction
+
+function TT_CampaignCaptureTalentForStore takes unit u returns nothing
+    local integer heroIndex = -1
+    local integer tier = 0
+    local integer choice = 0
+    local integer weight = 1
+    local integer mask = 0
+    local integer awarded = 0
+    local integer selected = 0
+    local integer earned = 0
+    local integer unspent = 0
+    local integer master = 1
+    if u == null or GetUnitTypeId(u) == 0 or not TT_IsTalentHero(u) then
+        return
+    endif
+    set heroIndex = TT_RegisterHeroCore(u, true)
+    if heroIndex < 0 then
+        return
+    endif
+    set TT_TREE_KIND[heroIndex] = TT_UnitTalentTree(u, heroIndex)
+    set TT_TREE_KIND_SET[heroIndex] = true
+    loop
+        exitwhen tier >= 6
+        set choice = TT_ReadTierChoice(u, tier)
+        if choice == 0 then
+            set choice = TT_SavedTierChoice(heroIndex, tier)
+        endif
+        if choice > 0 then
+            set weight = TT_ChoiceWeight(tier)
+            set mask = mask + choice * weight
+        endif
+        set tier = tier + 1
+    endloop
+    set TT_TALENT_MASK[heroIndex] = mask
+    set awarded = TT_SyncAwardedFromMarkers(u)
+    set selected = TT_SelectedTierCount(u)
+    if selected > awarded then
+        call TT_MarkAwardedToCount(heroIndex, selected)
+    endif
+    set earned = TT_AwardedCount(heroIndex)
+    set unspent = earned - selected
+    if unspent < 0 then
+        set unspent = 0
+    endif
+    set TT_EARNED_POINTS[heroIndex] = earned
+    set TT_SELECTED_TIER_COUNT[heroIndex] = selected
+    set TT_UNSPENT_POINTS[heroIndex] = unspent
+    set master = GetUnitAbilityLevel(u, TT_UnitTalentId(u, heroIndex))
+    if master > TT_TALENT_MASTER_LEVEL[heroIndex] then
+        set TT_TALENT_MASTER_LEVEL[heroIndex] = master
+    elseif TT_TALENT_MASTER_LEVEL[heroIndex] < 1 then
+        set TT_TALENT_MASTER_LEVEL[heroIndex] = 1
+    endif
+    call TT_LogAppend("event=CAMPAIGN_PRESTORE_TALENT_CAPTURED hero=" + GetUnitName(u) + " tree=" + I2S(TT_TREE_KIND[heroIndex]) + " mask=" + I2S(mask) + " awarded=" + I2S(earned) + " selected=" + I2S(selected) + " unspent=" + I2S(unspent))
+    call TT_LogFlush()
 endfunction
 
 function TT_RestoreTalentState takes unit u returns nothing

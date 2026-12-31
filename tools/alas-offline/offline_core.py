@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Mapping
 
-from version import APP_VERSION
+from version import APP_VERSION, BUILD_TIME
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -48,6 +48,7 @@ sys.path.insert(0, str(INJECTOR))
 sys.path.insert(0, str(DOCTOR))
 
 import fix_alas_campaign_names as NAMES  # noqa: E402
+import generated_ids as GENERATED  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
 import artifact_hotkeys as ARTIFACT_HOTKEYS  # noqa: E402
 import build_engineering_terminal as ENGINEERING_TERMINAL  # noqa: E402
@@ -55,6 +56,7 @@ import campaign_paths as CAMP  # noqa: E402
 import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
 import _campaign_patch_registry as CAMPAIGN_PATCHES  # noqa: E402
 import chapter_file_recovery as CHAPTER_FILES  # noqa: E402
+import dota_compat as DOTA_COMPAT  # noqa: E402
 import mpq_listfile as LISTFILE  # noqa: E402
 import port_alas_jass_campaign as JASS_CAMPAIGN  # noqa: E402
 import standalone_items as STANDALONE_ITEMS  # noqa: E402
@@ -76,7 +78,7 @@ ARTIFACT_HOTKEY_DEFAULTS = dict(
     ARTIFACT_HOTKEYS.DEFAULT_HOTKEYS
 )
 normalize_artifact_hotkeys = ARTIFACT_HOTKEYS.normalize_hotkeys
-WARGLAIVE_PERF_MODE_DEFAULT = "high"
+WARGLAIVE_PERF_MODE_DEFAULT = "default"
 WARGLAIVE_PERF_MODE_CHOICES = (
     "auto",
     "low",
@@ -2251,7 +2253,9 @@ class OfflineBuilder:
                         require_wing_copy(item_fields, config, name)
                         ability_fields = {
                             entry[2].strip("\0"): {
-                                mod[0]: mod[4] for mod in entry[3]
+                                mod[0]: mod[4]
+                                for mod in entry[3]
+                                if mod[2] <= 3
                             }
                             for entry in ability_entries
                         }
@@ -2726,14 +2730,19 @@ class OfflineBuilder:
             "炽天使之翼群体传送复刻澄海 3C 配置。"
         )
 
-    def _audit_map_release(self, output: Path, config_name: str) -> None:
+    def _audit_map_release(
+        self,
+        output: Path,
+        config_name: str,
+        work: Path,
+    ) -> None:
         config = importlib.import_module(config_name)
         weapon_ids = getattr(
             config,
             "WEAPONS",
             {"frostmourne": "I105", "warglaive": "I106"},
         )
-        if self.run([
+        audit_args: list[object] = [
             self.python_executable,
             INJECTOR / "audit_item_copy.py",
             "--map",
@@ -2744,7 +2753,20 @@ class OfflineBuilder:
             weapon_ids["frostmourne"],
             "--warglaive-id",
             weapon_ids["warglaive"],
-        ]):
+        ]
+        id_map_path = work / "generated-id-map.json"
+        ability_map: dict[str, str] = {}
+        if id_map_path.is_file():
+            ability_map = json.loads(
+                id_map_path.read_text(encoding="utf-8")
+            )
+            audit_args.extend([
+                "--ability-map",
+                str(id_map_path),
+            ])
+        if (work / "dota-compat-runtime").is_dir():
+            audit_args.append("--dota-compat")
+        if self.run(audit_args):
             raise OfflineToolError("神器说明与建筑冻结脚本审计失败。")
         archive = W.MPQArchive(str(output))
         try:
@@ -2792,6 +2814,27 @@ class OfflineBuilder:
                 )
             item_data = archive.read_file("war3map.w3t") or b""
             ability_data = archive.read_file("war3map.w3a") or b""
+            buff_data = archive.read_file("war3map.w3h") or b""
+            reverse_map = {
+                new: old
+                for old, new in ability_map.items()
+            }
+            if reverse_map:
+                item_data, _ = GENERATED.remap_object_bytes(
+                    item_data,
+                    "w3t",
+                    reverse_map,
+                )
+                ability_data, _ = GENERATED.remap_object_bytes(
+                    ability_data,
+                    "w3a",
+                    reverse_map,
+                )
+                buff_data, _ = GENERATED.remap_object_bytes(
+                    buff_data,
+                    "w3h",
+                    reverse_map,
+                )
             ITEM_RULES.validate_item_bytes(item_data)
             ITEM_RULES.validate_ability_bytes(ability_data)
             item_entries = ITEM_RULES.O.read_objects_bytes(
@@ -2800,7 +2843,6 @@ class OfflineBuilder:
             ability_entries = ITEM_RULES.O.read_objects_bytes(
                 ability_data, True, fname="map.w3a", with_end=True
             )[1]
-            buff_data = archive.read_file("war3map.w3h") or b""
             buff_entries = ITEM_RULES.O.read_objects_bytes(
                 buff_data, False, fname="map.w3h", with_end=True
             )[1]
@@ -2912,7 +2954,11 @@ class OfflineBuilder:
             for function_name, ability_id, check_event in (
                 ("WG_OnHandItemEvent", "WG_FINGER_ABILITY", True),
                 ("FR_OnItemDrop", "FR_SPELL_ID", False),
-                ("WGL_OnItemEvent", "'A113'", True),
+                (
+                    "WGL_OnItemEvent",
+                    "'" + ability_map.get("A113", "A113") + "'",
+                    True,
+                ),
             ):
                 start = decoded_script.find(
                     "function %s takes" % function_name
@@ -2923,14 +2969,20 @@ class OfflineBuilder:
                     if start >= 0 and end >= 0
                     else ""
                 )
+                removes_owned_ability = (
+                    "UnitRemoveAbility(u, %s)" % ability_id in body
+                    or (
+                        ability_id in body
+                        and "UnitRemoveAbility(u, abilityId)" in body
+                    )
+                )
                 if (
                     "GetManipulatedItem()" not in body
                     or (
                         check_event
                         and "EVENT_PLAYER_UNIT_DROP_ITEM" not in body
                     )
-                    or "UnitRemoveAbility(u, %s)" % ability_id
-                    not in body
+                    or not removes_owned_ability
                 ):
                     raise OfflineToolError(
                         "单图 %s 缺少卸装即时移除技能。"
@@ -2949,7 +3001,9 @@ class OfflineBuilder:
             }
             ability_fields = {
                 entry[2].strip("\0"): {
-                    mod[0]: mod[4] for mod in entry[3]
+                    mod[0]: mod[4]
+                    for mod in entry[3]
+                    if mod[2] <= 3
                 }
                 for entry in ability_entries
             }
@@ -2969,14 +3023,31 @@ class OfflineBuilder:
                 output.name,
             )
             if item_active:
+                hand = config.HAND
                 expected_items = {
-                    "I103": ("A100,A101,A102,W091", "A100"),
+                    "I103": (
+                        ",".join((
+                            str(hand["finger"]),
+                            str(hand["aura"]),
+                            str(hand["speed"]),
+                            "W091",
+                        )),
+                        str(hand["finger"]),
+                    ),
                     "I105": ("A105,A193,A108,A109", "A105"),
                     "I106": ("A113,A110,A111,A112", "A113"),
                 }
             else:
+                hand = config.HAND
                 expected_items = {
-                    "I103": ("A101,A102,W091", ""),
+                    "I103": (
+                        ",".join((
+                            str(hand["aura"]),
+                            str(hand["speed"]),
+                            "W091",
+                        )),
+                        "",
+                    ),
                     "I105": ("A108,A109,A193", ""),
                     "I106": ("A110,A111,A112", ""),
                 }
@@ -3262,13 +3333,27 @@ class OfflineBuilder:
         if code:
             raise OfflineToolError("Reforged hero graphics audit failed.")
 
-    def _audit_universal_talents(self, output: Path) -> None:
+    def _audit_universal_talents(
+        self,
+        output: Path,
+        work: Path,
+    ) -> None:
         if not self.universal_talents:
             return
         try:
             if self._talent_bundle is None:
                 raise ValueError("universal talent bundle is missing")
-            TALENT_BUNDLE.verify_bundle(output, self._talent_bundle)
+            port_id_map: dict[str, str] = {}
+            id_map_path = work / "generated-id-map.json"
+            if id_map_path.is_file():
+                port_id_map = json.loads(
+                    id_map_path.read_text(encoding="utf-8")
+                )
+            TALENT_BUNDLE.verify_bundle(
+                output,
+                self._talent_bundle,
+                port_id_map,
+            )
         except Exception as exc:
             raise OfflineToolError(
                 "通用天赋树审计失败：" + str(exc)
@@ -3324,7 +3409,22 @@ class OfflineBuilder:
         source_kind: str,
         chapters: list[str],
         resolved_resource_mode: str | None = None,
+        work: Path | None = None,
     ) -> None:
+        id_map_path = (
+            work / "generated-id-map.json"
+            if work is not None
+            else None
+        )
+        reverse_map = {}
+        if id_map_path is not None and id_map_path.is_file():
+            reverse_map = {
+                new: old
+                for old, new in json.loads(
+                    id_map_path.read_text(encoding="utf-8")
+                ).items()
+            }
+
         def verify_map(path: Path, label: str) -> str:
             archive = W.MPQArchive(str(path))
             try:
@@ -3352,6 +3452,16 @@ class OfflineBuilder:
                 ) or b""
             finally:
                 archive.close()
+            if reverse_map:
+                for internal, data in list(files.items()):
+                    extension = internal.rsplit(".", 1)[-1]
+                    files[internal], _ = (
+                        GENERATED.remap_object_bytes(
+                            data,
+                            extension,
+                            reverse_map,
+                        )
+                    )
             if jass_script and lua_script:
                 raise OfflineToolError(
                     label + " 同时包含 JASS 和 Lua 脚本"
@@ -3749,12 +3859,16 @@ class OfflineBuilder:
                 source_kind,
                 injected_chapters,
                 resolved_resource_mode,
+                work,
             ),
             warnings,
         )
         self._run_audit_step(
             "universal talents",
-            lambda: self._audit_universal_talents(output),
+            lambda: self._audit_universal_talents(
+                output,
+                work,
+            ),
             warnings,
         )
         self._run_audit_step(
@@ -3806,7 +3920,11 @@ class OfflineBuilder:
             else:
                 self._run_audit_step(
                     "JASS map release",
-                    lambda: self._audit_map_release(output, config),
+                    lambda: self._audit_map_release(
+                        output,
+                        config,
+                        work,
+                    ),
                     warnings,
                 )
             self._run_audit_step(
@@ -4133,7 +4251,12 @@ class OfflineBuilder:
         self.log("工作目录: " + str(work))
         self.log("目标客户端: 经典版 1.27（物品浏览器）")
         self.log("源地图: " + str(source))
-        self.log("工具版本: " + APP_VERSION)
+        self.log(
+            "工具版本: "
+            + APP_VERSION
+            + "，打包时间: "
+            + BUILD_TIME
+        )
         self.log("脚本类型: JASS")
         self._warn_game_running()
         running = running_war3_processes()
@@ -4286,7 +4409,7 @@ class OfflineBuilder:
         source: Path,
         output: Path,
         *,
-        overwrite: bool = False,
+        overwrite: bool = True,
         doctor: bool = True,
     ) -> BuildResult:
         self._cancel.clear()
@@ -4295,6 +4418,10 @@ class OfflineBuilder:
         output = output.resolve()
         analysis_started = time.perf_counter()
         info = analyze_source(source)
+        disable_dynamic_ids = DOTA_COMPAT.disables_dynamic_ids(
+            source,
+            info.source_sha256,
+        )
         self._record_timing("source_analysis", analysis_started)
         if self.target_client == "classic":
             return self._build_classic_item_browser(
@@ -4377,7 +4504,12 @@ class OfflineBuilder:
             ("源战役: " if info.source_kind == "campaign" else "源地图: ")
             + str(source)
         )
-        self.log("工具版本: " + APP_VERSION)
+        self.log(
+            "工具版本: "
+            + APP_VERSION
+            + "，打包时间: "
+            + BUILD_TIME
+        )
         self.log("游戏标题: " + info.title)
         self.log("脚本类型: " + info.script_type)
         self.log(
@@ -4488,7 +4620,7 @@ class OfflineBuilder:
             raise OfflineToolError("输出不能覆盖源文件。")
         if output.exists():
             if not overwrite:
-                raise OfflineToolError("输出已存在；请换文件名或勾选允许归档替换。")
+                raise OfflineToolError("输出已存在；请换文件名或允许归档替换。")
             trash = default_cache_dir() / "replaced"
             trash.mkdir(parents=True, exist_ok=True)
             archived = trash / (
@@ -4766,7 +4898,7 @@ class OfflineBuilder:
             build_source = backpack_source
         phase_started = time.perf_counter()
         config = self.prepare_config(
-            source, output, info.source_kind
+            build_source, output, info.source_kind
         )
         self._record_timing("prepare_config", phase_started)
         talent_bundle = None
@@ -4792,6 +4924,7 @@ class OfflineBuilder:
                 agility_talent_tree=self.agility_talent_tree,
                 warglaive_talent_sync=self.agility_talent_tree,
                 agility_backpack_base_id=agility_backpack_base_id,
+                dynamic_ids=not disable_dynamic_ids,
             )
             self._record_timing(
                 "universal_talent_bundle",
@@ -4990,7 +5123,22 @@ class OfflineBuilder:
                         "--agility-backpack-base",
                         agility_backpack_base_id,
                     ])
+            if disable_dynamic_ids:
+                port_args.append("--disable-dynamic-ids")
+                port_args.append("--dota-compat-profile")
             if talent_bundle is not None:
+                if talent_bundle.generated_id_map:
+                    talent_id_map = (
+                        work / "talent-generated-id-map.json"
+                    )
+                    GENERATED.write_id_map(
+                        talent_id_map,
+                        talent_bundle.generated_id_map,
+                    )
+                    port_args.extend([
+                        "--id-map",
+                        str(talent_id_map),
+                    ])
                 port_args.extend([
                     "--extra-script", talent_bundle.script_for(),
                     "--extra-object",
@@ -5072,6 +5220,18 @@ class OfflineBuilder:
                     campaign_drop_bundle.manifest,
                 ])
             if talent_bundle is not None:
+                if talent_bundle.generated_id_map:
+                    talent_id_map = (
+                        work / "talent-generated-id-map.json"
+                    )
+                    GENERATED.write_id_map(
+                        talent_id_map,
+                        talent_bundle.generated_id_map,
+                    )
+                    campaign_args.extend([
+                        "--id-map",
+                        str(talent_id_map),
+                    ])
                 campaign_args.extend([
                     "--suppress-source-backpack-auto",
                 ])

@@ -60,6 +60,10 @@ class LostTempleLichRangeTests(unittest.TestCase):
             "完整战刃",
             ITEM.LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION,
         )
+        self.assertNotIn(
+            "天赋版",
+            ITEM.LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION,
+        )
 
     def test_patch_adds_original_ulic_attack_range_override(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

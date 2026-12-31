@@ -417,6 +417,30 @@ class WarglaiveJudgmentTests(unittest.TestCase):
         self.assertEqual(charge_fields["Ncl6"], "wglcharge")
         self.assertEqual(charge_fields["aran"], "1200.0")
 
+    def test_item_mode_hides_passive_command_buttons(self) -> None:
+        script = (
+            INJECTOR.parent.parent
+            / "scripts"
+            / "warglaive"
+            / "f.j"
+        ).read_text(encoding="utf-8")
+        hide_passives = script[
+            script.index("function WGL_HideItemPassives takes"):
+            script.index("function WGL_SyncUnit takes")
+        ]
+        sync_unit = script[
+            script.index("function WGL_SyncUnit takes"):
+            script.index("function WGL_DeferredSync takes")
+        ]
+
+        for ident in ("A110", "A111", "A112"):
+            self.assertIn(
+                "call BlzUnitHideAbility(u, '%s', true)" % ident,
+                hide_passives,
+            )
+        self.assertIn("if hasFull then", sync_unit)
+        self.assertIn("call WGL_HideItemPassives(u)", sync_unit)
+
     def test_command_mode_keeps_active_on_hero_ability(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             work = Path(temp_name)

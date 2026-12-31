@@ -1609,6 +1609,15 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "integer array WGL_CONFIG_PERF_TEMP",
             runtime_globals,
         )
+        self.assertIn("integer array WGL_HUNTING_RANGES", runtime_globals)
+        self.assertIn(
+            "button array WGL_CONFIG_BTN_HUNTING_RANGE",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer array WGL_CONFIG_HUNTING_RANGE_TEMP",
+            runtime_globals,
+        )
         self.assertIn(
             'TriggerRegisterPlayerChatEvent(t, Player(i), '
             '"wgl config", false)',
@@ -1627,6 +1636,7 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn('DialogAddButton(dlg, "到达目标点停止："', runtime)
         self.assertIn('DialogAddButton(dlg, "寻路性能："', runtime)
         self.assertIn('DialogAddButton(dlg, "确认并关闭", 0)', runtime)
+        self.assertIn("狩猎范围：", runtime)
         self.assertIn(
             "call TriggerRegisterDialogEvent(WGL_CONFIG_TRIGGER, dlg)",
             runtime,
@@ -1661,6 +1671,12 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             dialog,
         )
         self.assertIn(
+            "set WGL_CONFIG_HUNTING_RANGE_TEMP[playerId] = "
+            "WGL_ConfigNextHuntingRange("
+            "WGL_CONFIG_HUNTING_RANGE_TEMP[playerId])",
+            dialog,
+        )
+        self.assertIn(
             "set WGL_TERRAIN_MODES[playerId] = "
             "WGL_CONFIG_MODE_TEMP[playerId]",
             dialog,
@@ -1683,6 +1699,11 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn(
             "set WGL_PERF_MODES[playerId] = "
             "WGL_CONFIG_PERF_TEMP[playerId]",
+            dialog,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_RANGES[playerId] = "
+            "WGL_CONFIG_HUNTING_RANGE_TEMP[playerId]",
             dialog,
         )
         self.assertIn("call DialogDisplay(p, dlg, false)", dialog)
@@ -1714,6 +1735,34 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "set WGL_CONFIG_PERF_TEMP[playerId] = "
             "WGL_PERF_MODES[playerId]",
             show,
+        )
+        self.assertIn(
+            "set WGL_CONFIG_HUNTING_RANGE_TEMP[playerId] = "
+            "WGL_HUNTING_RANGES[playerId]",
+            show,
+        )
+        init_modes = runtime[
+            runtime.index("function WGL_InitTerrainModes takes"):
+            runtime.index("function WGL_RegisterTerrainCommands takes")
+        ]
+        self.assertIn(
+            "set WGL_HUNTING_RANGES[i] = WGL_HUNTING_RANGE_LOW",
+            init_modes,
+        )
+        range_name = runtime[
+            runtime.index("function WGL_HuntingRangeName takes"):
+            runtime.index("function WGL_RenderConfigDialog takes")
+        ]
+        self.assertIn('return "低（500）"', range_name)
+        self.assertIn('return "中（600）"', range_name)
+        self.assertIn('return "高（700）"', range_name)
+        self.assertIn(
+            "return WGL_HUNTING_NEARBY_TARGET_RADIUS + 100.0",
+            runtime,
+        )
+        self.assertIn(
+            "return WGL_HUNTING_NEARBY_TARGET_RADIUS + 200.0",
+            runtime,
         )
 
     def test_perf_modes_use_runtime_auto_adaptation(self) -> None:
@@ -3978,6 +4027,54 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         )
         self.assertIn("call DestroyEffect(chargeEffect)", module)
         self.assertIn(
+            "function WGL_ShowChargeMoveEffect takes",
+            module,
+        )
+        self.assertIn(
+            "function WGL_RemoveChargeMoveEffect takes",
+            module,
+        )
+        self.assertIn(
+            "call WGL_ShowChargeMoveEffect(caster, timerId)",
+            module,
+        )
+        self.assertIn(
+            "call WGL_RemoveChargeMoveEffect(timerId)",
+            module,
+        )
+        begin_hunting = module[
+            module.index("function WGL_BeginHuntingPursuit takes"):
+            module.index("function WGL_FinishKnockback takes")
+        ]
+        self.assertIn(
+            "call WGL_RemoveChargeMoveEffect(timerId)",
+            begin_hunting,
+        )
+        finalize = module[
+            module.index("function WGL_HuntingBeamFinalize takes"):
+            module.index("function WGL_HuntingBeamBegin takes")
+        ]
+        self.assertIn(
+            "call WGL_ShowChargeMoveEffect(caster, timerId)",
+            finalize,
+        )
+        finish_charge = module[
+            module.index("function WGL_FinishCharge takes"):
+            module.index("function WGL_CancelChargeForUnit takes")
+        ]
+        self.assertIn(
+            "call WGL_RemoveChargeMoveEffect(timerId)",
+            finish_charge,
+        )
+        complete_segment = module[
+            module.index("function WGL_HuntingBeamCompleteSegment takes"):
+            module.index("function WGL_HuntingBeamExecuteTick takes")
+        ]
+        self.assertIn(
+            "call WGL_RemoveChargeMoveEffect(timerId)",
+            complete_segment,
+        )
+        self.assertIn(
             "call TimerStart(t, WGL_HUNTING_INTERVAL, true, "
             "function WGL_HuntingTick)",
             module,
@@ -4273,22 +4370,31 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
         self.assertIn("set WGL_HUNTING_ROUND_ASTAR_ATTEMPTS = 0", begin)
         self.assertIn(
             "set WGL_HUNTING_ROUND_TARGET_RADIUS = "
-            "WGL_HUNTING_NEARBY_TARGET_RADIUS",
+            "huntingRadius",
             select,
         )
         self.assertIn(
             "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
-            "WGL_HUNTING_NEARBY_TARGET_RADIUS, true)",
+            "huntingRadius, true)",
             select,
         )
         self.assertIn(
             "set WGL_HUNTING_ROUND_TARGET_RADIUS = "
-            "WGL_HUNTING_FALLBACK_TARGET_RADIUS",
+            "fallbackRadius",
             select,
         )
         self.assertIn(
             "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
-            "WGL_HUNTING_FALLBACK_TARGET_RADIUS, false)",
+            "fallbackRadius, false)",
+            select,
+        )
+        self.assertIn(
+            "local real huntingRadius = WGL_HuntingRangeForUnit(caster)",
+            select,
+        )
+        self.assertIn(
+            "local real fallbackRadius = "
+            "WGL_HuntingFallbackRangeForUnit(caster)",
             select,
         )
         self.assertIn(
@@ -4959,6 +5065,1123 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "not blockedByPathing and not blockedByTree and "
             "traveled >= chargeDistance and WGL_BeginHuntingPursuit(t)",
             charge,
+        )
+
+    def test_hunting_beam_plans_each_pursuit_in_local_circle(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        begin_pursuit = runtime[
+            runtime.index("function WGL_BeginHuntingPursuit takes"):
+            runtime.index("function WGL_FinishKnockback takes")
+        ]
+        tick = runtime[
+            runtime.index("function WGL_HuntingTick takes"):
+            runtime.index("function WGL_BeginHuntingPursuit takes")
+        ]
+        begin_beam = runtime[
+            runtime.index("function WGL_HuntingBeamBegin takes"):
+            runtime.index("function WGL_HuntingBeamCompleteSegment takes")
+        ]
+        generate = runtime[
+            runtime.index("function WGL_HuntingBeamGenerateChildren takes"):
+            runtime.index("function WGL_HuntingBeamPrepare takes")
+        ]
+        commit = runtime[
+            runtime.index("function WGL_HuntingBeamCommitChildren takes"):
+            runtime.index("function WGL_HuntingBeamGenerateChildren takes")
+        ]
+        finalize = runtime[
+            runtime.index("function WGL_HuntingBeamFinalize takes"):
+            runtime.index("function WGL_HuntingBeamBegin takes")
+        ]
+        execute = runtime[
+            runtime.index("function WGL_HuntingBeamExecuteTick takes"):
+            runtime.index("function WGL_HuntingBeamPlanTick takes")
+        ]
+        scan_pending = runtime[
+            runtime.index("function WGL_HuntingBeamScanPendingCollisions takes"):
+            runtime.index("function WGL_HuntingBeamNodeHasHit takes")
+        ]
+        complete = runtime[
+            runtime.index("function WGL_HuntingBeamCompleteSegment takes"):
+            runtime.index("function WGL_HuntingBeamExecuteTick takes")
+        ]
+        plan_tick = runtime[
+            runtime.index("function WGL_HuntingBeamPlanTick takes"):
+            runtime.index("function WGL_HuntingBeamTick takes")
+        ]
+        prepare = runtime[
+            runtime.index("function WGL_HuntingBeamPrepare takes"):
+            runtime.index("function WGL_HuntingBeamPrepareTick takes")
+        ]
+        prepare_tick = runtime[
+            runtime.index("function WGL_HuntingBeamPrepareTick takes"):
+            runtime.index("function WGL_HuntingBeamShowPlanMarkers takes")
+        ]
+        building_scan = runtime[
+            runtime.index("function WGL_HuntingBeamBeginBuildingScan takes"):
+            runtime.index("function WGL_HuntingBeamBeginTreeScan takes")
+        ]
+        tree_scan = runtime[
+            runtime.index("function WGL_HuntingBeamBeginTreeScan takes"):
+            runtime.index("function WGL_HuntingBeamBeginGrid takes")
+        ]
+        grid_load = runtime[
+            runtime.index("function WGL_HuntingBeamLoadGridSlice takes"):
+            runtime.index("function WGL_HuntingBeamSegmentClear takes")
+        ]
+        segment_clear = runtime[
+            runtime.index("function WGL_HuntingBeamSegmentClear takes"):
+            runtime.index("function WGL_HuntingBeamAddEnemy takes")
+        ]
+        parent_hits = runtime[
+            runtime.index("function WGL_HuntingBeamLoadParentHits takes"):
+            runtime.index("function WGL_HuntingBeamGridPointClear takes")
+        ]
+        commit_queue = runtime[
+            runtime.index("function WGL_HuntingBeamCommitHeapSiftDown takes"):
+            runtime.index("function WGL_HuntingBeamRemoveChild takes")
+        ]
+        tree_callback = runtime[
+            runtime.index("function WGL_TreeBlockCallback takes"):
+            runtime.index("function WGL_LoadTreeBlocks takes")
+        ]
+
+        self.assertIn(
+            "real WGL_HUNTING_BEAM_PATH_BUDGET = 1500.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_BEAM_STEP = 128.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_WIDTH = 32",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_NODE_HIT_SLOTS = 16",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean array WGL_HUNTING_BEAM_NODE_HIT",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_DIRECTIONS = 5",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_INITIAL_DIRECTIONS = 32",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_GUIDE_DIRECTIONS = 1",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_CHILD_CAPACITY = 192",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_PARENTS_PER_TICK = 20",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_DIRECTIONS_PER_TICK = 96",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_COMMITS_PER_TICK = 32",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_BUILDINGS_PER_TICK = 2",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_GRID_CELLS_PER_TICK = 96",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_GRID_CACHE_READS_PER_TICK = 512",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_TERRAIN_CACHE_MAX_ENTRIES = 32768",
+            runtime_globals,
+        )
+        self.assertIn(
+            "hashtable WGL_HUNTING_TERRAIN_CACHE_HT = null",
+            runtime_globals,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_TERRAIN_CACHE_HT = InitHashtable()",
+            runtime,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_BEAM_TREE_TILE_SIZE = 1024.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_BEAM_CLEARANCE = 0.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer array WGL_HUNTING_BEAM_CHILD_NEW_HIT_COUNT",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer array WGL_HUNTING_BEAM_CHILD_NEW_HIT_INDEX",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean array WGL_HUNTING_BEAM_PARENT_HIT",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer array WGL_HUNTING_BEAM_COMMIT_QUEUE",
+            runtime_globals,
+        )
+        self.assertIn("set WGL_HUNTING_BEAM_CLEARANCE = "
+                      "clearance + WGL_HUNTING_CONTACT_PADDING", prepare)
+        self.assertNotIn("WGL_LoadBuildingBlocks(", prepare)
+        self.assertNotIn("WGL_LoadTreeBlocks(", prepare)
+        self.assertNotIn("WGL_HuntingBeamCollectEnemies(", prepare)
+        self.assertIn("set WGL_HUNTING_BEAM_PREPARE_STAGE = 1", prepare)
+        self.assertIn(
+            "WGL_HuntingBeamBeginBuildingScan(",
+            prepare_tick,
+        )
+        self.assertIn("WGL_HuntingBeamLoadBuildingSlice()", prepare_tick)
+        self.assertIn("WGL_HuntingBeamBeginTreeScan(", prepare_tick)
+        self.assertIn("WGL_HuntingBeamLoadTreeSlice()", prepare_tick)
+        self.assertIn("call WGL_HuntingBeamCollectEnemies(", prepare_tick)
+        self.assertIn("call WGL_HuntingBeamBeginGrid(", prepare_tick)
+        self.assertIn(
+            "if WGL_HUNTING_BEAM_ENEMY_COUNT <= 0 then",
+            prepare_tick,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamFinishPrepare(timerId, radius)",
+            prepare_tick,
+        )
+        self.assertIn(
+            "call GroupEnumUnitsInRect("
+            "WGL_HUNTING_BEAM_BUILDING_GROUP, area, condition)",
+            building_scan,
+        )
+        self.assertNotIn("ForGroup(", building_scan)
+        self.assertIn(
+            "set structure = FirstOfGroup("
+            "WGL_HUNTING_BEAM_BUILDING_GROUP)",
+            building_scan,
+        )
+        self.assertIn(
+            "processed >= WGL_HUNTING_BEAM_BUILDINGS_PER_TICK",
+            building_scan,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_TREE_CURSOR_X + "
+            "WGL_HUNTING_BEAM_TREE_TILE_SIZE",
+            tree_scan,
+        )
+        self.assertIn(
+            "EnumDestructablesInRect(area, "
+            "WGL_HUNTING_BEAM_TREE_FILTER, "
+            "function WGL_TreeBlockCallback)",
+            tree_scan,
+        )
+        self.assertIn(
+            "visited >= "
+            "WGL_HUNTING_BEAM_GRID_CACHE_READS_PER_TICK",
+            grid_load,
+        )
+        self.assertIn(
+            "cacheMisses >= "
+            "WGL_HUNTING_BEAM_GRID_CELLS_PER_TICK",
+            grid_load,
+        )
+        self.assertIn(
+            "HaveSavedInteger(WGL_HUNTING_TERRAIN_CACHE_HT, "
+            "0, cacheKey)",
+            grid_load,
+        )
+        self.assertIn(
+            "LoadInteger(WGL_HUNTING_TERRAIN_CACHE_HT, "
+            "0, cacheKey)",
+            grid_load,
+        )
+        self.assertIn(
+            "set terrainClear = WGL_TerrainPointClear(x, y)",
+            grid_load,
+        )
+        self.assertIn(
+            "SaveInteger(WGL_HUNTING_TERRAIN_CACHE_HT, "
+            "0, cacheKey, 1)",
+            grid_load,
+        )
+        self.assertIn(
+            "SaveInteger(WGL_HUNTING_TERRAIN_CACHE_HT, "
+            "0, cacheKey, 0)",
+            grid_load,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_GRID_PASSABLE[index] = "
+            "terrainClear and not WGL_BuildingPointBlocked(x, y) "
+            "and not WGL_TreeBlocksPoint(x, y)",
+            grid_load,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_GRID_PASSABLE[beamIndex] = false",
+            tree_callback,
+        )
+        self.assertIn(
+            "set clearance = WGL_HUNTING_BEAM_CLEARANCE",
+            segment_clear,
+        )
+        self.assertNotIn("BlzGetUnitCollisionSize(", segment_clear)
+        self.assertNotIn("WGL_TreeSegmentClear(", segment_clear)
+        self.assertNotIn("WGL_PathingPointClear(", grid_load)
+        self.assertNotIn("TimerGetElapsed(", grid_load)
+        self.assertIn(
+            "set gridReady = false",
+            prepare_tick,
+        )
+        self.assertIn(
+            "if buildingReady then",
+            prepare_tick,
+        )
+        self.assertLess(
+            prepare_tick.index(
+                "set buildingReady = "
+                "WGL_HuntingBeamLoadBuildingSlice()"
+            ),
+            prepare_tick.index(
+                "set gridReady = "
+                "WGL_HuntingBeamLoadGridSlice()"
+            ),
+        )
+        self.assertIn(
+            '" gridHits=" + I2S(WGL_HUNTING_BEAM_GRID_CACHE_HITS)',
+            runtime,
+        )
+        self.assertIn(
+            '" gridMisses=" + '
+            'I2S(WGL_HUNTING_BEAM_GRID_CACHE_MISSES)',
+            runtime,
+        )
+        self.assertIn(
+            '" prepTicks=" + I2S(WGL_HUNTING_BEAM_PREPARE_TICKS)',
+            runtime,
+        )
+        self.assertIn(
+            '" maxTreeCb=" + '
+            'I2S(WGL_HUNTING_BEAM_MAX_TREE_CALLBACKS_TICK)',
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingBeamLogWork takes",
+            runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_BEAM_SEARCH_WORK nodes=",
+            runtime,
+        )
+        self.assertIn(
+            '" maxDda=" + I2S(WGL_HUNTING_BEAM_MAX_TICK_DDA)',
+            runtime,
+        )
+        self.assertIn(
+            '" hops=" + I2S(WGL_HUNTING_BEAM_PARENT_HOPS)',
+            runtime,
+        )
+        self.assertIn(
+            "event=HUNTING_BEAM_FINISH_WORK dedup=",
+            runtime,
+        )
+        self.assertIn(
+            '" maxHeap=" + '
+            'I2S(WGL_HUNTING_BEAM_MAX_TICK_HEAP)',
+            runtime,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_GRID_DDA_CHECKS = "
+            "WGL_HUNTING_BEAM_GRID_DDA_CHECKS + 1",
+            runtime,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_HEAP_COMPARISONS = "
+            "WGL_HUNTING_BEAM_HEAP_COMPARISONS + 1",
+            runtime,
+        )
+        self.assertIn(
+            "WGL_HuntingBeamEndTickCounters()",
+            plan_tick,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_BEAM_FINALIZE_PENDING then",
+            plan_tick,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_FINALIZE_PENDING = true",
+            plan_tick,
+        )
+        self.assertIn(
+            "function WGL_HuntingBeamGridSegmentClear takes",
+            runtime,
+        )
+        self.assertIn(
+            "function WGL_HuntingBeamGridPointClear takes",
+            runtime,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_BEAM_TURN_STEP = 0.34906585",
+            runtime_globals,
+        )
+        self.assertIn("if not WGL_HuntingBeamBegin(t) then", begin_pursuit)
+        self.assertNotIn("call WGL_HuntingPlanNext(t)", begin_pursuit)
+        self.assertIn(
+            "local boolean beamPlanner = LoadInteger("
+            "WGL_CHARGE_HT, timerId, 150) != 0",
+            tick,
+        )
+        self.assertIn("call WGL_HuntingBeamTick(t)", tick)
+
+        self.assertIn("set centerX = GetUnitX(caster)", begin_beam)
+        self.assertIn("set centerY = GetUnitY(caster)", begin_beam)
+        self.assertIn(
+            "set radius = WGL_HuntingRangeForUnit(caster)",
+            begin_beam,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 140, centerX)",
+            begin_beam,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 141, centerY)",
+            begin_beam,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 142, radius)",
+            begin_beam,
+        )
+        self.assertIn(
+            "call SaveReal(WGL_CHARGE_HT, timerId, 143, "
+            "WGL_HUNTING_BEAM_PATH_BUDGET)",
+            begin_beam,
+        )
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 144, 1)",
+            begin_beam,
+        )
+        self.assertNotIn("WGL_HuntingSchedulePreplan", begin_beam)
+        self.assertNotIn("WGL_HuntingSelectTarget", begin_beam)
+
+        self.assertIn(
+            "if WGL_HUNTING_BEAM_NODE_DEPTH[parent] == 0 then",
+            generate,
+        )
+        self.assertIn(
+            "set directionCount = WGL_HUNTING_BEAM_INITIAL_DIRECTIONS",
+            generate,
+        )
+        self.assertIn(
+            "set directionCount = directionCount + "
+            "WGL_HUNTING_BEAM_GUIDE_DIRECTIONS",
+            generate,
+        )
+        self.assertIn(
+            "set guideAngle = Atan2("
+            "WGL_HUNTING_BEAM_ENEMY_Y[guideEnemy] - "
+            "WGL_HUNTING_BEAM_NODE_Y[parent], "
+            "WGL_HUNTING_BEAM_ENEMY_X[guideEnemy] - "
+            "WGL_HUNTING_BEAM_NODE_X[parent])",
+            generate,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamLoadParentHits(parent)",
+            generate,
+        )
+        self.assertIn(
+            "if not WGL_HUNTING_BEAM_PARENT_HIT[guideCandidate] then",
+            generate,
+        )
+        self.assertIn(
+            "if distanceSquared <= contactRadiusSquared and not "
+            "WGL_HUNTING_BEAM_PARENT_HIT[enemyIndex] then",
+            generate,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_TEMP_HIT_INDEX[newHits] = "
+            "enemyIndex",
+            generate,
+        )
+        self.assertIn(
+            "enemyX + enemyRadius >= segmentMinX and "
+            "enemyX - enemyRadius <= segmentMaxX",
+            generate,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamSetChildNewHits(child, newHits)",
+            generate,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamCopyChildNewHits(existing, child)",
+            generate,
+        )
+        self.assertIn(
+            "set nextAngle = 2.0 * bj_PI * I2R(directionIndex) / "
+            "I2R(directionCount)",
+            generate,
+        )
+        self.assertIn("exitwhen directionIndex >= directionCount", generate)
+        self.assertIn(
+            "set directionIndex = "
+            "WGL_HUNTING_BEAM_DIRECTION_CURSOR",
+            generate,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_DIRECTION_CURSOR = directionIndex",
+            generate,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_COMMIT_ACTIVE = true",
+            generate,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamBuildCommitQueue()",
+            generate,
+        )
+        self.assertIn(
+            "if not WGL_HUNTING_BEAM_COMMIT_QUEUE_READY then",
+            generate,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_COMMIT_ACTIVE = true",
+            generate,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_BEAM_COMMIT_ACTIVE then",
+            generate,
+        )
+        self.assertIn(
+            "set parentEnd = parentIndex + "
+            "WGL_HUNTING_BEAM_PARENTS_PER_TICK",
+            generate,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_BEAM_PARENT_CURSOR < "
+            "WGL_HUNTING_BEAM_COUNT then",
+            generate,
+        )
+        self.assertIn(
+            "processedDirections >= "
+            "WGL_HUNTING_BEAM_DIRECTIONS_PER_TICK",
+            generate,
+        )
+        self.assertIn(
+            "set directionDelta = I2R(directionIndex - 2) * "
+            "WGL_HUNTING_BEAM_TURN_STEP",
+            generate,
+        )
+        self.assertIn(
+            "set nextLength = WGL_HUNTING_BEAM_NODE_LENGTH[parent] + "
+            "moveLength",
+            generate,
+        )
+        self.assertIn(
+            "set moveLength = RMinBJ(WGL_HUNTING_BEAM_STEP, "
+            "budget - WGL_HUNTING_BEAM_NODE_LENGTH[parent])",
+            generate,
+        )
+        self.assertIn(
+            "set circleDistance = -rayProjection + "
+            "SquareRoot(discriminant)",
+            generate,
+        )
+        self.assertIn(
+            "if circleDistance < moveLength then",
+            generate,
+        )
+        self.assertIn("set moveLength = circleDistance", generate)
+        self.assertIn(
+            "nextLength <= budget + 0.001 and "
+            "dx * dx + dy * dy <= radiusSquared + 0.01",
+            generate,
+        )
+        self.assertIn("WGL_HuntingBeamSegmentClear(", generate)
+        self.assertIn("WGL_PointSegmentDistanceSquared(", generate)
+        self.assertIn(
+            "not WGL_HUNTING_BEAM_PARENT_HIT[enemyIndex]",
+            generate,
+        )
+        self.assertNotIn("WGL_HuntingBeamSelectBestChild(0)", commit)
+        self.assertNotIn("WGL_HuntingBeamNodeHasHit(", commit)
+        self.assertNotIn("WGL_PointSegmentDistanceSquared(", commit)
+        self.assertIn(
+            "set child = WGL_HUNTING_BEAM_COMMIT_QUEUE[kept]",
+            commit,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_CHILD_NEW_HIT_COUNT[child]",
+            commit,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_CHILD_NEW_HIT_INDEX[newHitOffset + "
+            "newHitIndex]",
+            commit,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_NODE_HIT[nodeHitBase + hitSlot] = "
+            "WGL_HUNTING_BEAM_NODE_HIT[parentHitBase + hitSlot]",
+            commit,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_NODE_HIT[nodeHitBase + enemyIndex] = true",
+            commit,
+        )
+        self.assertEqual(
+            commit.count("set kept = kept + 1"),
+            1,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_PARENT_HIT[enemyIndex] = hit",
+            parent_hits,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_NODE_HIT[nodeBase + enemyIndex]",
+            parent_hits,
+        )
+        self.assertIn(
+            "return WGL_HUNTING_BEAM_NODE_HIT[node * "
+            "WGL_HUNTING_BEAM_NODE_HIT_SLOTS + enemyIndex]",
+            runtime,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_PARENT_HIT_NODE == node",
+            parent_hits,
+        )
+        self.assertIn(
+            "WGL_HuntingBeamCommitHeapSiftDown(",
+            commit_queue,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_COMMIT_QUEUE[remaining - 1] = "
+            "WGL_HUNTING_BEAM_COMMIT_HEAP[0]",
+            commit_queue,
+        )
+        self.assertIn(
+            "processed >= WGL_HUNTING_BEAM_COMMITS_PER_TICK",
+            commit,
+        )
+        self.assertNotIn("TimerGetElapsed(", commit)
+        self.assertIn("WGL_HuntingBeamChildIsBetter(", generate)
+        self.assertIn(
+            "WGL_HuntingBeamRouteIsBetter("
+            "WGL_HUNTING_BEAM_NODE_HITS[node], "
+            "WGL_HUNTING_BEAM_NODE_LENGTH[node], "
+            "WGL_HUNTING_BEAM_NODE_TURN[node], "
+            "WGL_HUNTING_BEAM_NODE_ACUTE[node])",
+            commit,
+        )
+        self.assertNotIn("WGL_HuntingSchedulePreplan", execute)
+        self.assertNotIn("WGL_AStar", execute)
+
+        self.assertIn(
+            "if node < 0 or WGL_HUNTING_BEAM_BEST_HITS <= 0 then",
+            finalize,
+        )
+        self.assertIn(
+            "set node = WGL_HUNTING_BEAM_NODE_PARENT[node]",
+            finalize,
+        )
+        self.assertIn(
+            "local group segmentHits = LoadGroupHandle("
+            "WGL_CHARGE_HT, timerId, 78)",
+            finalize,
+        )
+        self.assertIn(
+            "set segmentHits = CreateGroup()",
+            finalize,
+        )
+        self.assertIn(
+            "call SaveGroupHandle(WGL_CHARGE_HT, timerId, 78, "
+            "segmentHits)",
+            finalize,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamShowPlanMarkers("
+            "caster, completed + 1, pathCount)",
+            finalize,
+        )
+        self.assertIn("call WGL_HuntingInstallPath(timerId)", finalize)
+        self.assertIn(
+            "set smoothedLength = WGL_HuntingBeamShortcutPath("
+            "caster, WGL_AgilityNode(caster, 'T616'))",
+            finalize,
+        )
+        self.assertIn(
+            "call BlzSetUnitFacingEx(caster, firstAngle * bj_RADTODEG)",
+            finalize,
+        )
+        self.assertIn("call WGL_PlayChargeCastAnimation(caster)", finalize)
+        self.assertIn("call WGL_HuntingBeamRelease(timerId)", finalize)
+        self.assertIn(
+            "call WGL_HuntingBeamScanPendingCollisions(timerId, caster, "
+            "nextX, nextY, damage, damageRadius, hitGroup, segmentHits)",
+            execute,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_BEAM_PREPARE_STAGE < 8 then",
+            plan_tick,
+        )
+        self.assertIn(
+            "call WGL_HuntingBeamPrepareTick(timerId, caster)",
+            plan_tick,
+        )
+        self.assertIn(
+            "call WGL_HuntingPursuitCollisions(timerId, caster, "
+            "startX, startY, endX, endY, damage, damageRadius, "
+            "uniqueHits, segmentHits, null, true)",
+            scan_pending,
+        )
+        self.assertIn(
+            "call WGL_HuntingUpdateSegmentMarkers(timerId, caster)",
+            execute,
+        )
+        self.assertIn(
+            "call WGL_HuntingUpdateFacing(caster, movementAngle)",
+            execute,
+        )
+        self.assertIn(
+            "if not WGL_HuntingBeamCompleteSegment(t) then",
+            execute,
+        )
+        self.assertIn(
+            "dx * dx + dy * dy > radius * radius + 4.0",
+            execute,
+        )
+        self.assertIn(
+            "event=HUNTING_BEAM_STOP reason=CIRCLE_EDGE pursuit=",
+            execute,
+        )
+        self.assertIn(
+            "event=HUNTING_BEAM_RESYNC reason=ROOT_START pursuit=",
+            execute,
+        )
+        self.assertIn("call SetUnitX(caster, rootX)", execute)
+        self.assertIn(
+            "call SaveInteger(WGL_CHARGE_HT, timerId, 63, 1)",
+            execute,
+        )
+        self.assertIn(
+            "event=HUNTING_BEAM_STOP reason=PATH_BLOCKED pursuit=",
+            execute,
+        )
+        self.assertIn(
+            "if WGL_HuntingBeamGenerateChildren("
+            "timerId, caster, WGL_AgilityNode(caster, 'T616')) then",
+            plan_tick,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_STEP_INDEX = "
+            "WGL_HUNTING_BEAM_STEP_INDEX + 1",
+            plan_tick,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_ENEMY_COUNT <= 0",
+            plan_tick,
+        )
+        self.assertIn(
+            "WGL_HUNTING_BEAM_BEST_HITS >= "
+            "WGL_HUNTING_BEAM_ENEMY_COUNT",
+            plan_tick,
+        )
+        self.assertIn("call GroupClear(segmentHits)", complete)
+        self.assertIn(
+            'event=HUNTING_BEAM_COMPLETE pursuit=" + '
+            'I2S(completed) + " hits=" + I2S(actualHits) + '
+            '" planned=" + I2S(plannedHits)',
+            complete,
+        )
+        self.assertIn("return WGL_HuntingBeamBegin(t)", complete)
+
+    def test_hunting_beam_scores_hits_then_length_turns_and_acute_turns(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+
+        has_hit = runtime[
+            runtime.index("function WGL_HuntingBeamNodeHasHit takes"):
+            runtime.index("function WGL_HuntingBeamSegmentClear takes")
+        ]
+        child_better = runtime[
+            runtime.index("function WGL_HuntingBeamChildIsBetter takes"):
+            runtime.index("function WGL_HuntingBeamRouteIsBetter takes")
+        ]
+        route_better = runtime[
+            runtime.index("function WGL_HuntingBeamRouteIsBetter takes"):
+            runtime.index("function WGL_HuntingBeamAppendChild takes")
+        ]
+        execute = runtime[
+            runtime.index("function WGL_HuntingBeamExecuteTick takes"):
+            runtime.index("function WGL_HuntingBeamPlanTick takes")
+        ]
+        scan_pending = runtime[
+            runtime.index("function WGL_HuntingBeamScanPendingCollisions takes"):
+            runtime.index("function WGL_HuntingBeamNodeHasHit takes")
+        ]
+
+        self.assertIn(
+            "HaveSavedInteger(WGL_CHARGE_HT, "
+            "WGL_HUNTING_BEAM_HIT_PARENT_BASE - enemyIndex, current)",
+            has_hit,
+        )
+        self.assertIn(
+            "set current = WGL_HUNTING_BEAM_NODE_PARENT[current]",
+            has_hit,
+        )
+        self.assertLess(
+            child_better.index(
+                "return WGL_HUNTING_BEAM_CHILD_HITS[candidate] > "
+                "WGL_HUNTING_BEAM_CHILD_HITS[existing]"
+            ),
+            child_better.index(
+                "return WGL_HUNTING_BEAM_CHILD_LENGTH[candidate] < "
+                "WGL_HUNTING_BEAM_CHILD_LENGTH[existing]"
+            ),
+        )
+        self.assertLess(
+            child_better.index(
+                "return WGL_HUNTING_BEAM_CHILD_LENGTH[candidate] < "
+                "WGL_HUNTING_BEAM_CHILD_LENGTH[existing]"
+            ),
+            child_better.index(
+                "return WGL_HUNTING_BEAM_CHILD_TURN[candidate] < "
+                "WGL_HUNTING_BEAM_CHILD_TURN[existing]"
+            ),
+        )
+        self.assertLess(
+            child_better.index(
+                "return WGL_HUNTING_BEAM_CHILD_TURN[candidate] < "
+                "WGL_HUNTING_BEAM_CHILD_TURN[existing]"
+            ),
+            child_better.index(
+                "return WGL_HUNTING_BEAM_CHILD_ACUTE[candidate] < "
+                "WGL_HUNTING_BEAM_CHILD_ACUTE[existing]"
+            ),
+        )
+        self.assertLess(
+            route_better.index(
+                "return hits > WGL_HUNTING_BEAM_BEST_HITS"
+            ),
+            route_better.index(
+                "return length < WGL_HUNTING_BEAM_BEST_LENGTH"
+            ),
+        )
+        self.assertLess(
+            route_better.index(
+                "return length < WGL_HUNTING_BEAM_BEST_LENGTH"
+            ),
+            route_better.index(
+                "return turnTotal < WGL_HUNTING_BEAM_BEST_TURN"
+            ),
+        )
+        self.assertLess(
+            route_better.index(
+                "return turnTotal < WGL_HUNTING_BEAM_BEST_TURN"
+            ),
+            route_better.index(
+                "return acuteTurns < WGL_HUNTING_BEAM_BEST_ACUTE"
+            ),
+        )
+        self.assertIn(
+            "WGL_HuntingPursuitCollisions("
+            "timerId, caster, startX, startY, endX, endY, "
+            "damage, damageRadius, uniqueHits, segmentHits, null, true)",
+            scan_pending,
+        )
+        self.assertIn("dx = nextX - centerX", execute)
+        self.assertIn("dy = nextY - centerY", execute)
+        self.assertIn(
+            "dx * dx + dy * dy > radius * radius + 4.0",
+            execute,
+        )
+
+    def test_hunting_hit_set_is_scoped_to_one_pursuit(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        finish = runtime[
+            runtime.index("function WGL_FinishCharge takes"):
+            runtime.index("function WGL_CancelChargeForUnit takes")
+        ]
+        begin = runtime[
+            runtime.index("function WGL_BeginHuntingPursuit takes"):
+            runtime.index("function WGL_FinishKnockback takes")
+        ]
+        collisions = runtime[
+            runtime.index("function WGL_HuntingPursuitCollisions takes"):
+            runtime.index("function WGL_HuntingBeamNodeHasHit takes")
+        ]
+        collect = runtime[
+            runtime.index("function WGL_HuntingBeamCollectEnemies takes"):
+            runtime.index("function WGL_HuntingBeamChildIsBetter takes")
+        ]
+        prepare = runtime[
+            runtime.index("function WGL_HuntingBeamPrepare takes"):
+            runtime.index("function WGL_HuntingBeamFinalize takes")
+        ]
+        prepare_initializer = runtime[
+            runtime.index("function WGL_HuntingBeamPrepare takes"):
+            runtime.index("function WGL_HuntingBeamPrepareTick takes")
+        ]
+        release = runtime[
+            runtime.index("function WGL_HuntingBeamRelease takes"):
+            runtime.index("function WGL_FinishCharge takes")
+        ]
+        complete = runtime[
+            runtime.index("function WGL_HuntingBeamCompleteSegment takes"):
+            runtime.index("function WGL_HuntingBeamExecuteTick takes")
+        ]
+
+        self.assertIn("integer WGL_HUNTING_HIT_SET_KEY = 151", runtime_globals)
+        self.assertIn(
+            "local group huntingUniqueHits = LoadGroupHandle("
+            "WGL_CHARGE_HT, timerId, WGL_HUNTING_HIT_SET_KEY)",
+            finish,
+        )
+        self.assertIn("call DestroyGroup(huntingUniqueHits)", finish)
+        self.assertIn(
+            "call SaveGroupHandle(WGL_CHARGE_HT, timerId, "
+            "WGL_HUNTING_HIT_SET_KEY, huntingUniqueHits)",
+            begin,
+        )
+        self.assertIn(
+            "and (huntingUniqueHits == null or not IsUnitInGroup("
+            "victim, huntingUniqueHits))",
+            collisions,
+        )
+        self.assertIn(
+            "call GroupAddUnit(huntingUniqueHits, victim)",
+            collisions,
+        )
+        self.assertIn(
+            "local group huntingUniqueHits = LoadGroupHandle("
+            "WGL_CHARGE_HT, timerId, WGL_HUNTING_HIT_SET_KEY)",
+            complete,
+        )
+        self.assertIn("call GroupClear(huntingUniqueHits)", complete)
+        self.assertIn(
+            "if huntingUniqueHits != null and IsUnitInGroup("
+            "victim, huntingUniqueHits) then",
+            collect,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_EXCLUDED_ENEMIES = "
+            "WGL_HUNTING_BEAM_EXCLUDED_ENEMIES + 1",
+            collect,
+        )
+        self.assertIn(
+            "exitwhen index >= WGL_HUNTING_BEAM_ENEMY_COUNT",
+            release,
+        )
+        self.assertIn(
+            "call FlushChildHashtable(WGL_CHARGE_HT, "
+            "WGL_HUNTING_BEAM_HIT_PARENT_BASE - index)",
+            release,
+        )
+        self.assertNotIn(
+            "WGL_HUNTING_BEAM_MAX_ENEMIES",
+            prepare_initializer,
+        )
+        self.assertIn(
+            'excluded=" + I2S(WGL_HUNTING_BEAM_EXCLUDED_ENEMIES)',
+            prepare,
+        )
+
+    def test_hunting_beam_smooths_path_and_marks_plan_targets(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        shortcut = runtime[
+            runtime.index("function WGL_HuntingBeamShortcutPath takes"):
+            runtime.index("function WGL_HuntingBeamFinalize takes")
+        ]
+        shortcut_hits = runtime[
+            runtime.index("function WGL_HuntingBeamShortcutPreservesHits takes"):
+            runtime.index("function WGL_HuntingBeamShortcutPath takes")
+        ]
+        complete = runtime[
+            runtime.index("function WGL_HuntingBeamCompleteSegment takes"):
+            runtime.index("function WGL_HuntingBeamExecuteTick takes")
+        ]
+        begin_beam = runtime[
+            runtime.index("function WGL_HuntingBeamBegin takes"):
+            runtime.index("function WGL_HuntingBeamCompleteSegment takes")
+        ]
+        facing = runtime[
+            runtime.index("function WGL_HuntingUpdateFacing takes"):
+            runtime.index("function WGL_EnumFilter takes")
+        ]
+        plan_markers = runtime[
+            runtime.index("function WGL_HuntingBeamShowPlanMarkers takes"):
+            runtime.index("function WGL_HuntingBeamShortcutPreservesHits takes")
+        ]
+        smooth_hits = runtime[
+            runtime.index("function WGL_HuntingBeamSmoothKeepsHits takes"):
+            runtime.index("function WGL_HuntingBeamSmoothPath takes")
+        ]
+        smooth_path = runtime[
+            runtime.index("function WGL_HuntingBeamSmoothPath takes"):
+            runtime.index("function WGL_HuntingBeamLogWork takes")
+        ]
+        finalize = runtime[
+            runtime.index("function WGL_HuntingBeamFinalize takes"):
+            runtime.index("function WGL_HuntingBeamBegin takes")
+        ]
+
+        self.assertIn(
+            "real WGL_HUNTING_PLAN_MARKER_LIFESPAN = 3.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_PLANNED_HIT_COUNT_KEY = 153",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean array WGL_HUNTING_PLAN_MARKER_SEEN",
+            runtime_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_BEAM_CORNER_SMOOTH_RADIUS = 48.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer WGL_HUNTING_BEAM_CORNER_SMOOTH_SAMPLES = 4",
+            runtime_globals,
+        )
+        self.assertIn(
+            "WGL_HuntingBeamSegmentClear(caster, "
+            "WGL_HUNTING_PATH_X[anchor], WGL_HUNTING_PATH_Y[anchor], "
+            "WGL_HUNTING_PATH_X[candidate], WGL_HUNTING_PATH_Y[candidate], "
+            "treeBreaking)",
+            shortcut,
+        )
+        self.assertIn(
+            "WGL_HuntingBeamShortcutPreservesHits("
+            "WGL_HUNTING_BEAM_PATH_NODES[anchor], "
+            "WGL_HUNTING_BEAM_PATH_NODES[candidate],",
+            shortcut,
+        )
+        self.assertIn(
+            "WGL_HuntingBeamNodeHasHit(endNode, enemyIndex) and "
+            "not WGL_HuntingBeamNodeHasHit(startNode, enemyIndex)",
+            shortcut_hits,
+        )
+        self.assertIn(
+            "if WGL_HuntingBeamNodeHasHit(lastNode, enemyIndex) then",
+            smooth_hits,
+        )
+        self.assertIn(
+            "set distanceSquared = WGL_PointSegmentDistanceSquared(",
+            smooth_hits,
+        )
+        self.assertIn(
+            "if not WGL_HuntingBeamSegmentClear(caster, lastX, lastY, "
+            "qx, qy, treeBreaking) or outputCount >= capacity then",
+            smooth_path,
+        )
+        self.assertIn(
+            "if not WGL_HuntingBeamSmoothKeepsHits(lastNode, "
+            "outputCount) then",
+            smooth_path,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_BEAM_SMOOTH_FALLBACKS = "
+            "WGL_HUNTING_BEAM_SMOOTH_FALLBACKS + 1",
+            smooth_path,
+        )
+        self.assertLess(
+            finalize.index(
+                "set smoothedLength = WGL_HuntingBeamShortcutPath("
+            ),
+            finalize.index(
+                "set smoothedLength = WGL_HuntingBeamSmoothPath("
+            ),
+        )
+        self.assertLess(
+            finalize.index(
+                "set smoothedLength = WGL_HuntingBeamSmoothPath("
+            ),
+            finalize.index("call WGL_HuntingInstallPath(timerId)"),
+        )
+        self.assertIn(
+            "local integer plannedHits = LoadInteger("
+            "WGL_CHARGE_HT, timerId, "
+            "WGL_HUNTING_PLANNED_HIT_COUNT_KEY)",
+            complete,
+        )
+        self.assertNotIn("retry=", complete)
+        self.assertNotIn("WGL_HUNTING_PLAN_TARGET_SET_KEY", runtime)
+        self.assertNotIn("WGL_HUNTING_PLAN_ELIGIBLE_COUNT_KEY", runtime)
+        self.assertNotIn("WGL_HUNTING_BEAM_MAX_EMPTY_RETRIES", runtime)
+        self.assertIn(
+            "return WGL_HuntingBeamBegin(t)",
+            complete,
+        )
+        self.assertIn(
+            "call WGL_RestoreChargeStandAnimation(caster)",
+            begin_beam,
+        )
+        self.assertIn(
+            "if RAbsBJ(facingDelta) <= 0.02 then",
+            facing,
+        )
+        self.assertIn(
+            "call BlzSetUnitFacingEx(caster, facingAngle * bj_RADTODEG)",
+            facing,
+        )
+        self.assertIn(
+            'call SetTextTagText(marker, I2S(pursuit) + "-" + '
+            "I2S(markerOrder), WGL_HUNTING_PLAN_MARKER_SIZE)",
+            plan_markers,
+        )
+        self.assertIn(
+            "call SetTextTagColor(marker, 180, 64, 255, 255)",
+            plan_markers,
+        )
+        self.assertIn(
+            "call SetTextTagLifespan(marker, "
+            "WGL_HUNTING_PLAN_MARKER_LIFESPAN)",
+            plan_markers,
+        )
+        self.assertIn(
+            "call SetTextTagVisibility(marker, GetLocalPlayer() == "
+            "GetOwningPlayer(caster))",
+            plan_markers,
+        )
+        self.assertIn(
+            "set bestProjection = 999999999.0",
+            plan_markers,
+        )
+        self.assertIn(
+            "if projection < bestProjection then",
+            plan_markers,
         )
 
     def test_canonical_warglaive_module_passes_pjass(self) -> None:

@@ -38,6 +38,15 @@ EQUIPMENT_IDS = (
 )
 TIER_COUNT = 6
 CHOICES_PER_TIER = 3
+# Ability IDs stay stable; this table controls which row exposes each node.
+AGILITY_TIER_NODE_CODES = (
+    (600, 601, 602),
+    (603, 604, 605),
+    (606, 609, 610),
+    (607, 608, 611),
+    (612, 613, 614),
+    (615, 616, 617),
+)
 # Displayed tier -> semantic node group. Combat stays T106-T108 and
 # mobility stays T103-T105; only their unlock positions are exchanged.
 TIER_SLOT_ORDER = (0, 2, 1, 3, 4, 5)
@@ -51,6 +60,9 @@ AGILITY_FINISH_SPEED_ID = "T619"
 AGILITY_FINISH_MAGIC_IMMUNITY_ID = "T625"
 AGILITY_FINISH_SPEED_DURATION = 3.0
 AGILITY_FINISH_BUFF_ID = "B660"
+AGILITY_FORM_ABILITY_ID = "T639"
+AGILITY_FORM_BUFF_ID = "B661"
+AGILITY_FORM_DURATION = 10.0
 CHOICE_START = 100
 CHILD_START = 200
 BREAKTHROUGH_SPEED_ID = "T118"
@@ -356,6 +368,10 @@ def agility_node_id(tier: int, choice: int) -> str:
     return "T%03d" % (AGILITY_NODE_START + tier * CHOICES_PER_TIER + choice)
 
 
+def agility_tier_node_id(tier: int, choice: int) -> str:
+    return "T%03d" % AGILITY_TIER_NODE_CODES[tier][choice]
+
+
 def agility_talent_id(index: int) -> str:
     return AGILITY_TALENT_PREFIX + "%02d" % index
 
@@ -643,7 +659,7 @@ def agility_talent_entry(index: int) -> dict[str, object]:
         mods.append(mod(
             "aabi",
             ",".join(
-                agility_node_id(tier, choice)
+                agility_tier_node_id(tier, choice)
                 for choice in range(CHOICES_PER_TIER)
             ),
             level=tier + 1,
@@ -697,8 +713,8 @@ def agility_node_entries() -> list[dict[str, object]]:
     icon_spell_power = (
         r"ReplaceableTextures\CommandButtons\BTNOrbOfLightning.blp"
     )
-    icon_mana_return = (
-        r"ReplaceableTextures\CommandButtons\BTNReplenishManaOn.blp"
+    icon_rule = (
+        r"ReplaceableTextures\CommandButtons\BTNCommand.blp"
     )
     icon_unbroken = r"ReplaceableTextures\CommandButtons\BTNUnbroken.blp"
     icon_manaflare = r"ReplaceableTextures\CommandButtons\BTNManaFlare.blp"
@@ -756,7 +772,7 @@ def agility_node_entries() -> list[dict[str, object]]:
         ),
         marker_talent_entry(
             agility_node_id(2, 0),
-            "雷幕",
+            "雷鸣法相",
             icon_area_stun,
             "冲锋命中半径+60，眩晕时间+1秒。",
         ),
@@ -778,24 +794,19 @@ def agility_node_entries() -> list[dict[str, object]]:
         ),
         marker_talent_entry(
             agility_node_id(3, 0),
-            "雷契回流",
-            icon_mana_return,
-            "每命中一个不同目标返还10点魔法并缩短1秒冷却。",
+            "统治",
+            icon_rule,
+            (
+                "主冲锋停止时，将周围800范围内的敌人牵引至身边，"
+                "随后释放一次雷霆一击，"
+                "对350范围内的敌人造成本次冲锋伤害60%的伤害。"
+            ),
         ),
         marker_talent_entry(
             agility_node_id(3, 1),
             "狩猎",
             icon_hunting,
-            (
-                "主冲锋正常结束后，会在500范围内评估可到达的追击路线，"
-                "自动追加1次追击冲锋。|n"
-                "每次追击会优先穿过更多本次尚未命中的敌人，其次比较总命中人数、"
-                "路径长度与转弯数；需要衔接下一次追击时，"
-                "会选择具备转向空间的开阔位置；"
-                "追击结束后以当前位置重新搜索。|n"
-                "追击沿用冲锋伤害、伤害半径、雷幕加成和眩晕刷新。|n"
-                "目标消失或路径受阻时停止追击。"
-            ),
+            "主冲锋结束后，自动追击1次可到达的敌人。",
         ),
         ability_entry(
             agility_node_id(3, 2),
@@ -834,7 +845,10 @@ def agility_node_entries() -> list[dict[str, object]]:
             agility_node_id(5, 0),
             "雷霆万钧",
             ICON_TRUE_MAN,
-            "冲锋结束后3秒内攻击速度+200%并法术免疫。",
+            (
+                "冲锋结束后3秒内攻击速度+300%并法术免疫。|n"
+                "选择统治时，牵引结束后额外释放两次雷霆一击。"
+            ),
         ),
         marker_talent_entry(
             agility_node_id(5, 1),
@@ -865,13 +879,13 @@ def agility_node_entries() -> list[dict[str, object]]:
             AGILITY_FINISH_SPEED_ID,
             "AOae",
             "雷霆万钧·真男人",
-            "攻击速度+200%，法术免疫。",
+            "攻击速度+300%，法术免疫。",
             icon=ICON_TRUE_MAN,
             extra=[
                 mod("aare", 1.0, O.T_UNREAL, level=1),
                 mod("atar", "self", O.T_STRING, level=1),
                 mod("Oae1", 0.0, O.T_UNREAL, level=1, column=1),
-                mod("Oae2", 2.0, O.T_UNREAL, level=1, column=2),
+                mod("Oae2", 3.0, O.T_UNREAL, level=1, column=2),
                 mod("abuf", AGILITY_FINISH_BUFF_ID, O.T_STRING, level=1),
             ],
         ),
@@ -925,6 +939,40 @@ def agility_node_entries() -> list[dict[str, object]]:
         agility_stun_entry("T635", 2.5),
         agility_stun_entry("T636", 5.0),
         agility_stun_entry("T637", 6.0),
+        ability_entry(
+            AGILITY_FORM_ABILITY_ID,
+            "Ablo",
+            "雷鸣法相",
+            "",
+            item_ability=0,
+            extra=[
+                mod("acdn", 0.0, O.T_UNREAL, level=1),
+                mod("amcs", 0, O.T_INT, level=1),
+                mod("adur", AGILITY_FORM_DURATION, O.T_UNREAL, level=1),
+                mod("ahdu", AGILITY_FORM_DURATION, O.T_UNREAL, level=1),
+                mod("abuf", AGILITY_FORM_BUFF_ID, O.T_STRING, level=1),
+                mod("Blo1", 0.0, O.T_UNREAL, level=1, column=1),
+                mod("Blo2", 0.0, O.T_UNREAL, level=1, column=2),
+                mod("Blo3", 0.2, O.T_UNREAL, level=1, column=3),
+                mod("areq", ""),
+                mod("arqa", 0, O.T_INT),
+                mod(
+                    "atar",
+                    "air,ground,friend,organic,mechanical,"
+                    "self,neutral,vuln,invu",
+                    O.T_STRING,
+                    level=1,
+                ),
+                mod("arac", "other"),
+                mod("aart", ""),
+                mod("arar", ""),
+                mod("acat", ""),
+                mod("aeat", ""),
+                mod("atat", ""),
+                mod("aefs", ""),
+                mod("aefl", ""),
+            ],
+        ),
     ]
 
 
@@ -1073,13 +1121,25 @@ def agility_finish_buff_entries() -> list[dict[str, object]]:
             "mods": [
                 mod("fnam", "真男人"),
                 mod("ftip", "真男人"),
-                mod("fube", "攻击速度+200%，法术免疫。"),
+                mod("fube", "攻击速度+300%，法术免疫。"),
                 mod(
                     "fart",
                     ICON_TRUE_MAN,
                 ),
             ],
-        }
+        },
+        {
+            "old": "Bblo",
+            "new": AGILITY_FORM_BUFF_ID,
+            "mods": [
+                mod("fnam", ""),
+                mod("ftip", ""),
+                mod("fube", ""),
+                mod("fart", ""),
+                mod("ftac", 0, O.T_INT),
+                mod("ftat", ""),
+            ],
+        },
     ]
 
 
@@ -3752,12 +3812,14 @@ def verify(output: Path) -> None:
         b"function TT_EarnedTalentPoints takes unit u returns integer",
         b"function TT_SyncAwardedFromMarkers takes unit u returns integer",
         b"function TT_IsAwarded takes integer heroIndex, integer index returns boolean",
+        b"function TT_CampaignCaptureTalentForStore takes unit u",
         b"function TT_CampaignNormalizeUnitForStore takes unit u returns nothing",
         b"function TT_CampaignStoreTalentSnapshot takes unit u, gamecache cache",
         b"function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache",
         b"function TT_OnTalentUiRebuildTimer takes nothing returns nothing",
         b"function TT_ScheduleTalentUiRebuild takes unit u, integer heroIndex",
         b"CAMPAIGN_NATIVE_NORMALIZE",
+        b"CAMPAIGN_PRESTORE_TALENT_CAPTURED",
         b"CAMPAIGN_TALENT_SNAPSHOT_STORE",
         b"CAMPAIGN_TALENT_SNAPSHOT_RESTORE",
         b"CAMPAIGN_TALENT_SNAPSHOT_MISSING",

@@ -81,6 +81,33 @@ def build_hidden_file_map(name: str, payload: bytes) -> bytes:
 
 
 class ChapterFileRecoveryTests(unittest.TestCase):
+    def test_jass_main_stub_is_not_recovered_as_lua(self) -> None:
+        stub = (
+            b"function main takes nothing returns nothing\r\n"
+            b"    call SleepForever()\r\n"
+            b"endfunction"
+        )
+
+        self.assertFalse(RECOVERY._looks_like_lua(stub))
+        self.assertTrue(
+            RECOVERY._looks_like_lua(
+                b"function main()\r\nend\r\n"
+            )
+        )
+        archive_bytes = build_hidden_file_map(
+            "hidden-stub.bin",
+            stub,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "chapter.w3m"
+            path.write_bytes(archive_bytes)
+            archive = W.MPQArchive(str(path))
+            try:
+                recovered = RECOVERY.recover_standard_files(archive)
+            finally:
+                archive.close()
+        self.assertEqual(recovered, {})
+
     def test_hidden_jass_block_is_recovered(self) -> None:
         script = (
             b"globals\r\n"

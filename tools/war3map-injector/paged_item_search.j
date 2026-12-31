@@ -58,14 +58,16 @@ function IB_SearchStep takes nothing returns nothing
     local integer highIndex
     local string name
     local string nameGbk
+    local string itemId
     set lowIndex = (ib_searchPage - 1) * ib_searchPageSize
     set highIndex = ib_searchPage * ib_searchPageSize
     loop
         exitwhen ib_searchIdx >= ib_itemCount or n >= 40
         set nameGbk = ib_itemNameGbk[ib_searchIdx]
-        if IB_NameMatch(IB_ItemName(ib_searchIdx), ib_searchKey) or (StringLength(nameGbk) > 0 and IB_NameMatch(nameGbk, ib_searchKey)) then
+        set itemId = IB_IdStr(ib_itemList[ib_searchIdx])
+        if IB_NameMatch(IB_ItemName(ib_searchIdx), ib_searchKey) or (StringLength(nameGbk) > 0 and IB_NameMatch(nameGbk, ib_searchKey)) or IB_StrEqCI(itemId, ib_searchKey) then
             set ib_searchFound = ib_searchFound + 1
-            set name = IB_ItemName(ib_searchIdx) + "[" + IB_IdStr(ib_itemList[ib_searchIdx]) + "]"
+            set name = IB_ItemName(ib_searchIdx) + "[" + itemId + "]"
             if ib_itemCustom[ib_searchIdx] == 1 then
                 set ib_searchCusN = ib_searchCusN + 1
                 if ib_searchCusN > lowIndex and ib_searchCusN <= highIndex then

@@ -369,8 +369,38 @@ class BackpackRuntimeTests(unittest.TestCase):
             BACKPACK.JASS_FUNCTIONS,
         )
         self.assertIn(
-            "TimerStart(CreateTimer(), 0.50, false, function()",
+            "t = CreateTimer()",
             BACKPACK.LUA_RUNTIME,
+        )
+        self.assertIn(
+            "DestroyTimer(t)",
+            BACKPACK.LUA_RUNTIME,
+        )
+        jass_order = BACKPACK.JASS_FUNCTIONS[
+            BACKPACK.JASS_FUNCTIONS.index(
+                "function ALAS_B30B_OnOrder takes"
+            ):
+            BACKPACK.JASS_FUNCTIONS.index(
+                "function ALAS_B30B_Init takes"
+            )
+        ]
+        self.assertLess(
+            jass_order.index("IsUnitType(u, UNIT_TYPE_HERO)"),
+            jass_order.index("call TriggerSleepAction(0.50)"),
+        )
+        self.assertLess(
+            jass_order.index(
+                "GetPlayerController(p) != MAP_CONTROL_USER"
+            ),
+            jass_order.index("call TriggerSleepAction(0.50)"),
+        )
+        self.assertLess(
+            BACKPACK.LUA_RUNTIME.index(
+                "IsUnitType(u, UNIT_TYPE_HERO)"
+            ),
+            BACKPACK.LUA_RUNTIME.index(
+                "TimerStart(t, 0.50, false"
+            ),
         )
 
     def test_runtime_waits_for_campaign_restore_before_initial_scan(

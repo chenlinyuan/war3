@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import queue
 import sys
 import tempfile
@@ -436,6 +437,24 @@ class BatchGuiFlowTests(unittest.TestCase):
             self.assertEqual(len(summary.results), 0)
             self.assertEqual(len(summary.failures), 1)
             self.assertIn("bad builder options", summary.failures[0].message)
+
+    def test_same_name_output_replacement_is_always_enabled(self) -> None:
+        source = (APP_DIR / "alas_offline.py").read_text(encoding="utf-8")
+        self.assertIn(
+            "self.overwrite_var = tk.BooleanVar(value=True)",
+            source,
+        )
+        self.assertNotIn("允许归档替换同名成品", source)
+        parser_start = source.index(
+            'parser.add_argument(\n        "--overwrite"'
+        )
+        parser_block = source[parser_start:parser_start + 220]
+        self.assertIn("default=True", parser_block)
+        self.assertTrue(
+            inspect.signature(
+                alas_offline.OfflineBuilder.build
+            ).parameters["overwrite"].default
+        )
 
 
 if __name__ == "__main__":

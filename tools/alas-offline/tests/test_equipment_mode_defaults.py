@@ -164,9 +164,10 @@ class EquipmentModeDefaultTests(unittest.TestCase):
             / "port_item_skill_campaign.py"
         ).read_text(encoding="utf-8")
         self.assertIn(
-            '"I103": ("A101,A102,W091", "")',
+            '"I103": (aura_id + "," + speed_id + ",W091", ""),',
             port_source,
         )
+        self.assertIn("ability_id_map=ability_id_map", port_source)
         self.assertIn(
             "call UnitAddAbility(u, 'A100')",
             port_source,

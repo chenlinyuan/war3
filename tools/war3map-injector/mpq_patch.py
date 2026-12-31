@@ -398,7 +398,12 @@ def patch(map_path, patches, out_path=None, backup=True, store=(),
     a = W.MPQArchive(map_path)
     try:
         header_offset = a.header_offset
-        header_size = a.header_size
+        # The on-disk MPQ header itself is fixed at 32 bytes (format v1
+        # stores its 24-byte extension separately). Some protected maps put
+        # an invalid/negative value in the declared header-size field; using
+        # that field here would read the entire source into ``header_blob``
+        # and make the compacted archive contain a second copy of the file.
+        header_size = 32
         fmt = a.format_version
         block_size = a.block_size
         hash_size = a.hash_table_size

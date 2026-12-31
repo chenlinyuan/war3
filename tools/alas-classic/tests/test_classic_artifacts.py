@@ -1196,6 +1196,30 @@ class ClassicArtifactTests(unittest.TestCase):
             "set AC_WGL_TREE_BREAKING[i] = true",
             config,
         )
+        self.assertIn("狩猎范围：", config)
+        self.assertIn('return "低（500）"', config)
+        self.assertIn('return "中（600）"', config)
+        self.assertIn('return "高（700）"', config)
+        self.assertIn(
+            "set AC_WGL_HUNTING_RANGE_TEMP[playerId] = "
+            "AC_WGL_ConfigNextHuntingRange("
+            "AC_WGL_HUNTING_RANGE_TEMP[playerId])",
+            config,
+        )
+        self.assertIn(
+            "set AC_RT_HUNTING_RANGES[playerId] = "
+            "AC_WGL_HUNTING_RANGE_TEMP[playerId]",
+            config,
+        )
+        self.assertIn(
+            "set AC_WGL_HUNTING_RANGE_TEMP[playerId] = "
+            "AC_RT_HUNTING_RANGES[playerId]",
+            config,
+        )
+        self.assertIn(
+            "set AC_RT_HUNTING_RANGES[i] = 0",
+            config,
+        )
         tree_adapter = runtime[
             runtime.index("function AC_RT_UsesTreeBreaking takes"):
             runtime.index("function AC_RT_StopsAtTarget takes")

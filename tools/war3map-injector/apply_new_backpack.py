@@ -241,8 +241,20 @@ endfunction
 
 function ALAS_B30B_OnOrder takes nothing returns nothing
     local unit u = GetTriggerUnit()
+    local player p
+    if u == null or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
+        set u = null
+        return
+    endif
+    set p = GetOwningPlayer(u)
+    if p == null or GetPlayerController(p) != MAP_CONTROL_USER or GetPlayerSlotState(p) != PLAYER_SLOT_STATE_PLAYING then
+        set p = null
+        set u = null
+        return
+    endif
     call TriggerSleepAction(0.50)
     call ALAS_B30B_EnsureHero(u, "order")
+    set p = null
     set u = null
 endfunction
 
@@ -377,8 +389,19 @@ do
     TriggerRegisterAnyUnitEventBJ(orderTrigger, EVENT_PLAYER_UNIT_ISSUED_ORDER)
     TriggerAddAction(orderTrigger, function()
         local u = GetTriggerUnit()
-        TimerStart(CreateTimer(), 0.50, false, function()
+        local p
+        local t
+        if u == nil or GetUnitTypeId(u) == 0 or not IsUnitType(u, UNIT_TYPE_HERO) then
+            return
+        end
+        p = GetOwningPlayer(u)
+        if p == nil or GetPlayerController(p) ~= MAP_CONTROL_USER or GetPlayerSlotState(p) ~= PLAYER_SLOT_STATE_PLAYING then
+            return
+        end
+        t = CreateTimer()
+        TimerStart(t, 0.50, false, function()
             ensureHero(u, "order")
+            DestroyTimer(t)
         end)
     end)
     logEvent("event=INIT runtime=lua")

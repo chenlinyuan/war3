@@ -16,11 +16,219 @@ sys.path.insert(0, str(DOCTOR))
 
 import port_alas_jass_campaign as CAMPAIGN  # noqa: E402
 import port_alas_jass_map as MAP  # noqa: E402
+import port_item_skill_campaign as ITEM  # noqa: E402
 import port_wings_campaign as PACK  # noqa: E402
 import inject_native as NATIVE  # noqa: E402
+from doctor.data import objects as DOBJ  # noqa: E402
 
 
 class AlasJassCampaignPackTests(unittest.TestCase):
+    def test_campaign_id_map_scans_root_and_chapters(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            base = root / "base"
+            base.mkdir()
+            chapter_data = DOBJ.write_objects_bytes(
+                2,
+                [(0, "ANcl", "A113", [])],
+                True,
+            )
+            (base / "war3campaign.w3a").write_bytes(
+                DOBJ.write_objects_bytes(
+                    2,
+                    [(0, "ANcl", "A105", [])],
+                    True,
+                )
+            )
+            (base / "chapter.w3x").write_bytes(b"fake chapter")
+
+            class FakeArchive:
+                def __init__(self, _path: str) -> None:
+                    pass
+
+                def read_file(self, internal: str) -> bytes | None:
+                    if internal == "war3map.w3a":
+                        return chapter_data
+                    return None
+
+                def close(self) -> None:
+                    pass
+
+            with mock.patch.object(
+                CAMPAIGN.W,
+                "MPQArchive",
+                FakeArchive,
+            ):
+                occupied = CAMPAIGN.campaign_source_ability_ids(base)
+
+        self.assertEqual(occupied, {"ANcl", "A105", "A113"})
+
+    def test_campaign_generated_id_map_preserves_original_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            root = Path(temp_name)
+            base = root / "base"
+            work = root / "work"
+            base.mkdir()
+            work.mkdir()
+            generated = root / "generated.w3a"
+            generated.write_bytes(
+                DOBJ.write_objects_bytes(
+                    2,
+                    [
+                        (0, "ANcl", ident, [])
+                        for ident in ("A105", "A113", "A182")
+                    ],
+                    True,
+                )
+            )
+
+            with mock.patch.object(
+                CAMPAIGN,
+                "campaign_source_ability_ids",
+                return_value={"A105", "A113", "AFFF"},
+            ):
+                mapping = CAMPAIGN.prepare_campaign_generated_id_map(
+                    base,
+                    work,
+                    [generated],
+                    {"A182": "AF00"},
+                )
+
+            mapped = CAMPAIGN.remap_generated_object_sources(
+                work,
+                "test",
+                {"w3a": [generated]},
+                mapping,
+            )["w3a"][0]
+            _version, entries, _consumed = DOBJ.read_objects_bytes(
+                mapped.read_bytes(),
+                True,
+                fname=mapped.name,
+                with_end=True,
+            )
+            map_file_exists = (
+                work / "generated-id-map.json"
+            ).is_file()
+
+        ids = {entry[2] for entry in entries}
+        self.assertEqual(mapping["A182"], "AF00")
+        self.assertNotIn("A105", ids)
+        self.assertNotIn("A113", ids)
+        self.assertIn(mapping["A105"], ids)
+        self.assertIn(mapping["A113"], ids)
+        self.assertTrue(map_file_exists)
+
+    def test_ydwe_formula_full_pickup_fix_preserves_ground_item(self) -> None:
+        script = (
+            b"function YDWEStringFormula___CraftItem takes nothing returns nothing\r\n"
+            b"    local item article = GetManipulatedItem()\r\n"
+            b"    loop\r\n"
+            b"        exitwhen i == 6\r\n"
+            b"        if it == article then\r\n"
+            b"            set b = true\r\n"
+            b"        endif\r\n"
+            b"    endloop\r\n"
+            b"    if b == false then\r\n"
+            b"        set items[sum] = article\r\n"
+            b"    endif\r\n"
+            b"    if b == false then\r\n"
+            b"        call RemoveItem(items[0])\r\n"
+            b"    endif\r\n"
+            b"    if b == false then\r\n"
+            b"        call RemoveItem(article)\r\n"
+            b"    endif\r\n"
+            b"endfunction\r\n"
+        )
+
+        patched, count = ITEM.patch_ydwe_formula_full_pickup(script)
+
+        self.assertEqual(count, 1)
+        self.assertIn(ITEM.YDWE_FORMULA_FULL_PICKUP_FIX, patched)
+        self.assertNotIn(b"call RemoveItem(article)", patched)
+        self.assertIn(b"call RemoveItem(items[0])", patched)
+        self.assertEqual(
+            ITEM.patch_ydwe_formula_full_pickup(patched),
+            (patched, 0),
+        )
+
+    def test_ydwe_formula_fix_leaves_unrelated_function_untouched(
+        self,
+    ) -> None:
+        script = (
+            b"function Unrelated takes nothing returns nothing\n"
+            b"    if b == false then\n"
+            b"        call RemoveItem(article)\n"
+            b"    endif\n"
+            b"endfunction\n"
+        )
+
+        self.assertEqual(
+            ITEM.patch_ydwe_formula_full_pickup(script),
+            (script, 0),
+        )
+
+    def test_jass_builders_apply_ydwe_full_pickup_fix(self) -> None:
+        campaign = (
+            INJECTOR / "port_alas_jass_campaign.py"
+        ).read_text(encoding="utf-8")
+        single_map = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertRegex(
+            campaign,
+            r"ITEM\.patch_ydwe_formula_full_pickup\(\s*base_script\s*\)",
+        )
+        self.assertRegex(
+            single_map,
+            r"ITEM\.patch_ydwe_formula_full_pickup\(\s*jass\s*\)",
+        )
+
+    def test_jass_map_lua_builder_accepts_engineering_upgrade_objects(
+        self,
+    ) -> None:
+        source = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+        lua_builder = source[
+            source.index("def build_lua_map("):
+            source.index("\ndef build(", source.index("def build_lua_map("))
+        ]
+
+        self.assertIn(
+            '            "w3u",\n'
+            '            "w3q",\n',
+            lua_builder,
+        )
+        self.assertIn('        "w3q": [],\n', lua_builder)
+
+    def test_campaign_builder_attaches_extended_cache_only_to_scope(
+        self,
+    ) -> None:
+        campaign = (
+            INJECTOR / "port_alas_jass_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "EXTENDED_CACHE.prepare_module(",
+            campaign,
+        )
+        self.assertIn(
+            "chapter_scripts.append(extended_cache_module)",
+            campaign,
+        )
+        self.assertIn(
+            "EXTENDED_CACHE.patch_script(base_script)",
+            campaign,
+        )
+        self.assertIn(
+            "EXTENDED_CACHE.enabled_for(\n"
+            "        campaign_profile,\n"
+            "        args.new_backpack,\n"
+            "    )",
+            campaign,
+        )
+
     def test_campaign_store_preserves_native_talent_tree_first(
         self,
     ) -> None:
@@ -444,6 +652,26 @@ class AlasJassCampaignPackTests(unittest.TestCase):
         self.assertIn('"%s=war3map.w3i" % info_path', source)
         self.assertEqual(source.count("run(inject, env)"), 1)
         self.assertNotIn('"pack"', source)
+
+    def test_single_map_assets_use_normal_mpq_compression(self) -> None:
+        map_builder = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+        item_builder = (
+            INJECTOR / "port_item_skill_campaign.py"
+        ).read_text(encoding="utf-8")
+        jass_assets = map_builder[
+            map_builder.index("    for local, internal in assets:"):
+            map_builder.index(
+                "    if info_path is not None:",
+                map_builder.index("    for local, internal in assets:"),
+            )
+        ]
+
+        self.assertIn("store_assets=False", map_builder)
+        self.assertNotIn("--store", jass_assets)
+        self.assertIn("store_assets: bool = True", item_builder)
+        self.assertIn("if store_assets:", item_builder)
 
     def test_single_map_hm3w_uses_resolved_display_title(self) -> None:
         self.assertEqual(

@@ -116,6 +116,49 @@ def pair_for(name: str) -> tuple[int, int]:
 
 
 class MpqFullHashExpansionTests(unittest.TestCase):
+    def test_compaction_ignores_invalid_declared_header_size(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source.w3x"
+            output = Path(temp) / "output.w3x"
+            build_synthetic_archive(source, False, False)
+            data = bytearray(source.read_bytes())
+            struct.pack_into("<I", data, 4, 0xFFFFFE20)
+            source.write_bytes(data)
+
+            MP.patch(
+                str(source),
+                [("new.bin", b"new-data")],
+                str(output),
+                backup=False,
+                compact=True,
+            )
+
+            self.assertLess(
+                output.stat().st_size,
+                source.stat().st_size + 1024,
+            )
+            archive = W.MPQArchive(str(output))
+            try:
+                self.assertEqual(archive.header_size, 32)
+                self.assertEqual(archive.read_file("old.bin"), b"old-data")
+                self.assertEqual(
+                    archive.read_file("hidden.bin"),
+                    b"hidden-data",
+                )
+                self.assertEqual(
+                    archive.read_file("new.bin"),
+                    b"new-data",
+                )
+                live_offsets = [
+                    offset
+                    for offset, _csize, _fsize, flags
+                    in archive.block_table
+                    if flags & W.MPQ_FILE_EXISTS
+                ]
+                self.assertLess(min(live_offsets), 1024)
+            finally:
+                archive.close()
+
     def test_expansion_preserves_unknown_entries_and_reserves_new_slots(
         self,
     ) -> None:

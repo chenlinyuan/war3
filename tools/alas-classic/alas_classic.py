@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from classic_build import build
-from classic_version import APP_VERSION, BUILD_DATE
+from classic_version import APP_VERSION, BUILD_TIME
 
 
 def _default_output(source: Path) -> Path:
@@ -49,7 +49,10 @@ def run_cli(args: argparse.Namespace) -> int:
         standalone_warglaive_skill=standalone,
         run_doctor=not args.no_doctor,
     )
-    print("ALAS Classic", APP_VERSION)
+    print(
+        f"ALAS Classic {APP_VERSION}"
+        f"｜打包时间 {BUILD_TIME}"
+    )
     print("source:", report.source)
     print("output:", report.output)
     print("bytes:", report.output_bytes)
@@ -69,7 +72,10 @@ def run_gui() -> int:
         return 2
 
     root = tk.Tk()
-    root.title("ALAS Classic 1.27 神器版")
+    root.title(
+        f"ALAS Classic {APP_VERSION}"
+        f"｜打包时间 {BUILD_TIME}"
+    )
     root.geometry("860x620")
     root.minsize(760, 540)
 
@@ -96,7 +102,16 @@ def run_gui() -> int:
         frame,
         text="ALAS Classic",
         font=("Microsoft YaHei UI", 18, "bold"),
-    ).grid(row=0, column=0, columnspan=3, sticky="w")
+    ).grid(row=0, column=0, columnspan=2, sticky="w")
+    ttk.Label(
+        frame,
+        text=(
+            f"版本 {APP_VERSION}"
+            f"｜打包时间 {BUILD_TIME}"
+        ),
+        font=("Microsoft YaHei UI", 10, "bold"),
+        foreground="#666666",
+    ).grid(row=0, column=2, sticky="e")
     ttk.Label(
         frame,
         text=(
@@ -297,7 +312,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="ALAS Classic 1.27 artifact map builder"
     )
-    parser.add_argument("--version", action="version", version=APP_VERSION)
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=(
+            f"ALAS Classic {APP_VERSION}"
+            f"｜打包时间 {BUILD_TIME}"
+        ),
+    )
     parser.add_argument("--cli", action="store_true")
     parser.add_argument("--source")
     parser.add_argument("--output")

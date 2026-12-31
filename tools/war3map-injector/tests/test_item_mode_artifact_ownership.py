@@ -27,6 +27,61 @@ def _function(text: str, name: str) -> str:
 
 
 class ItemModeArtifactOwnershipTests(unittest.TestCase):
+    def test_equipment_ownership_uses_dynamic_ability_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            sources = ITEM.extract_object_sources(work)
+            shutil.copy2(sources["w3t"], work / "merged.w3t")
+            shutil.copy2(sources["w3a"], work / "merged.w3a")
+            real_set = ITEM.set_object_mod_value
+
+            def set_supported_item(
+                path, ext, ident, field, level, column, value
+            ):
+                if ext == "w3t" and ident in {"I105", "I106"}:
+                    return real_set(
+                        path, ext, ident, field, level, column, value
+                    )
+                return None
+
+            mapping = {
+                "A100": "AF10",
+                "A101": "AF11",
+                "A102": "AF12",
+                "A105": "AF13",
+                "A113": "AF14",
+            }
+            with mock.patch.object(
+                ITEM,
+                "set_object_mod_value",
+                side_effect=set_supported_item,
+            ):
+                ITEM.configure_equipment_ownership(
+                    work,
+                    item_active=True,
+                    ability_id_map=mapping,
+                )
+            _version, item_entries = ITEM.read_objects_from_path(
+                work / "merged.w3t",
+                "w3t",
+            )
+
+        items = {
+            entry[2].replace("\0", ""): entry
+            for entry in item_entries
+        }
+        fields = {
+            ident: {
+                mod[0]: ITEM.decode_value(mod[4])
+                for mod in entry[3]
+            }
+            for ident, entry in items.items()
+        }
+        self.assertTrue(fields["I105"]["iabi"].startswith("AF13,"))
+        self.assertEqual(fields["I105"]["icid"], "AF13")
+        self.assertTrue(fields["I106"]["iabi"].startswith("AF14,"))
+        self.assertEqual(fields["I106"]["icid"], "AF14")
+
     def test_frostmourne_item_mode_uses_native_regen_and_no_attack_speed(
         self,
     ) -> None:
@@ -117,6 +172,9 @@ class ItemModeArtifactOwnershipTests(unittest.TestCase):
         )
         self.assertIn(
             "if WGL_ITEM_ACTIVE then\n"
+            "        if hasFull then\n"
+            "            call WGL_HideItemPassives(u)\n"
+            "        endif\n"
             "        if sealedActive then",
             sync,
         )

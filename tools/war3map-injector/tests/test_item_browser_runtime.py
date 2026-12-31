@@ -20,6 +20,108 @@ import port_wings as P  # noqa: E402
 
 
 class ItemBrowserRuntimeTests(unittest.TestCase):
+    def test_embedded_item_table_drives_the_search_catalog(self) -> None:
+        slk = (
+            "ID;PWXL;N;E\r\n"
+            "B;X2;Y2;D0\r\n"
+            'C;X1;Y1;K"itemID"\r\n'
+            'C;X2;K"comment"\r\n'
+            'C;Y2;X1;K"I000"\r\n'
+            'C;X2;K"fallback"\r\n'
+            "E\r\n"
+        ).encode("utf-8")
+        strings = (
+            "[I000]\r\n"
+            "Name=|cffff0000测试物品|r|n第二行\r\n"
+        ).encode("utf-8-sig")
+
+        class FakeArchive:
+            def read_file(self, name: str) -> bytes | None:
+                return {
+                    r"units\itemdata.slk": slk,
+                    r"units\itemstrings.txt": strings,
+                }.get(name)
+
+        rows = ITEM.embedded_item_rows(FakeArchive())
+        source = (
+            INJECTOR / "port_item_skill_campaign.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertEqual(rows, [("I000", "测试物品 第二行")])
+        self.assertIn(
+            "source_item_tables.append(embedded_item_rows(archive))",
+            source,
+        )
+        self.assertIn(
+            "items = select_base_item_rows(",
+            source,
+        )
+
+    def test_embedded_item_table_excludes_noncreatable_casc_items(
+        self,
+    ) -> None:
+        casc = [("S", "ckng", "列王之冠")]
+        legacy = [("S", "ratc", "攻击之爪+12")]
+
+        embedded = ITEM.select_base_item_rows(
+            casc,
+            legacy,
+            [[("I000", "Dota 物品")]],
+        )
+        fallback = ITEM.select_base_item_rows(casc, legacy, [None])
+        mixed = ITEM.select_base_item_rows(
+            casc,
+            legacy,
+            [[("I000", "Dota 物品")], None],
+        )
+        migrated = ITEM.select_base_item_rows(
+            casc,
+            legacy,
+            [[("I000", "Dota 物品")]],
+            include_casc_for_embedded=True,
+        )
+
+        self.assertEqual(embedded, [("C", "I000", "Dota 物品")])
+        self.assertEqual(
+            {row[1] for row in fallback},
+            {"ckng", "ratc"},
+        )
+        self.assertEqual(
+            {row[1] for row in mixed},
+            {"ckng", "ratc", "I000"},
+        )
+        self.assertEqual(
+            {row[1] for row in migrated},
+            {"ckng", "ratc", "I000"},
+        )
+
+    def test_additem_reports_ground_drop_and_creation_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            work = Path(temp_name)
+            (work / "_itemids.txt").write_text(
+                "C\tI000\tTest Item\n",
+                encoding="utf-8",
+            )
+            (work / "_skillids.txt").write_text(
+                "A000\tTest Skill\n",
+                encoding="utf-8",
+            )
+            (work / "_unitids.txt").write_text("", encoding="utf-8")
+            browser = ITEM.prepare_browser(work, set())
+            script = (browser / "f.j").read_bytes().decode(
+                "utf-8",
+                "replace",
+            )
+
+        start = script.index("function IB_AddGive takes")
+        body = script[start:script.index("\nendfunction", start)]
+        self.assertIn("local integer dropped = 0", body)
+        self.assertIn("local integer failed = 0", body)
+        self.assertIn("GetItemName(it)", body)
+        self.assertIn("背包已满：", body)
+        self.assertIn("掉在脚下", body)
+        self.assertIn("无法创建物品：", body)
+
     def test_build_fj_falls_back_to_bundled_unit_table(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             root = Path(temp_name)
@@ -122,6 +224,15 @@ class ItemBrowserRuntimeTests(unittest.TestCase):
         )
         self.assertIn(
             "set lowIndex = (ib_searchPage - 1) * ib_searchPageSize",
+            script,
+        )
+        self.assertIn("local string itemId", script)
+        self.assertIn(
+            "set itemId = IB_IdStr(ib_itemList[ib_searchIdx])",
+            script,
+        )
+        self.assertIn(
+            "IB_StrEqCI(itemId, ib_searchKey)",
             script,
         )
         self.assertIn(

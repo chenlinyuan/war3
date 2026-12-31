@@ -102,7 +102,7 @@ integer WG_HAND_SOUL_MIN_LEVEL = 8
 real WG_HAND_SOUL_MIN_HP = 2000.0
 // --- 死亡之指（阿克蒙德之手的主动）---
 integer WG_FINGER_ABILITY = 'A100'
-integer WG_SEALED_FINGER_ABILITY = 'A18C'
+integer WG_SEALED_FINGER_ABILITY = 'A8DC'
 integer WG_HAND_AURA = 'A101'
 integer WG_HAND_SPEED = 'A102'
 integer WG_HAND_BASH = 'W091'

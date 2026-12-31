@@ -331,16 +331,26 @@ function IB_AddGive takes player p, integer itemId, integer count returns nothin
     local real dropY
     local integer added = 0
     local integer created = 0
+    local integer dropped = 0
+    local integer failed = 0
+    local string itemName = ""
     if u == null then
         call IB_Message(p, "请先选中一个英雄/单位")
         return
     endif
+    if count < 1 then
+        set count = 1
+    endif
+    set itemName = IB_ItemName(ib_addFoundIdx)
     set x = GetUnitX(u)
     set y = GetUnitY(u)
     loop
         exitwhen created >= count
         set it = CreateItem(itemId, x, y)
         if it != null then
+            if StringLength(itemName) == 0 then
+                set itemName = GetItemName(it)
+            endif
             if IB_IsExclusiveArtifact(itemId) and IB_HasExclusiveArtifact(u) then
                 set dropX = GetUnitX(u) + 64.0 * Cos(GetUnitFacing(u) * bj_DEGTORAD)
                 set dropY = GetUnitY(u) + 64.0 * Sin(GetUnitFacing(u) * bj_DEGTORAD)
@@ -349,14 +359,23 @@ function IB_AddGive takes player p, integer itemId, integer count returns nothin
                 set added = added + 1
             else
                 call SetItemPosition(it, x, y)
+                set dropped = dropped + 1
             endif
+        else
+            set failed = failed + 1
         endif
         set created = created + 1
         set it = null
         exitwhen added == 0 and IB_IsExclusiveArtifact(itemId) and IB_HasExclusiveArtifact(u)
     endloop
-    if added > 0 then
-        call IB_Message(p, "已添加 " + I2S(added) + " 个 \\"" + IB_ItemName(ib_addFoundIdx) + "\\"")
+    if added > 0 and dropped > 0 then
+        call IB_Message(p, "已添加：" + itemName + " ×" + I2S(added) + "；背包已满：" + itemName + " ×" + I2S(dropped) + " 掉在脚下")
+    elseif added > 0 then
+        call IB_Message(p, "已添加：" + itemName + " ×" + I2S(added))
+    elseif dropped > 0 then
+        call IB_Message(p, "背包已满：" + itemName + " ×" + I2S(dropped) + " 掉在脚下")
+    elseif failed > 0 then
+        call IB_Message(p, "无法创建物品：" + itemName)
     endif
     set u = null
 endfunction"""

@@ -197,7 +197,7 @@ def render_quick_start_body() -> str:
 
 <div class="steps">
   <article class="step-card"><span>01</span><div><h2>选择源文件</h2><p>选择 <code>.w3n</code> 战役、<code>.w3x/.w3m</code> 单图，或一个包含多张地图的文件夹。选择后工具会自动识别脚本类型并开始预检查。</p></div></article>
-  <article class="step-card"><span>02</span><div><h2>确认成品路径</h2><p>单图填写目标文件，战役填写目标路径；批量源文件夹使用 ALAS-output 目录。需要替换旧成品时勾选“允许归档替换同名成品”。</p></div></article>
+  <article class="step-card"><span>02</span><div><h2>确认成品路径</h2><p>单图填写目标文件，战役填写目标路径；批量源文件夹使用 ALAS-output 目录。同名成品存在时会自动归档旧成品后继续生成。</p></div></article>
   <article class="step-card"><span>03</span><div><h2>等待预检查结果</h2><p>只有预检查通过的功能才能勾选。若目标客户端、脚本类型或旧版 map-info 不符合条件，对应选项会保持禁用。</p></div></article>
   <article class="step-card"><span>04</span><div><h2>按依赖组合功能</h2><p>新背包是天赋栏的基础；通用天赋需要新背包与天赋栏；神器契约属于通用天赋的一种方案。装备、掉落和工程模块按源文件能力补充。</p></div></article>
   <article class="step-card"><span>05</span><div><h2>开始构建并查看日志</h2><p>点击“开始构建”。日志区会显示阶段、对象合并、脚本注入和校验结果。构建期间不要重复点击；需要中止时使用“停止”。</p></div></article>

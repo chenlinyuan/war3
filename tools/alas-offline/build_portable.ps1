@@ -5,6 +5,21 @@ param(
 $ErrorActionPreference = "Stop"
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = (Resolve-Path (Join-Path $AppDir "..\..")).Path
+$BuildTime = Get-Date -Format "yyyy-MM-dd HH:mm"
+$BuildDate = $BuildTime.Substring(0, 10)
+$VersionFile = Join-Path $AppDir "version.py"
+$VersionSource = [IO.File]::ReadAllText(
+    $VersionFile,
+    [Text.Encoding]::UTF8
+)
+$VersionMatch = [regex]::Match(
+    $VersionSource,
+    '(?m)^APP_VERSION\s*=\s*"([^"]+)"'
+)
+if (-not $VersionMatch.Success) {
+    throw "APP_VERSION was not found in $VersionFile"
+}
+$AppVersion = $VersionMatch.Groups[1].Value
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 $Requirements = Join-Path $AppDir "requirements.txt"
 if (-not (Test-Path -LiteralPath $Python)) {
@@ -41,6 +56,20 @@ $EncyclopediaIndex = Join-Path $EncyclopediaSource "index.html"
 if (-not (Test-Path -LiteralPath $EncyclopediaIndex -PathType Leaf)) {
     throw "Required encyclopedia page not found: $EncyclopediaIndex"
 }
+
+$VersionText = @(
+    "APP_VERSION = `"$AppVersion`""
+    "BUILD_DATE = `"$BuildDate`""
+    "BUILD_TIME = `"$BuildTime`""
+) -join "`n"
+[IO.File]::WriteAllText(
+    $VersionFile,
+    $VersionText + "`n",
+    (New-Object System.Text.UTF8Encoding($false))
+)
+Write-Host (
+    "Version: " + $AppVersion + "; Build time: " + $BuildTime
+)
 
 $PyArgs = @(
     "-m", "PyInstaller",

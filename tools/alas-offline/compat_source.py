@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -10,12 +11,16 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parents[1]
 INJECTOR = ROOT / "tools" / "war3map-injector"
+DOCTOR = ROOT / "tools" / "_devos-map-doctor" / "devos-map-doctor-main"
 sys.path.insert(0, str(INJECTOR))
+sys.path.insert(0, str(DOCTOR))
 
 import mpq_patch as MPQ  # noqa: E402
 import war3mpq as W  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
 import chapter_file_recovery as CHAPTER_FILES  # noqa: E402
+from doctor.data import slk_patch as SLK_PATCH  # noqa: E402
+from doctor.data import objects as OBJECTS  # noqa: E402
 
 
 LEGACY_DECLARATIONS = (
@@ -47,6 +52,85 @@ def remove_unused_legacy_functions(script: bytes) -> tuple[bytes, list[str], lis
     return script, removed, skipped
 
 
+def prepare_slk_file_column_patch(
+    archive: W.MPQArchive,
+    recovered: dict[str, bytes],
+) -> tuple[dict[str, bytes], dict[str, int]]:
+    names = list(archive.files()) + list(recovered)
+    if not SLK_PATCH.is_slk_map(names):
+        return {}, {}
+
+    def read(name: str) -> bytes:
+        if name in recovered:
+            return recovered[name]
+        return archive.read_file(name) or b""
+
+    files = SLK_PATCH.table_files(names, read)
+    changed, report = SLK_PATCH.patch(
+        files,
+        only=("file_column",),
+    )
+    return changed, dict(report.get("file_column") or {})
+
+
+def repair_w3a_object_count(
+    data: bytes,
+) -> tuple[bytes, tuple[int, int] | None]:
+    try:
+        OBJECTS.read_objects_bytes(
+            data,
+            True,
+            fname="war3map.w3a",
+            with_end=False,
+        )
+        return data, None
+    except OBJECTS.ObjectError:
+        pass
+    if len(data) < 8:
+        return data, None
+    declared = struct.unpack_from("<I", data, 4)[0]
+    minimum = max(0, declared - 64)
+    for actual in range(declared - 1, minimum - 1, -1):
+        candidate = bytearray(data)
+        struct.pack_into("<I", candidate, 4, actual)
+        candidate_bytes = bytes(candidate)
+        try:
+            _version, _objects, consumed = OBJECTS.read_objects_bytes(
+                candidate_bytes,
+                True,
+                fname="war3map.w3a",
+                with_end=False,
+            )
+        except OBJECTS.ObjectError:
+            continue
+        if consumed == len(candidate_bytes):
+            return candidate_bytes, (declared, actual)
+    return data, None
+
+
+def prepare_object_count_patch(
+    archive: W.MPQArchive,
+    recovered: dict[str, bytes],
+) -> tuple[dict[str, bytes], tuple[int, int] | None]:
+    name = next(
+        (
+            item
+            for item in list(archive.files()) + list(recovered)
+            if item.casefold() == "war3map.w3a"
+        ),
+        None,
+    )
+    if name is None:
+        return {}, None
+    data = recovered.get(name)
+    if data is None:
+        data = archive.read_file(name) or b""
+    repaired, counts = repair_w3a_object_count(data)
+    if counts is None:
+        return {}, None
+    return {name: repaired}, counts
+
+
 def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
     work.mkdir(parents=True, exist_ok=True)
     source_kind = (
@@ -56,6 +140,14 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
         archive = W.MPQArchive(str(source))
         try:
             recovered = CHAPTER_FILES.recover_standard_files(archive)
+            slk_changes, slk_report = prepare_slk_file_column_patch(
+                archive,
+                recovered,
+            )
+            object_changes, object_count = prepare_object_count_patch(
+                archive,
+                recovered,
+            )
             script_internal, script, script_type = (
                 CHAPTER_FILES.read_script(archive, recovered)
             )
@@ -69,6 +161,8 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
             )
         chosen = source
         patches = dict(recovered)
+        patches.update(slk_changes)
+        patches.update(object_changes)
         if removed:
             patches[script_internal] = updated
         if patches:
@@ -97,6 +191,8 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
                 "map": source.name,
                 "script_internal": script_internal,
                 "recovered": sorted(recovered),
+                "slk_file_column": slk_report,
+                "w3a_object_count": object_count,
                 "removed": removed,
                 "skipped": skipped,
             }],
@@ -129,6 +225,14 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
         chapter = W.MPQArchive(str(chapter_source))
         try:
             recovered = CHAPTER_FILES.recover_standard_files(chapter)
+            slk_changes, slk_report = prepare_slk_file_column_patch(
+                chapter,
+                recovered,
+            )
+            object_changes, object_count = prepare_object_count_patch(
+                chapter,
+                recovered,
+            )
             script_internal, script, script_type = (
                 CHAPTER_FILES.read_script(chapter, recovered)
             )
@@ -141,6 +245,8 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
                 script
             )
         patches = dict(recovered)
+        patches.update(slk_changes)
+        patches.update(object_changes)
         if removed:
             patches[script_internal] = updated
         if not patches:
@@ -171,6 +277,8 @@ def prepare(source: Path, work: Path, output: Path, report_path: Path) -> Path:
             "chapter": name,
             "script_internal": script_internal,
             "recovered": sorted(recovered),
+            "slk_file_column": slk_report,
+            "w3a_object_count": object_count,
             "removed": removed,
             "skipped": skipped,
         })

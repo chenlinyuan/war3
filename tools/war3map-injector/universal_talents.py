@@ -18,6 +18,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(DOCTOR))
 
 import build_losttemple_talent_tree as TALENT  # noqa: E402
+import generated_ids as GENERATED  # noqa: E402
 import synthesis as SYNTHESIS  # noqa: E402
 import war3mpq as W  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
@@ -60,6 +61,7 @@ class TalentBundle:
     chapter_scripts: dict[str, Path]
     unit_object: Path | None = None
     workshop_id_map: dict[str, str] | None = None
+    generated_id_map: dict[str, str] | None = None
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE
     agility_backpack_base_id: str = TALENT.AGILITY_BACKPACK_ID_BASE
 
@@ -381,6 +383,16 @@ def _choose_agility_backpack_base_id(existing: set[str]) -> str:
     raise ValueError(
         "universal talents require 64 free agile backpack IDs"
     )
+
+
+def _generated_id_mapping(
+    collisions: set[str] | list[str],
+    blocked: set[str],
+    dynamic_ids: bool,
+) -> dict[str, str]:
+    if not dynamic_ids:
+        return {}
+    return GENERATED.allocate_ids(collisions, blocked)
 
 
 def choose_agility_backpack_base_id(source: Path) -> str:
@@ -1140,6 +1152,7 @@ def prepare_bundle(
     agility_talent_tree: bool | None = None,
     warglaive_talent_sync: bool | None = None,
     agility_backpack_base_id: str | None = None,
+    dynamic_ids: bool = True,
 ) -> TalentBundle:
     if talent_tree not in TALENT_TREE_CHOICES:
         raise ValueError(
@@ -1273,11 +1286,11 @@ def prepare_bundle(
     collisions = sorted(
         mapped_generated & existing
     )
-    if collisions:
-        raise ValueError(
-            "universal talents require free generated object IDs; "
-            "source already uses: " + ", ".join(collisions[:16])
-        )
+    generated_id_map = _generated_id_mapping(
+        collisions,
+        set(existing) | mapped_generated | set(workshop_id_map.values()),
+        dynamic_ids,
+    )
 
     ability_object = work / "talent.w3a"
     item_object = work / "talent.w3t"
@@ -1315,6 +1328,11 @@ def prepare_bundle(
                 path,
                 ext,
                 workshop_id_map,
+            )
+            GENERATED.remap_object_file(
+                path,
+                ext,
+                generated_id_map,
             )
     unique_levels = sorted(set(levels.values()))
     scripts = {
@@ -1356,6 +1374,15 @@ def prepare_bundle(
             )
             for index, chapter in enumerate(expected_chapters, 1)
         }
+    if generated_id_map:
+        for script_dir in {
+            *scripts.values(),
+            *chapter_scripts.values(),
+        }:
+            GENERATED.remap_script_tree(
+                script_dir,
+                generated_id_map,
+            )
     return TalentBundle(
         ability_object=ability_object,
         item_object=item_object,
@@ -1373,6 +1400,7 @@ def prepare_bundle(
         chapter_scripts=chapter_scripts,
         unit_object=unit_object,
         workshop_id_map=workshop_id_map,
+        generated_id_map=generated_id_map,
         backpack_base_id=backpack_base_id,
         agility_backpack_base_id=agility_backpack_base_id,
     )
@@ -1576,6 +1604,7 @@ def _verify_script(
         "TT_HideSelectedTalentAbilities",
         "TT_IsAwarded",
         "TT_CampaignNormalizeUnitForStore",
+        "TT_CampaignCaptureTalentForStore",
         "TT_CampaignStoreTalentSnapshot",
         "TT_CampaignRestoreTalentSnapshot",
         "TT_OnTalentUiRebuildTimer",
@@ -1604,6 +1633,7 @@ def _verify_script(
         "CAMPAIGN_EXPECTED_CHECK",
         "CAMPAIGN_STORE_ITEM",
         "CAMPAIGN_NATIVE_NORMALIZE",
+        "CAMPAIGN_PRESTORE_TALENT_CAPTURED",
         "CAMPAIGN_TALENT_SNAPSHOT_STORE",
         "CAMPAIGN_TALENT_SNAPSHOT_RESTORE",
         "CAMPAIGN_TALENT_SNAPSHOT_MISSING",
@@ -1909,6 +1939,7 @@ def _verify_archive(
     talent_tree: str,
     item_synthesis: bool = False,
     workshop_id_map: dict[str, str] | None = None,
+    generated_id_map: dict[str, str] | None = None,
     backpack_base_id: str = TALENT.BACKPACK_ID_BASE,
     tree_switch_commands: bool = False,
     agility_talent_tree: bool | None = None,
@@ -1956,6 +1987,13 @@ def _verify_archive(
     items = _entries(item_data, False)
     buffs = _entries(buff_data, False)
     workshop_map = workshop_id_map or {}
+    generated_map = generated_id_map or {}
+    for old, new in generated_map.items():
+        for table in (abilities, items, buffs):
+            # Keep verification on the generated object's remapped entry.
+            # Source maps such as DotA can already own the original ID.
+            if new in table:
+                table[old] = table[new]
 
     def workshop_id(ident: str) -> str:
         return workshop_map.get(ident, ident)
@@ -2250,7 +2288,7 @@ def _verify_archive(
                 )
             for tier in range(TALENT.TIER_COUNT):
                 expected = ",".join(
-                    TALENT.agility_node_id(tier, choice)
+                    TALENT.agility_tier_node_id(tier, choice)
                     for choice in range(
                         TALENT.CHOICES_PER_TIER
                     )
@@ -2567,7 +2605,7 @@ def _verify_archive(
                     )
                 for tier in range(TALENT.TIER_COUNT):
                     expected = ",".join(
-                        TALENT.agility_node_id(tier, choice)
+                        TALENT.agility_tier_node_id(tier, choice)
                         for choice in range(TALENT.CHOICES_PER_TIER)
                     )
                     if agility_master.get(("aabi", tier + 1)) != expected:
@@ -2602,7 +2640,13 @@ def _verify_archive(
     )
 
 
-def verify_bundle(output: Path, bundle: TalentBundle) -> None:
+def verify_bundle(
+    output: Path,
+    bundle: TalentBundle,
+    additional_id_map: dict[str, str] | None = None,
+) -> None:
+    verification_map = dict(bundle.generated_id_map or {})
+    verification_map.update(additional_id_map or {})
     if output.suffix.lower() == ".w3n":
         outer = W.MPQArchive(str(output))
         try:
@@ -2637,6 +2681,7 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
                         bundle.talent_tree,
                         bundle.item_synthesis,
                         bundle.workshop_id_map,
+                        verification_map,
                         bundle.backpack_base_id,
                         bundle.tree_switch_commands,
                         bundle.agility_talent_tree,
@@ -2658,6 +2703,7 @@ def verify_bundle(output: Path, bundle: TalentBundle) -> None:
         bundle.talent_tree,
         bundle.item_synthesis,
         bundle.workshop_id_map,
+        verification_map,
         bundle.backpack_base_id,
         bundle.tree_switch_commands,
         bundle.agility_talent_tree,

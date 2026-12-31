@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import war3mpq as W  # noqa: E402
+import generated_ids as GENERATED  # noqa: E402
 import inject_all as IA  # noqa: E402  (复用 entry_points / 默认脚本目录)
 import inject_script_manual as ISM  # noqa: E402
 import mpq_patch as MP  # noqa: E402
@@ -49,10 +50,20 @@ def find_script(archive):
     return candidates[0], b""
 
 
-def assemble(orig_script, script_dirs):
+def assemble(orig_script, script_dirs, id_map=None):
     gj = b"\n\n".join(open(os.path.join(d, "g.j"), "rb").read() for d in script_dirs)
     fj = b"\n\n".join(open(os.path.join(d, "f.j"), "rb").read() for d in script_dirs)
     mj = b"\n\n".join(open(os.path.join(d, "m.j"), "rb").read() for d in script_dirs)
+    if id_map:
+        def remap(data):
+            text = data.decode("latin-1")
+            return GENERATED.remap_script_text(
+                text,
+                id_map,
+            ).encode("latin-1")
+        gj = remap(gj)
+        fj = remap(fj)
+        mj = remap(mj)
     return ISM.build_script(orig_script, gj, fj, mj)
 
 
@@ -146,6 +157,7 @@ def main():
     ap.add_argument("--no-verify", action="store_true")
     ap.add_argument("--skip-clash-check", action="store_true")
     ap.add_argument("--script-internal")
+    ap.add_argument("--id-map", type=Path, default=None)
     args = ap.parse_args()
 
     map_path = os.path.abspath(args.map)
@@ -211,7 +223,12 @@ def main():
             import port_wings as P
             print("   重名检查:")
             P.check_script_clash(map_path, script_dirs)
-        new = assemble(orig, script_dirs)
+        id_map = (
+            json.loads(args.id_map.read_text(encoding="utf-8"))
+            if args.id_map is not None
+            else {}
+        )
+        new = assemble(orig, script_dirs, id_map=id_map)
         bad = check_entry_points(new, script_dirs)
         if bad:
             raise SystemExit("脚本入口没就位: %s" % ", ".join(bad))

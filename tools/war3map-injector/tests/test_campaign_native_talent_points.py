@@ -120,6 +120,34 @@ class CampaignTalentBalanceTests(unittest.TestCase):
             restore_body,
         )
 
+    def test_prestore_capture_refreshes_balance_without_mutating_unit(
+        self,
+    ) -> None:
+        script = SCRIPT.read_text(encoding="utf-8")
+        start = script.index(
+            "function TT_CampaignCaptureTalentForStore takes"
+        )
+        end = script.index("endfunction", start)
+        body = script[start:end]
+
+        self.assertIn("TT_RegisterHeroCore(u, true)", body)
+        self.assertIn("TT_ReadTierChoice(u, tier)", body)
+        self.assertIn("TT_SyncAwardedFromMarkers(u)", body)
+        self.assertIn("TT_SelectedTierCount(u)", body)
+        self.assertIn("set TT_UNSPENT_POINTS[heroIndex] = unspent", body)
+        self.assertIn(
+            "event=CAMPAIGN_PRESTORE_TALENT_CAPTURED",
+            body,
+        )
+        for forbidden in (
+            "UnitAddAbility(",
+            "UnitRemoveAbility(",
+            "BlzUnitHideAbility(",
+            "TT_PreserveTalentNodes(",
+            "TT_HideSelectedTalentAbilities(",
+        ):
+            self.assertNotIn(forbidden, body)
+
     def test_talent_runtime_never_modifies_skill_points(self) -> None:
         script = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("UnitModifySkillPoints", script)

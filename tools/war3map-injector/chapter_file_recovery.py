@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import sys
 from pathlib import Path
@@ -137,10 +138,9 @@ def _looks_like_jass(payload: bytes) -> bool:
 
 def _looks_like_lua(payload: bytes) -> bool:
     head = payload[:4096].lstrip()
-    return (
-        head.startswith(b"--")
-        or head.startswith(b"function main")
-    ) and b"function main" in payload
+    if head.startswith(b"--"):
+        return b"function main" in payload
+    return re.match(rb"function\s+main\s*\(", head) is not None
 
 
 def _looks_like_w3i(payload: bytes) -> bool:

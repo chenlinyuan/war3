@@ -32,7 +32,7 @@ from offline_core import (
     profile_cache_fallback,
     suggested_output_name,
 )
-from version import APP_VERSION, BUILD_DATE
+from version import APP_VERSION, BUILD_TIME
 
 
 EQUIPMENT_MODE_ITEM_LABEL = "item（装备栏技能，默认）"
@@ -526,13 +526,19 @@ def save_repair_summary(repair) -> str:
 
 def run_cli(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        description=f"ALAS 离线改图工具 {APP_VERSION}"
+        description=(
+            f"ALAS 离线改图工具 {APP_VERSION}"
+            f"（打包时间 {BUILD_TIME}）"
+        )
     )
     parser.add_argument("--cli", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--version",
         action="version",
-        version=f"ALAS 离线改图工具 {APP_VERSION} ({BUILD_DATE})",
+        version=(
+            f"ALAS 离线改图工具 {APP_VERSION}"
+            f"｜打包时间 {BUILD_TIME}"
+        ),
     )
     parser.add_argument(
         "--target-client",
@@ -542,7 +548,12 @@ def run_cli(argv: list[str]) -> int:
     )
     parser.add_argument("--source", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        default=True,
+        help=argparse.SUPPRESS,
+    )
     doctor_group = parser.add_mutually_exclusive_group()
     doctor_group.add_argument(
         "--doctor",
@@ -856,7 +867,10 @@ class OfflineApp:
         self.cancel_event = threading.Event()
         self.preflight_info = None
 
-        root.title(f"ALAS 离线改图工具 {APP_VERSION}")
+        root.title(
+            f"ALAS 离线改图工具 {APP_VERSION}"
+            f"｜打包时间 {BUILD_TIME}"
+        )
         root.geometry("980x820")
         root.minsize(820, 680)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -890,7 +904,10 @@ class OfflineApp:
         )
         ttk.Label(
             frame,
-            text=f"版本 {APP_VERSION}（{BUILD_DATE}）",
+            text=(
+                f"版本 {APP_VERSION}"
+                f"｜打包时间 {BUILD_TIME}"
+            ),
             font=("Microsoft YaHei UI", 10, "bold"),
             foreground="#666666",
         ).grid(row=0, column=3, sticky="e")
@@ -953,7 +970,7 @@ class OfflineApp:
         self.target_hint_var = tk.StringVar(
             value="重制版模式：注入完整 ALAS 装备系统，并使用 3.0 物品目录。"
         )
-        self.overwrite_var = tk.BooleanVar(value=False)
+        self.overwrite_var = tk.BooleanVar(value=True)
         self.doctor_var = tk.BooleanVar(value=False)
         self.compact_var = tk.BooleanVar(value=True)
         self.deep_compact_var = tk.BooleanVar(value=False)
@@ -1001,7 +1018,7 @@ class OfflineApp:
             value=TALENT_TREE_LABELS[TALENT_TREE_DEFAULT]
         )
         self.melee_hero_talents_var = tk.BooleanVar(value=False)
-        self.agility_talent_tree_var = tk.BooleanVar(value=False)
+        self.agility_talent_tree_var = tk.BooleanVar(value=True)
         self.universal_talents_hint_var = tk.StringVar(
             value="通用天赋树：请先预检 JASS/Lua 地图或战役。"
         )
@@ -1086,11 +1103,6 @@ class OfflineApp:
             text="可选；留空自动查找。也可选择 _retail_ 或游戏 EXE。",
             foreground="#666666",
         ).pack(side="left", padx=(10, 0))
-        ttk.Checkbutton(
-            row1,
-            text="允许归档替换同名成品",
-            variable=self.overwrite_var,
-        ).pack(side="left")
         ttk.Checkbutton(
             row1,
             text="执行 Map Doctor 深度检查（可选）",
@@ -1662,6 +1674,11 @@ class OfflineApp:
             self.new_backpack_stats_var.set(True)
             self.new_backpack_equipment_var.set(True)
             self.new_backpack_talents_var.set(True)
+            agility_var = getattr(
+                self, "agility_talent_tree_var", None
+            )
+            if agility_var is not None:
+                agility_var.set(True)
         else:
             self.melee_hero_talents_var.set(False)
             agility_var = getattr(
@@ -1929,11 +1946,6 @@ class OfflineApp:
         )
         if not supported:
             self.universal_talents_var.set(False)
-            agility_var = getattr(
-                self, "agility_talent_tree_var", None
-            )
-            if agility_var is not None:
-                agility_var.set(False)
         self.universal_talents_check.configure(
             state="normal" if supported else "disabled"
         )
@@ -1955,11 +1967,6 @@ class OfflineApp:
                 )
         if not melee_supported:
             self.melee_hero_talents_var.set(False)
-            agility_var = getattr(
-                self, "agility_talent_tree_var", None
-            )
-            if agility_var is not None:
-                agility_var.set(False)
         self.melee_hero_talents_check.configure(
             state="normal" if melee_supported else "disabled"
         )
@@ -2872,7 +2879,10 @@ def run_gui() -> int:
 
 def main() -> int:
     if "--version" in sys.argv[1:]:
-        print(f"ALAS 离线改图工具 {APP_VERSION} ({BUILD_DATE})")
+        print(
+            f"ALAS 离线改图工具 {APP_VERSION}"
+            f"｜打包时间 {BUILD_TIME}"
+        )
         return 0
     if "--cli" in sys.argv[1:]:
         return run_cli(sys.argv[1:])

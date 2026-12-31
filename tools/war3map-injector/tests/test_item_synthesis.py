@@ -922,7 +922,7 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         self.assertIn('"w3q"', map_script)
         self.assertIn(
             "ITEM.build_tables(\n        work,\n        source,\n"
-            "        wing_sources,\n        browser_sources,",
+            "        wing_sources,\n        mapped_browser_sources,",
             map_script,
         )
         offline_core = (

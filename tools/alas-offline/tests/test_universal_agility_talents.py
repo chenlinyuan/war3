@@ -41,6 +41,21 @@ class UniversalAgilityToolOptionTests(unittest.TestCase):
         self.assertIn("agility_talent_tree_var", source)
         self.assertIn("agility_talent_tree=args.agility_talents", source)
 
+    def test_gui_agility_option_defaults_to_checked(self) -> None:
+        source = (APP / "alas_offline.py").read_text(encoding="utf-8")
+        self.assertIn(
+            "self.agility_talent_tree_var = "
+            "tk.BooleanVar(value=True)",
+            source,
+        )
+        toggle_start = source.index("def on_talent_toggle(self)")
+        toggle_end = source.index(
+            "def on_talent_panel_toggle(self)",
+            toggle_start,
+        )
+        toggle = source[toggle_start:toggle_end]
+        self.assertIn("agility_var.set(True)", toggle)
+
 
 if __name__ == "__main__":
     unittest.main()

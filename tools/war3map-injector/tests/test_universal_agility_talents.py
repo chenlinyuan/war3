@@ -67,7 +67,8 @@ class UniversalAgilityTalentTests(unittest.TestCase):
                 )
                 self.assertIn(
                     "if TT_AGILITY_TALENT_TREE and "
-                    "TT_AGILITY_TALENT_DEFAULT then",
+                    "TT_AGILITY_TALENT_DEFAULT and "
+                    "TT_IsAgilityPrimaryAttribute(u) then",
                     runtime,
                 )
                 self.assertIn(
@@ -84,6 +85,77 @@ class UniversalAgilityTalentTests(unittest.TestCase):
             self.assertIn("QX00", abilities)
             self.assertIn("T618", abilities)
             self.assertIn("T637", abilities)
+
+    def test_default_agility_tree_uses_the_hero_primary_attribute(
+        self,
+    ) -> None:
+        runtime = (ROOT / "scripts" / "talent-test" / "f.j").read_text(
+            encoding="utf-8"
+        )
+        helper_start = runtime.index(
+            "function TT_IsAgilityPrimaryAttribute takes unit u "
+            "returns boolean"
+        )
+        helper_end = runtime.index("endfunction", helper_start)
+        helper = runtime[helper_start:helper_end]
+        self.assertIn(
+            "BlzGetUnitIntegerField(u, "
+            "ConvertUnitIntegerField('upra')) == 3",
+            helper,
+        )
+        common = (
+            ROOT
+            / "tools"
+            / "_devos-map-doctor"
+            / "devos-map-doctor-main"
+            / "doctor"
+            / "ref"
+            / "3.0"
+            / "common.j"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "HERO_ATTRIBUTE_STR              = "
+            "ConvertHeroAttribute(1)",
+            common,
+        )
+        self.assertIn(
+            "HERO_ATTRIBUTE_INT              = "
+            "ConvertHeroAttribute(2)",
+            common,
+        )
+        self.assertIn(
+            "HERO_ATTRIBUTE_AGI              = "
+            "ConvertHeroAttribute(3)",
+            common,
+        )
+        self.assertIn(
+            "call TT_SyncTalentPassive(u, 'T251', "
+            "focused and primary == 3)",
+            runtime,
+        )
+        self.assertIn(
+            "call TT_SyncTalentPassive(u, 'T252', "
+            "focused and primary == 2)",
+            runtime,
+        )
+        self.assertIn(
+            "elseif primary == 3 then\n"
+            "        return 'I108'\n"
+            "    elseif primary == 2 then\n"
+            "        return 'I107'",
+            runtime,
+        )
+        tree_start = runtime.index(
+            "function TT_UnitTalentTree takes"
+        )
+        tree_end = runtime.index("endfunction", tree_start)
+        tree = runtime[tree_start:tree_end]
+        self.assertIn(
+            "TT_AGILITY_TALENT_TREE and "
+            "TT_AGILITY_TALENT_DEFAULT and "
+            "TT_IsAgilityPrimaryAttribute(u)",
+            tree,
+        )
 
     def test_agility_bags_provide_native_tree_variants(self) -> None:
         entries = {

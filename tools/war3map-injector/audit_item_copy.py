@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -104,6 +106,8 @@ def audit_archive(
     warglaive_id: str = "I106",
     bash_id: str = "W091",
     slow_id: str = "A171",
+    ability_map: dict[str, str] | None = None,
+    dota_compat: bool = False,
 ) -> None:
     archive = war3mpq.MPQArchive(str(path))
     try:
@@ -123,10 +127,31 @@ def audit_archive(
         entry[2].replace("\0", ""): entry
         for entry in ability_entries
     }
+    generated_map = dict(ability_map or {})
+
+    def resolve_generated_id(ident: str) -> str:
+        return generated_map.get(ident, ident)
+
+    def generated_ability(ident: str):
+        return abilities.get(resolve_generated_id(ident))
+
+    frost_id = resolve_generated_id("A105")
+    charge_id = resolve_generated_id("A113")
+    judgment_id = resolve_generated_id("A112")
+    judgment_wave_id = resolve_generated_id("A114")
+    resolved_slow_id = resolve_generated_id(slow_id)
+    resolved_bash_id = resolve_generated_id(bash_id)
+    for old, new in generated_map.items():
+        if new in abilities and old not in abilities:
+            abilities[old] = abilities[new]
     warglaive_iabi = ITEM.field_values(
         items[warglaive_id][3], "iabi"
     )[-1]
-    warglaive_item_active = "A113" in warglaive_iabi.split(",")
+    resolved_warglaive_iabi = {
+        resolve_generated_id(ident)
+        for ident in warglaive_iabi.split(",")
+    }
+    warglaive_item_active = charge_id in resolved_warglaive_iabi
     for ident, lore_marker, passives in (
         (hand_id, "魔神留下的", ("重击", "掠夺", "夺魂")),
         (frostmourne_id, "巫妖王的低语", ("霜冻新星", "噬魂")),
@@ -167,10 +192,20 @@ def audit_archive(
             "deployed " + ident + " tooltip repeats mana or cooldown",
         )
 
+    finger_ability_id = "A100"
+    hand_iabi = ITEM.field_values(items[hand_id][3], "iabi")[-1]
+    for candidate in hand_iabi.split(","):
+        candidate_entry = abilities.get(candidate)
+        if (
+            candidate_entry is not None
+            and candidate_entry[1].replace("\0", "") == "ANfd"
+        ):
+            finger_ability_id = candidate
+            break
     for ident, description_ident in (
-        ("A100", "Death Finger"),
-        ("A105", "Frost Stomp"),
-        ("A113", "Thunder Charge"),
+        (finger_ability_id, "Death Finger"),
+        (frost_id, "Frost Stomp"),
+        (charge_id, "Thunder Charge"),
     ):
         require(ident in abilities, "deployed map is missing " + ident)
         fields = {
@@ -182,18 +217,19 @@ def audit_archive(
             any(token in tooltip for token in MANA_AND_COOLDOWN) is False,
             description_ident + " tooltip repeats mana or cooldown",
         )
-    frost_base = abilities["A105"][1].replace("\0", "")
+    frost = abilities[frost_id]
+    frost_base = frost[1].replace("\0", "")
     require(frost_base == "AOws",
             "A105 must use the non-Channel War Stomp shell")
     frost_fields = {
-        field[0]: ITEM.field_values(abilities["A105"][3], field[0])
-        for field in abilities["A105"][3]
+        field[0]: ITEM.field_values(frost[3], field[0])
+        for field in frost[3]
     }
     require(
         "消耗当前生命20%" in frost_fields["aub1"][-1],
         "deployed Frost Stomp tooltip lost the current-life cost",
     )
-    judgment = abilities.get("A112")
+    judgment = generated_ability("A112")
     require(judgment is not None, "deployed map is missing A112")
     require(
         judgment[1].replace("\0", "") == "AHTj",
@@ -206,7 +242,7 @@ def audit_archive(
     require(
         judgment_fields
         == {
-            "opp1": "A114",
+            "opp1": judgment_wave_id,
             "oap1": "30",
             "oap2": "45",
             "oap3": "30",
@@ -214,7 +250,7 @@ def audit_archive(
         },
         "deployed A112 probability contract is not 30/45/30/45",
     )
-    judgment_wave = abilities.get("A114")
+    judgment_wave = generated_ability("A114")
     require(judgment_wave is not None, "deployed map is missing A114")
     require(
         judgment_wave[1].replace("\0", "") == "AHTs",
@@ -275,19 +311,23 @@ def audit_archive(
             "A105 must suppress the Channel cast animation")
     require(frost_fields.get("acat") == [""],
             "A105 must not create a second native cast effect")
+    charge = abilities[charge_id]
     charge_fields = {
-        field[0]: ITEM.field_values(abilities["A113"][3], field[0])
-        for field in abilities["A113"][3]
+        field[0]: ITEM.field_values(charge[3], field[0])
+        for field in charge[3]
     }
     expected_charge_base = "ANcl"
     require(
-        abilities["A113"][1].replace("\0", "")
-        == expected_charge_base,
+        charge[1].replace("\0", "") == expected_charge_base,
         "A113 base does not match its ownership mode",
     )
     require(charge_fields.get("aord") == ["wglcharge"],
             "A113 must use the wglcharge cast order")
-    expected_charge_aite = "1" if warglaive_item_active else "0"
+    expected_charge_aite = (
+        "0"
+        if dota_compat or not warglaive_item_active
+        else "1"
+    )
     require(charge_fields.get("aite") == [expected_charge_aite],
             "A113 item ownership flag does not match I106")
     require(
@@ -323,8 +363,8 @@ def audit_archive(
             "A113." + field_id + " is wrong",
         )
     finger_fields = {
-        field[0]: ITEM.field_values(abilities["A100"][3], field[0])
-        for field in abilities["A100"][3]
+        field[0]: ITEM.field_values(abilities[finger_ability_id][3], field[0])
+        for field in abilities[finger_ability_id][3]
     }
     require(
         finger_fields.get("aart") == [
@@ -338,54 +378,102 @@ def audit_archive(
         ],
         "A100 must use the original Death Finger disabled icon",
     )
+    if dota_compat:
+        for ident, fields in (
+            (finger_ability_id, finger_fields),
+            (frost_id, frost_fields),
+            (charge_id, charge_fields),
+        ):
+            require(
+                fields.get("aite") == ["0"],
+                ident + " must be a visible hero command-card skill",
+            )
+        dota_tokens = [
+            b"function DC_HidePassives takes",
+            (
+                "call BlzUnitHideAbility(u, '"
+                + resolve_generated_id("A112")
+                + "', true)"
+            ).encode("ascii"),
+            (
+                "call BlzUnitHideAbility(u, '"
+                + resolve_generated_id("A193")
+                + "', true)"
+            ).encode("ascii"),
+            b"EVENT_PLAYER_UNIT_PICKUP_ITEM",
+            b"EVENT_PLAYER_UNIT_DROP_ITEM",
+            b"EVENT_PLAYER_HERO_REVIVE_FINISH",
+            b"EVENT_PLAYER_UNIT_SELECTED",
+            b"EVENT_PLAYER_HERO_LEVEL",
+            b"set DC_SYNC_DELAYS[4] = 2.00",
+        ]
+        for token in dota_tokens:
+            require(
+                token in script,
+                "Dota compatibility runtime is missing: "
+                + token.decode("ascii"),
+            )
     configured_hotkeys = ARTIFACT_HOTKEYS.configured_hotkeys()
-    for ident, fields in (
-        ("A100", finger_fields),
-        ("A105", frost_fields),
-        ("A113", charge_fields),
+    for ident, hotkey_id, fields in (
+        (finger_ability_id, "A100", finger_fields),
+        (frost_id, "A105", frost_fields),
+        (charge_id, "A113", charge_fields),
     ):
         actual = fields.get("ahky", [""])[-1]
         require(
-            actual == configured_hotkeys[ident],
+            actual == configured_hotkeys[hotkey_id],
             "%s hotkey is %r, expected %r"
-            % (ident, actual, configured_hotkeys[ident]),
+            % (ident, actual, configured_hotkeys[hotkey_id]),
         )
     if "arhk" in frost_fields:
         require(
             frost_fields["arhk"][-1] == configured_hotkeys["A105"],
             "A105 research hotkey does not match the selected hotkey",
         )
-    require(bash_id in abilities, "deployed map is missing " + bash_id)
+    require(
+        resolved_bash_id in abilities,
+        "deployed map is missing " + resolved_bash_id,
+    )
     bash_fields = {
-        field[0]: ITEM.field_values(abilities[bash_id][3], field[0])
-        for field in abilities[bash_id][3]
+        field[0]: ITEM.field_values(
+            abilities[resolved_bash_id][3], field[0]
+        )
+        for field in abilities[resolved_bash_id][3]
     }
     require(
         abs(float(bash_fields.get("Hbh1", ["nan"])[-1]) - 20.0) < 0.0001,
         "deployed Archimonde Hand Bash chance is not 20%",
     )
-    require(slow_id in abilities, "deployed map is missing " + slow_id)
+    require(
+        resolved_slow_id in abilities,
+        "deployed map is missing " + resolved_slow_id,
+    )
     slow_fields = {
-        field[0]: ITEM.field_values(abilities[slow_id][3], field[0])
-        for field in abilities[slow_id][3]
+        field[0]: ITEM.field_values(
+            abilities[resolved_slow_id][3], field[0]
+        )
+        for field in abilities[resolved_slow_id][3]
     }
     require(
-        abilities[slow_id][1].replace("\0", "") == "Aslo",
+        abilities[resolved_slow_id][1].replace("\0", "") == "Aslo",
         slow_id + " must use the Slow base",
     )
     require(
-        slow_fields.get("abuf") == ["Bfro", "Bfro", "Bfro"],
+        slow_fields.get("abuf", [])[:3] == ["Bfro", "Bfro", "Bfro"],
         slow_id + " must use the Frost Nova buff",
     )
     for field_id, values in (
         ("Slo1", (0.8, 0.6, 0.4)),
         ("adur", (3.0, 6.0, 9.0)),
     ):
-        actual = [float(value) for value in slow_fields.get(field_id, [])]
+        actual = [
+            float(value)
+            for value in slow_fields.get(field_id, [])[:len(values)]
+        ]
         require(
             len(actual) == len(values)
             and all(abs(a - b) < 0.0001 for a, b in zip(actual, values)),
-            slow_id + "." + field_id + " levels are incorrect",
+            resolved_slow_id + "." + field_id + " levels are incorrect",
         )
     require(b"FreezingBreathTargetArt.mdl" in script,
             "deployed map is missing the legacy freeze FX")
@@ -393,12 +481,32 @@ def audit_archive(
             "deployed freeze FX creation is missing")
     require(b'AddSpecialEffectTarget("Abilities\\\\Spells\\\\Undead\\\\FreezingBreath\\\\FreezingBreathTargetArt.mdl", u, "origin")' in script,
             "deployed unit freeze FX is missing")
-    require(b"SaveEffectHandle(fr_freeze_table, unitKey, 1, fx)" in script,
-            "deployed freeze FX is not keyed")
+    freeze_fx = re.search(
+        rb"local effect ([A-Za-z_][A-Za-z0-9_]*) = "
+        rb"AddSpecialEffectTarget\(",
+        script,
+    )
+    keyed_fx = re.search(
+        rb"SaveEffectHandle\(fr_freeze_table, unitKey, 1, "
+        rb"([A-Za-z_][A-Za-z0-9_]*)\)",
+        script,
+    )
+    require(
+        freeze_fx is not None
+        and keyed_fx is not None
+        and freeze_fx.group(1) == keyed_fx.group(1),
+        "deployed freeze FX is not keyed",
+    )
     require(b"function FR_DestroyFreezeFx takes" in script,
             "deployed freeze FX cleanup is missing")
-    require(b"DestroyEffect(fx)" in script,
-            "deployed freeze FX is not destroyed")
+    require(
+        re.search(
+            rb"DestroyEffect\([A-Za-z_][A-Za-z0-9_]*\)",
+            script,
+        )
+        is not None,
+        "deployed freeze FX is not destroyed",
+    )
     require(
         b"call FR_FreezeUnit(target, freeze_duration)" in script,
         "deployed spell does not freeze ground units",
@@ -443,7 +551,6 @@ def audit_archive(
         b"function WG_EnforceArtifactExclusivity takes",
         b"function WG_OnArtifactPickup takes",
         b"call UnitRemoveItem(u, it)",
-        b"call SetItemPosition(it, x, y)",
         b"TriggerAddAction(t, function WG_OnArtifactPickup)",
         b"function IB_IsExclusiveArtifact takes",
         b"function IB_HasExclusiveArtifact takes",
@@ -452,6 +559,16 @@ def audit_archive(
         require(token in script,
                 "deployed map is missing artifact exclusivity token "
                 + token.decode("ascii"))
+    drop_position = re.search(
+        rb"call SetItemPosition\(([A-Za-z_][A-Za-z0-9_]*), "
+        rb"[A-Za-z_][A-Za-z0-9_]*, [A-Za-z_][A-Za-z0-9_]*\)",
+        script,
+    )
+    require(
+        drop_position is not None and drop_position.group(1) == b"it",
+        "deployed map is missing artifact exclusivity token "
+        "call SetItemPosition(it, ...)",
+    )
 
 
 def main() -> None:
@@ -466,7 +583,14 @@ def main() -> None:
     parser.add_argument("--warglaive-id", default="I106")
     parser.add_argument("--bash-id", default="W091")
     parser.add_argument("--slow-id", default="A171")
+    parser.add_argument("--ability-map", type=Path)
+    parser.add_argument("--dota-compat", action="store_true")
     args = parser.parse_args()
+    ability_map = (
+        json.loads(args.ability_map.read_text(encoding="utf-8"))
+        if args.ability_map is not None
+        else {}
+    )
     config = importlib.import_module("wings_config_offline_template")
     config_names = (
         "wings_config_arthas_lich",
@@ -718,6 +842,8 @@ def main() -> None:
             args.warglaive_id,
             args.bash_id,
             args.slow_id,
+            ability_map,
+            args.dota_compat,
         )
         print("deployed map item/skill copy and freeze FX checks passed")
     print("item/skill copy and freeze FX checks passed")

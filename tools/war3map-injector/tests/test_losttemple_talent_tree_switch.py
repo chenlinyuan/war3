@@ -79,6 +79,193 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             globals_text,
         )
 
+    def test_tree_switch_button_is_enabled_by_any_multiple_tree_setup(
+        self,
+    ) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        create = runtime[
+            runtime.index("function TT_CreateTalentTreeSwitchButton takes"):
+            runtime.index("function TT_EligiblePointCount takes")
+        ]
+        self.assertIn(
+            "if not TT_MELEE_HERO_TALENTS and not TT_AGILITY_TALENT_TREE then",
+            create,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            target = TALENT._render_script(
+                Path(temp),
+                10,
+                "B64D",
+                True,
+                TALENT.TALENT_TREE_CLASSIC,
+                tree_switch_commands=False,
+                agility_talent_tree=False,
+            )
+            globals_text = (target / "g.j").read_text(encoding="utf-8")
+        self.assertIn(
+            "boolean TT_MELEE_HERO_TALENTS = true",
+            globals_text,
+        )
+        self.assertIn(
+            "boolean TT_AGILITY_TALENT_TREE = false",
+            globals_text,
+        )
+
+    def test_tree_switch_button_uses_simplebutton_to_avoid_cursor_jump(
+        self,
+    ) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        create = runtime[
+            runtime.index("function TT_CreateTalentTreeSwitchButton takes"):
+            runtime.index("function TT_EligiblePointCount takes")
+        ]
+        self.assertIn(
+            '"SIMPLEBUTTON", "ALASTalentTreeSwitchFrame"',
+            create,
+        )
+        self.assertIn(
+            "BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)",
+            create,
+        )
+        self.assertIn(
+            'BlzCreateFrameByType("SIMPLEBUTTON", '
+            '"ALASTalentTreeSwitchFrame", gameUi, '
+            '"CommandButtonTemplate", 0)',
+            create,
+        )
+        self.assertIn(
+            'BlzCreateFrameByType("TEXT", '
+            '"ALASTalentTreeSwitchLabel", gameUi, "", 0)',
+            create,
+        )
+        self.assertIn(
+            'BlzCreateFrameByType("BACKDROP", '
+            '"ALASTalentTreeSwitchIcon", gameUi, "", 0)',
+            create,
+        )
+        self.assertIn("BlzFrameSetAllPoints(iconFrame, buttonFrame)", create)
+        self.assertNotIn(
+            'BlzCreateFrameByType("GLUEBUTTON"',
+            create,
+        )
+        self.assertNotIn("ScoreScreenTabButtonTemplate", create)
+        self.assertIn(
+            "BlzFrameSetAbsPoint(buttonFrame, FRAMEPOINT_CENTER, 0.135, 0.189)",
+            create,
+        )
+        self.assertIn(
+            "BlzTriggerRegisterFrameEvent(TT_TREE_SWITCH_FRAME_TRIGGER, "
+            "buttonFrame, FRAMEEVENT_CONTROL_CLICK)",
+            create,
+        )
+        self.assertIn("BlzFrameSetAlpha(iconFrame, 80)", create)
+        self.assertNotIn(
+            "BlzFrameSetTexture(buttonFrame,",
+            create,
+        )
+        self.assertIn("BlzFrameSetEnable(buttonFrame, false)", create)
+
+    def test_tree_switch_button_refreshes_from_selection_and_backpacks(
+        self,
+    ) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        selected = runtime[
+            runtime.index(
+                "function TT_SingleSwitchableSelectedHero takes"
+            ):
+            runtime.index("function TT_TreeKindShortName takes")
+        ]
+        refresh = runtime[
+            runtime.index(
+                "function TT_RefreshTalentTreeSwitchButtonForPlayer takes"
+            ):
+            runtime.index("function TT_RefreshTalentTreeSwitchButton takes")
+        ]
+        self.assertIn("call GroupEnumUnitsSelected(selected, p, null)", selected)
+        self.assertIn(
+            "if TT_IsTalentHero(u) then",
+            selected,
+        )
+        self.assertIn("if TT_CanSwitchTalentTree(u) then", selected)
+        self.assertIn("if heroes != 1 or eligible != 1 then", selected)
+        self.assertIn("set found = null", selected)
+        self.assertIn(
+            "call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, true)",
+            refresh,
+        )
+        self.assertIn(
+            "call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, false)",
+            refresh,
+        )
+        self.assertIn(
+            "call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 80)",
+            refresh,
+        )
+        self.assertIn(
+            "call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 255)",
+            refresh,
+        )
+        init_start = runtime.index(
+            "function TT_Init takes nothing returns nothing"
+        )
+        init = runtime[
+            init_start:runtime.index("endfunction", init_start)
+        ]
+        self.assertIn(
+            "EVENT_PLAYER_UNIT_SELECTED)",
+            init,
+        )
+        self.assertIn(
+            "EVENT_PLAYER_UNIT_DESELECTED)",
+            init,
+        )
+
+    def test_tree_switch_button_dialog_filters_targets_and_rechecks_hero(
+        self,
+    ) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        render = runtime[
+            runtime.index("function TT_RenderTalentSwitchDialog takes"):
+            runtime.index("function TT_ClearTalentSwitchDialogState takes")
+        ]
+        self.assertIn("if TT_SWITCH_SINGLE_ONLY[playerId] then", render)
+        self.assertIn("if currentKind != 0", render)
+        self.assertIn("if currentKind != 1", render)
+        self.assertIn("if currentKind != 2", render)
+        self.assertIn(
+            "TT_TreeKindAvailableForUnit(target, 1) then",
+            render,
+        )
+        self.assertIn(
+            "TT_TreeKindAvailableForUnit(target, 2) then",
+            render,
+        )
+        dialog = runtime[
+            runtime.index("function TT_OnTalentSwitchDialog takes"):
+            runtime.index("function TT_ShowTalentSwitchDialog takes")
+        ]
+        self.assertIn(
+            "set selectedHero = TT_SingleSwitchableSelectedHero(p)",
+            dialog,
+        )
+        self.assertIn(
+            "if target == null or selectedHero != target then",
+            dialog,
+        )
+        self.assertIn("call TT_ClearTalentSwitchDialogState(playerId)", dialog)
+        self.assertIn(
+            "call TT_RefreshTalentTreeSwitchButtonForPlayer(p)",
+            dialog,
+        )
+
     def test_active_tree_is_inferred_from_the_single_master_ability(self) -> None:
         runtime = (ROOT / "scripts" / "talent-test" / "f.j").read_text(
             encoding="utf-8"

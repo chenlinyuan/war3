@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Mapping
 
 from PIL import Image, ImageOps
 
@@ -33,11 +34,13 @@ import add_warglaive_lt30 as WGL  # noqa: E402
 import alas_item_rules as ITEM_RULES  # noqa: E402
 import artifact_hotkeys as ARTIFACT_HOTKEYS  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
+import generated_ids as GENERATED  # noqa: E402
 import merge_w3obj as M  # noqa: E402
 import mpq_listfile as LISTFILE  # noqa: E402
 import official_campaign_metadata as OFFICIAL  # noqa: E402
 import port_wings as P  # noqa: E402
 import port_lua_campaign_systems as LUA_PORT  # noqa: E402
+import reforged_ability_slk as ABILITY_SLK  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.data import objects as OBJ  # noqa: E402
@@ -46,6 +49,21 @@ from doctor.models import blpwrite  # noqa: E402
 from doctor.script import lua_ast  # noqa: E402
 
 MARKER = b"-- ALAS_FORSaken_301_ITEM_SKILL_V1\n"
+YDWE_FORMULA_FULL_PICKUP_FIX = b"ALAS_YDWE_FORMULA_FULL_PICKUP_FIX"
+YDWE_FORMULA_CRAFT_FUNCTION_RE = re.compile(
+    rb"(?ms)^(?P<indent>[ \t]*)function[ \t]+"
+    rb"YDWEStringFormula_+CraftItem[ \t]+takes nothing returns nothing"
+    rb"(?P<eol>\r\n|\n|\r)"
+    rb"(?P<body>.*?)"
+    rb"^(?P=indent)endfunction[ \t]*(?P<end_eol>\r\n|\n|\r|$)"
+)
+YDWE_FORMULA_FULL_PICKUP_REMOVE_RE = re.compile(
+    rb"(?m)^(?P<indent>[ \t]*)if[ \t]+b[ \t]*==[ \t]*false[ \t]+then"
+    rb"[ \t]*(?P<eol>\r\n|\n|\r)"
+    rb"(?P=indent)[ \t]+call[ \t]+RemoveItem[ \t]*\([ \t]*article[ \t]*\)"
+    rb"[ \t]*(?://[^\r\n]*)?(?:\r\n|\n|\r)"
+    rb"(?P=indent)endif[ \t]*(?:\r\n|\n|\r|$)"
+)
 DEFAULT_SOURCE = Path(
     r"C:\Users\Administrator\Documents\Warcraft III\Campaigns"
     r"\被遗忘的王国-3.0.1.24371-缓存修复.w3n"
@@ -72,6 +90,66 @@ WING_DIR = ROOT / "scripts" / "wings"
 FR_DIR = ROOT / "scripts" / "frostmourne"
 WGL_DIR = ROOT / "scripts" / "warglaive"
 WING_CONFIG = "wings_config_forsaken_301"
+
+
+def patch_ydwe_formula_full_pickup(
+    script: bytes,
+) -> tuple[bytes, int]:
+    """Keep a formula item on the ground when a full unit cannot acquire it.
+
+    The YDWE StringFormula pickup action appends an off-inventory item to its
+    temporary ingredient list, but then removes that item even when no recipe
+    matched. Only patch a verified CraftItem function, leaving normal recipe
+    cleanup and unrelated RemoveItem calls untouched.
+    """
+    if not script or YDWE_FORMULA_FULL_PICKUP_FIX in script:
+        return script, 0
+
+    pieces: list[bytes] = []
+    position = 0
+    patched = 0
+    for match in YDWE_FORMULA_CRAFT_FUNCTION_RE.finditer(script):
+        body = match.group("body")
+        if YDWE_FORMULA_FULL_PICKUP_FIX in body:
+            continue
+        if not (
+            re.search(rb"\bexitwhen[ \t]+i[ \t]*==[ \t]*6\b", body)
+            and re.search(
+                rb"\bif[ \t]+it[ \t]*==[ \t]*article[ \t]+then\b",
+                body,
+            )
+            and re.search(
+                rb"\bset[ \t]+items\[sum\][ \t]*=[ \t]*article\b",
+                body,
+            )
+        ):
+            continue
+
+        def replace(match_remove: re.Match[bytes]) -> bytes:
+            return (
+                match_remove.group("indent")
+                + b"// "
+                + YDWE_FORMULA_FULL_PICKUP_FIX
+                + b": preserve a formula item that never entered a full inventory"
+                + match_remove.group("eol")
+            )
+
+        updated_body, count = YDWE_FORMULA_FULL_PICKUP_REMOVE_RE.subn(
+            replace,
+            body,
+            count=1,
+        )
+        if not count:
+            continue
+        pieces.append(script[position:match.start("body")])
+        pieces.append(updated_body)
+        position = match.end("body")
+        patched += count
+
+    if not patched:
+        return script, 0
+    pieces.append(script[position:])
+    return b"".join(pieces), patched
 
 WEAPON_ITEM_IDS = {"I105", "I106"}
 WARGLAIVE_ITEM_ABILITIES = "A110,A111,A112"
@@ -146,7 +224,7 @@ WARGLAIVE_ITEM_DESCRIPTION = WGL.ITEM_DESCRIPTION
 WARGLAIVE_CHARGE_DESCRIPTION = WGL.CHARGE_DESCRIPTION
 LOST_TEMPLE_AGILITY_CHARGE_DESCRIPTION = (
     "向目标方向冲锋，对沿途命中的敌人造成伤害并眩晕。|n"
-    "天赋版基础伤害为40+1.5×敏捷，距离为200+6×敏捷，"
+    "基础伤害为40+1.5×敏捷，距离为200+6×敏捷，"
     "最低450、最高1800，冷却20秒、眩晕1.5秒。"
 )
 
@@ -290,7 +368,12 @@ def target_custom_names(archive: W.MPQArchive, ext: str) -> dict[str, str]:
 
 def clean_name(value: str) -> str:
     value = re.sub(r"\|c[0-9a-fA-F]{8}", "", value)
-    value = value.replace("|r", "").replace("\r", " ").replace("\n", " ")
+    value = (
+        value.replace("|r", "")
+        .replace("|n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+    )
     return " ".join(value.split())
 
 
@@ -336,6 +419,115 @@ def casc_item_rows() -> list[tuple[str, str, str]]:
             if len(parts) == 3:
                 rows.append((parts[0], parts[1], parts[2]))
         return rows
+
+
+def _decode_text_file(data: bytes) -> str:
+    for encoding in ("utf-8-sig", "gbk"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("latin-1")
+
+
+def parse_item_name_file(data: bytes) -> dict[str, str]:
+    """Read localized item names from itemstrings/itemfunc style text."""
+    names: dict[str, str] = {}
+    current: str | None = None
+    for raw_line in _decode_text_file(data).splitlines():
+        line = raw_line.strip()
+        match = re.fullmatch(r"\[([0-9A-Za-z]{4})\]", line)
+        if match:
+            current = match.group(1)
+            continue
+        if current and line.casefold().startswith("name="):
+            value = clean_name(line.split("=", 1)[1])
+            if value:
+                names[current] = value
+            current = None
+    return names
+
+
+def _slk_cell_text(raw: str | None) -> str:
+    if not raw:
+        return ""
+    value = raw
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        value = value[1:-1].replace('""', '"')
+    return clean_name(value)
+
+
+def embedded_item_rows(archive) -> list[tuple[str, str]] | None:
+    """Return the authoritative item rows installed by a map, if present.
+
+    A map-local ``units\\itemdata.slk`` replaces the base item table. Rows
+    absent from it are not creatable in game, even when they still exist in
+    the installed Reforged CASC catalog.
+    """
+    data = archive.read_file(r"units\itemdata.slk")
+    if not data:
+        return None
+    table = ABILITY_SLK.parse_sylk(data)
+    names: dict[str, str] = {}
+    for internal in (
+        r"_Locales\zhCN.w3mod\units\itemstrings.txt",
+        r"units\itemstrings.txt",
+        r"_Locales\zhCN.w3mod\units\itemfunc.txt",
+        r"units\itemfunc.txt",
+    ):
+        payload = archive.read_file(internal)
+        if payload:
+            for ident, name in parse_item_name_file(payload).items():
+                names.setdefault(ident, name)
+
+    rows: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for row in table.rows:
+        ident = (row.ident or "").strip()
+        if not re.fullmatch(r"[0-9A-Za-z]{4}", ident) or ident in seen:
+            continue
+        seen.add(ident)
+        name = (
+            names.get(ident)
+            or _slk_cell_text(row.cells.get("comment"))
+            or ident
+        )
+        rows.append((ident, name))
+    return rows
+
+
+def select_base_item_rows(
+    casc_rows: list[tuple[str, str, str]],
+    legacy_rows: list[tuple[str, str, str]],
+    source_tables: list[list[tuple[str, str]] | None],
+    include_casc_for_embedded: bool = False,
+) -> list[tuple[str, str, str]]:
+    """Build the creatable base catalog from all selected source maps."""
+    known_standard_ids = {
+        ident
+        for _flag, ident, _name in (*casc_rows, *legacy_rows)
+    }
+    rows_by_id: dict[str, tuple[str, str, str]] = {}
+    if (
+        not source_tables
+        or include_casc_for_embedded
+        or any(table is None for table in source_tables)
+    ):
+        for flag, ident, name in (*casc_rows, *legacy_rows):
+            rows_by_id.setdefault(
+                ident,
+                (flag, ident, clean_name(name) or ident),
+            )
+    for table in source_tables:
+        if table is None:
+            continue
+        for ident, name in table:
+            flag = "S" if ident in known_standard_ids else "C"
+            rows_by_id.setdefault(
+                ident,
+                (flag, ident, clean_name(name) or ident),
+            )
+    return list(rows_by_id.values())
 
 
 def prepare_wings(work: Path, config: str = WING_CONFIG) -> dict[str, Path]:
@@ -463,6 +655,8 @@ def chapter_uses_item_actives(chapter: Path) -> bool:
 def configure_equipment_ownership(
     object_dir: Path,
     item_active: bool,
+    hand_ids: Mapping[str, object] | None = None,
+    ability_id_map: Mapping[str, str] | None = None,
 ) -> None:
     """Select one skill owner per item, never both."""
     item_path = object_dir / "merged.w3t"
@@ -474,9 +668,21 @@ def configure_equipment_ownership(
         entry[2].replace("\0", "")
         for entry in item_entries
     }
+    hand = dict(hand_ids or {})
+    finger_id = str(hand.get("finger", "A100"))
+    aura_id = str(hand.get("aura", "A101"))
+    speed_id = str(hand.get("speed", "A102"))
+    id_map = dict(ability_id_map or {})
+
+    def resolve_id(ident: str) -> str:
+        return id_map.get(ident, ident)
+
     if item_active:
         item_fields = {
-            "I103": ("A100,A101,A102,W091", "A100"),
+            "I103": (
+                finger_id + "," + aura_id + "," + speed_id + ",W091",
+                finger_id,
+            ),
             "I105": ("A105,A193,A108,A109", "A105"),
             "I106": (
                 "A113," + WARGLAIVE_ITEM_ABILITIES,
@@ -491,7 +697,7 @@ def configure_equipment_ownership(
             })
     else:
         item_fields = {
-            "I103": ("A101,A102,W091", ""),
+            "I103": (aura_id + "," + speed_id + ",W091", ""),
             "I105": ("A108,A109,A193", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
@@ -501,6 +707,15 @@ def configure_equipment_ownership(
                 "I108": ("A183,A184,A185,A18F", ""),
                 "I109": ("A194,A187,A188,A18F", ""),
             })
+    for ident, (abilities, cooldown) in list(item_fields.items()):
+        item_fields[ident] = (
+            ",".join(
+                resolve_id(value)
+                for value in abilities.split(",")
+                if value
+            ),
+            resolve_id(cooldown) if cooldown else "",
+        )
     for ident, (abilities, cooldown) in item_fields.items():
         set_object_mod_value(
             item_path, "w3t", ident, "iabi", 0, 0, abilities
@@ -530,8 +745,9 @@ def configure_equipment_ownership(
         for entry in ability_entries
     }
     for ident in (
-        "A100", "A105", "A113", "A18C", "A190", "A191",
+        finger_id, "A105", "A113", "A18C", "A190", "A191",
     ):
+        ident = resolve_id(ident)
         if ident not in existing_abilities:
             continue
         set_object_mod_value(
@@ -551,17 +767,20 @@ def configure_equipment_ownership(
         )
     selected_hotkeys = ARTIFACT_HOTKEYS.configured_hotkeys()
     for ident, hotkey in selected_hotkeys.items():
-        if ident not in existing_abilities:
+        target_id = resolve_id(
+            finger_id if ident == "A100" else ident
+        )
+        if target_id not in existing_abilities:
             continue
         set_object_mod_value(
-            ability_path, "w3a", ident, "ahky", 0, 0, hotkey
+            ability_path, "w3a", target_id, "ahky", 0, 0, hotkey
         )
         if ident == "A105" or any(
             mod[0] == "arhk"
-            for mod in ability_mods.get(ident, ())
+            for mod in ability_mods.get(target_id, ())
         ):
             set_object_mod_value(
-                ability_path, "w3a", ident, "arhk", 0, 0, hotkey
+                ability_path, "w3a", target_id, "arhk", 0, 0, hotkey
             )
     for ident in (
         "A101", "A102", "W091",
@@ -571,6 +790,7 @@ def configure_equipment_ownership(
         "A187", "A188", "A189",
         "A193", "A194",
     ):
+        ident = resolve_id(ident)
         if ident not in existing_abilities:
             continue
         set_object_mod_value(
@@ -822,27 +1042,19 @@ def build_tables(
     campaign: Path,
     wing_sources: dict[str, Path],
     extra_object_sources: dict[str, list[Path]] | None = None,
+    include_casc_for_embedded: bool = False,
 ) -> tuple[int, int]:
+    legacy_item_rows = (
+        read_table(STANDARD_ITEM_TABLE)
+        if STANDARD_ITEM_TABLE.is_file()
+        else []
+    )
     try:
-        items = casc_item_rows()
+        casc_rows = casc_item_rows()
     except Exception as exc:
         print("CASC item catalog unavailable; using legacy table: %s" % exc,
               file=sys.stderr)
-        items = []
-    if not items:
-        items = (
-            read_table(STANDARD_ITEM_TABLE)
-            if STANDARD_ITEM_TABLE.is_file()
-            else []
-        )
-    else:
-        # Keep any classic-only IDs while preferring current CASC names.
-        known_item_ids = {ident for _flag, ident, _name in items}
-        if STANDARD_ITEM_TABLE.is_file():
-            items.extend(
-                row for row in read_table(STANDARD_ITEM_TABLE)
-                if row[1] not in known_item_ids
-            )
+        casc_rows = []
     skills = [
         (ident, name)
         for _flag, ident, name in (
@@ -851,15 +1063,16 @@ def build_tables(
             else []
         )
     ]
-    standard_items = {ident for _flag, ident, _name in items}
     standard_skills = {ident for ident, _name in skills}
     custom_items: dict[str, str] = {}
     custom_item_aliases: set[tuple[str, str]] = set()
     custom_skills: dict[str, str] = {}
+    source_item_tables: list[list[tuple[str, str]] | None] = []
 
     archive = W.MPQArchive(str(campaign))
     try:
         if campaign.suffix.lower() in (".w3x", ".w3m"):
+            source_item_tables.append(embedded_item_rows(archive))
             chapter_items = target_custom_names(archive, "w3t")
             custom_items.update(chapter_items)
             custom_item_aliases.update(
@@ -888,6 +1101,9 @@ def build_tables(
                     temp.write_bytes(data)
                     chapter = W.MPQArchive(str(temp))
                     try:
+                        source_item_tables.append(
+                            embedded_item_rows(chapter)
+                        )
                         chapter_items = target_custom_names(chapter, "w3t")
                         custom_items.update(chapter_items)
                         custom_item_aliases.update(
@@ -904,6 +1120,21 @@ def build_tables(
                     temp.unlink(missing_ok=True)
     finally:
         archive.close()
+    if source_item_tables:
+        print(
+            "source item tables: %d embedded, %d CASC-backed"
+            % (
+                sum(table is not None for table in source_item_tables),
+                sum(table is None for table in source_item_tables),
+            ),
+            flush=True,
+        )
+    items = select_base_item_rows(
+        casc_rows,
+        legacy_item_rows,
+        source_item_tables,
+        include_casc_for_embedded=include_casc_for_embedded,
+    )
 
     custom_items.update(ITEM_NAMES)
     custom_item_aliases.update(
@@ -929,9 +1160,9 @@ def build_tables(
 
     item_by_id = {ident: (flag, ident, name) for flag, ident, name in items}
     for ident, name in sorted(custom_items.items()):
-        if ident in standard_items:
+        if ident in item_by_id:
+            flag, _, _ = item_by_id[ident]
             if name and name != ident:
-                flag, _, _ = item_by_id[ident]
                 item_by_id[ident] = (flag, ident, clean_name(name))
         else:
             item_by_id[ident] = ("C", ident, clean_name(name or ident))
@@ -970,8 +1201,9 @@ def build_tables(
         for source in generated_sources:
             for ident, name in object_names(source, ext).items():
                 if ext == "w3t":
-                    if ident not in standard_items:
+                    if ident not in item_by_id:
                         items.append(("C", ident, name))
+                        item_by_id[ident] = ("C", ident, name)
                 elif ident not in standard_skills:
                     skills.append((ident, name))
 
@@ -2471,6 +2703,8 @@ def merge_chapter_objects(
     sources: dict[str, list[Path]],
     asset_names: list[str],
     item_active: bool,
+    hand_ids: Mapping[str, object] | None = None,
+    ability_id_map: Mapping[str, str] | None = None,
 ) -> dict[str, bytes]:
     object_dir.mkdir(parents=True, exist_ok=True)
     archive = W.MPQArchive(str(chapter))
@@ -2501,12 +2735,22 @@ def merge_chapter_objects(
         if ext in ("w3a", "w3t"):
             ITEM_RULES.patch_file(merged, ext)
         output["war3map." + ext] = merged.read_bytes()
-    configure_equipment_ownership(object_dir, item_active)
+    configure_equipment_ownership(
+        object_dir,
+        item_active,
+        hand_ids=hand_ids,
+        ability_id_map=ability_id_map,
+    )
     for ext in ("w3a", "w3t"):
         output["war3map." + ext] = (
             object_dir / ("merged." + ext)
         ).read_bytes()
-    validate_managed_chapter_objects(object_dir, item_active)
+    validate_managed_chapter_objects(
+        object_dir,
+        item_active,
+        hand_ids=hand_ids,
+        ability_id_map=ability_id_map,
+    )
     output["war3map.imp"] = patch_imports(imp, asset_names)
     return output
 
@@ -2528,9 +2772,48 @@ def validate_charge_cast_range(
 def validate_managed_chapter_objects(
     object_dir: Path,
     item_active: bool,
+    hand_ids: Mapping[str, object] | None = None,
+    ability_id_map: Mapping[str, str] | None = None,
 ) -> None:
-    _, item_entries = read_objects_from_path(object_dir / "merged.w3t", "w3t")
-    _, ability_entries = read_objects_from_path(object_dir / "merged.w3a", "w3a")
+    reverse_map = {
+        new: old
+        for old, new in (ability_id_map or {}).items()
+        if old != new
+    }
+
+    def validation_entries(path: Path, extension: str):
+        data = path.read_bytes()
+        if reverse_map:
+            data, _changed = GENERATED.remap_object_bytes(
+                data,
+                extension,
+                reverse_map,
+            )
+        version, entries, consumed = OBJ.read_objects_bytes(
+            data,
+            extension in ("w3a", "w3q"),
+            fname=path.name,
+            with_end=True,
+        )
+        if consumed != len(data):
+            raise SystemExit(
+                "%s: trailing object bytes during managed validation"
+                % path.name
+            )
+        return version, entries
+
+    _, item_entries = validation_entries(
+        object_dir / "merged.w3t",
+        "w3t",
+    )
+    _, ability_entries = validation_entries(
+        object_dir / "merged.w3a",
+        "w3a",
+    )
+    hand = dict(hand_ids or {})
+    finger_id = str(hand.get("finger", "A100"))
+    aura_id = str(hand.get("aura", "A101"))
+    speed_id = str(hand.get("speed", "A102"))
 
     def mapped(entries):
         result = {}
@@ -2546,7 +2829,10 @@ def validate_managed_chapter_objects(
     abilities = mapped(ability_entries)
     if item_active:
         expected_items = {
-            "I103": ("A100,A101,A102,W091", "A100"),
+            "I103": (
+                finger_id + "," + aura_id + "," + speed_id + ",W091",
+                finger_id,
+            ),
             "I105": ("A105,A193,A108,A109", "A105"),
             "I106": (
                 "A113," + WARGLAIVE_ITEM_ABILITIES,
@@ -2561,7 +2847,7 @@ def validate_managed_chapter_objects(
             })
     else:
         expected_items = {
-            "I103": ("A101,A102,W091", ""),
+            "I103": (aura_id + "," + speed_id + ",W091", ""),
             "I105": ("A108,A109,A193", ""),
             "I106": (WARGLAIVE_ITEM_ABILITIES, ""),
         }
@@ -2694,7 +2980,7 @@ def validate_managed_chapter_objects(
         if abs(float(nova_fields.get("acdn", -1.0)) - 0.01) > 0.0001:
             raise SystemExit(nova_id + ".acdn must match native Acrz")
     expected_aite = 1 if item_active else 0
-    active_ability_ids = ["A100", "A105", "A113"]
+    active_ability_ids = [finger_id, "A105", "A113"]
     active_ability_ids.extend(
         ident for ident in ("A18C", "A190", "A191")
         if ident in abilities
@@ -2943,7 +3229,7 @@ def validate_managed_chapter_objects(
             raise SystemExit(
                 "native %s must remain inherited from game data" % native_id
             )
-    for ident in ("A100", "A105", "A113"):
+    for ident in (finger_id, "A105", "A113"):
         fields = {mod[0]: mod[4] for mod in abilities[ident][1]}
         if fields.get("abpx") != 2 or fields.get("abpy") != 1:
             raise SystemExit(ident + " command-card position is not 2,1")
@@ -2956,6 +3242,7 @@ def inject_chapter(
     object_files: dict[str, bytes],
     assets: list[tuple[Path, str]],
     extra_files: dict[str, bytes] | None = None,
+    store_assets: bool = True,
 ) -> None:
     archive = W.MPQArchive(str(source))
     try:
@@ -2986,10 +3273,9 @@ def inject_chapter(
             path.write_bytes(data)
             args += ["--file", str(path) + "=" + internal]
         for source_path, internal in assets:
-            args += [
-                "--file", str(source_path) + "=" + internal,
-                "--store", internal,
-            ]
+            args += ["--file", str(source_path) + "=" + internal]
+            if store_assets:
+                args += ["--store", internal]
         run(args)
 
     check = W.MPQArchive(str(output))

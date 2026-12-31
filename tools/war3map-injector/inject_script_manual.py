@@ -26,6 +26,22 @@ LB_SETCURSEL = 0x0186
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+JASS_FUNCTION_HEADER_RE = re.compile(
+    r"^function\s+([A-Za-z_][A-Za-z0-9_]*)\s+takes\s+"
+    r"(.*?)\s+returns\s+[A-Za-z_][A-Za-z0-9_]*\s*$"
+)
+JASS_GLOBAL_DECL_RE = re.compile(
+    r"^\s*(?:constant\s+)?(\w+)(\s+array)?\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+JASS_LOCAL_DECL_RE = re.compile(
+    r"^\s*local\s+(\w+)(\s+array)?\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+JASS_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|//[^\r\n]*|[A-Za-z_][A-Za-z0-9_]*'
+)
+
 
 def get_lb_item(lb, idx):
     buf = ctypes.create_unicode_buffer(512)
@@ -116,6 +132,136 @@ def normalize_inventory_limits(text):
     return "".join(lines)
 
 
+def _jass_global_types(orig_bytes):
+    text = orig_bytes.decode("latin-1").replace("\r\n", "\n").replace("\r", "\n")
+    result = {}
+    in_globals = False
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if not in_globals:
+            if stripped == "globals":
+                in_globals = True
+            continue
+        if stripped == "endglobals":
+            break
+        match = JASS_GLOBAL_DECL_RE.match(line)
+        if match:
+            name = match.group(3)
+            result[name] = (
+                match.group(1).casefold(),
+                bool(match.group(2)),
+            )
+    return result
+
+
+def _jass_parameter_declarations(text):
+    declarations = []
+    if not text.strip() or text.strip().casefold() == "nothing":
+        return declarations
+    for part in text.split(","):
+        fields = part.strip().split()
+        if len(fields) >= 2:
+            declarations.append(
+                (fields[-2].casefold(), False, fields[-1])
+            )
+    return declarations
+
+
+def rename_injected_global_shadows(
+    orig_bytes,
+    gj_bytes,
+    fj_bytes,
+    mj_bytes=b"",
+):
+    """Rename incompatible locals in injected functions only.
+
+    pjass rejects later uses of a map global after an injected local with the
+    same name shadows it with another type. The map's own source is left
+    untouched; only parameters and locals inside injected function blocks are
+    namespaced.
+    """
+    global_types = _jass_global_types(orig_bytes)
+    if not global_types:
+        return fj_bytes
+    original_tokens = set(
+        JASS_TOKEN_RE.findall(
+            orig_bytes.decode("latin-1")
+        )
+    )
+    injected_tokens = set(
+        JASS_TOKEN_RE.findall(
+            gj_bytes.decode("latin-1")
+        )
+    )
+    injected_tokens.update(
+        JASS_TOKEN_RE.findall(
+            fj_bytes.decode("latin-1")
+        )
+    )
+    injected_tokens.update(
+        JASS_TOKEN_RE.findall(
+            mj_bytes.decode("latin-1")
+        )
+    )
+    reserved = original_tokens | injected_tokens
+    counter = 0
+    text = fj_bytes.decode("latin-1").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    output = []
+    index = 0
+    while index < len(lines):
+        header = JASS_FUNCTION_HEADER_RE.match(lines[index])
+        if not header:
+            output.append(lines[index])
+            index += 1
+            continue
+        end = index + 1
+        while end < len(lines) and lines[end].strip() != "endfunction":
+            end += 1
+        if end >= len(lines):
+            output.extend(lines[index:])
+            break
+        block_lines = lines[index:end + 1]
+        declarations = _jass_parameter_declarations(header.group(2))
+        for line in block_lines[1:-1]:
+            local = JASS_LOCAL_DECL_RE.match(line)
+            if local:
+                declarations.append(
+                    (
+                        local.group(1).casefold(),
+                        bool(local.group(2)),
+                        local.group(3),
+                    )
+                )
+        replacements = {}
+        for local_type, is_array, name in declarations:
+            global_decl = global_types.get(name)
+            if global_decl is None or global_decl == (
+                local_type,
+                is_array,
+            ):
+                continue
+            counter += 1
+            replacement = "ALASLocal%d_%s" % (counter, name)
+            while replacement in reserved:
+                counter += 1
+                replacement = "ALASLocal%d_%s" % (counter, name)
+            reserved.add(replacement)
+            replacements[name] = replacement
+        block = "\n".join(block_lines)
+        if replacements:
+            block = JASS_TOKEN_RE.sub(
+                lambda match: replacements.get(
+                    match.group(0),
+                    match.group(0),
+                ),
+                block,
+            )
+        output.extend(block.split("\n"))
+        index = end + 1
+    return "\n".join(output).encode("latin-1")
+
+
 def build_script(orig_bytes, gj_bytes, fj_bytes, mj_bytes, defer_init=True):
     """把 g.j/f.j/m.j 各插一次到 orig 里，返回新脚本。
 
@@ -141,6 +287,12 @@ def build_script(orig_bytes, gj_bytes, fj_bytes, mj_bytes, defer_init=True):
     if eg_idx is None:
         raise RuntimeError("找不到 endglobals")
 
+    fj_bytes = rename_injected_global_shadows(
+        orig_bytes,
+        gj_bytes,
+        fj_bytes,
+        mj_bytes,
+    )
     g_block = gj_bytes.decode("latin-1").rstrip("\n").split("\n")
     f_block = fj_bytes.decode("latin-1").rstrip("\n").split("\n")
     m_lines = mj_bytes.decode("latin-1").rstrip("\n").split("\n")

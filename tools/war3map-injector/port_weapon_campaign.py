@@ -557,17 +557,23 @@ def build_warglaive_module(
     for filename in ("f.j", "g.j", "m.j"):
         data = (WGL_DIR / filename).read_bytes()
         if filename == "g.j" and selected_perf_mode:
-            marker = b"integer WGL_DEFAULT_PERF_MODE = WGL_PERF_MODE_HIGH"
+            markers = [
+                b"integer WGL_DEFAULT_PERF_MODE = " + constant
+                for constant in WARGLAIVE_PERF_MODES.values()
+            ]
+            matched = [
+                marker for marker in markers if data.count(marker) == 1
+            ]
             replacement = (
                 b"integer WGL_DEFAULT_PERF_MODE = "
                 + WARGLAIVE_PERF_MODES[selected_perf_mode]
             )
-            if data.count(marker) != 1:
+            if len(matched) != 1:
                 raise SystemExit(
                     "warglaive default performance mode marker is missing "
                     "or duplicated"
                 )
-            data = data.replace(marker, replacement, 1)
+            data = data.replace(matched[0], replacement, 1)
         if filename == "g.j" and debug_logging:
             disabled = b"boolean WGL_ROUTE_DEBUG = false"
             enabled = b"boolean WGL_ROUTE_DEBUG = true"

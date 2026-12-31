@@ -265,6 +265,14 @@ function TT_IsDemonHunter takes unit u returns boolean
     return unitTypeId == 'Edem' or unitTypeId == 'Edmm'
 endfunction
 
+function TT_IsAgilityPrimaryAttribute takes unit u returns boolean
+    if u == null or GetUnitTypeId(u) == 0 then
+        return false
+    endif
+    // upra: 1 = strength, 2 = intelligence, 3 = agility.
+    return BlzGetUnitIntegerField(u, ConvertUnitIntegerField('upra')) == 3
+endfunction
+
 function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
     local integer slot = 0
     local item it
@@ -299,7 +307,7 @@ function TT_UnitTalentTree takes unit u, integer heroIndex returns integer
     if TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u) then
         return TT_TREE_KIND_ILLIDAN
     endif
-    if TT_AGILITY_TALENT_TREE and TT_AGILITY_TALENT_DEFAULT then
+    if TT_AGILITY_TALENT_TREE and TT_AGILITY_TALENT_DEFAULT and TT_IsAgilityPrimaryAttribute(u) then
         return TT_TREE_KIND_AGILITY
     endif
     return TT_TREE_KIND_COMMON
@@ -559,6 +567,7 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
             set itemId = GetItemTypeId(it)
             if itemId == desiredId then
                 set TT_BACKPACK_ATTEMPTED[heroIndex] = true
+                set TT_TREE_SWITCH_DIRTY = true
                 set it = null
                 return true
             endif
@@ -571,6 +580,7 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
     endloop
     if oldBag == null and TT_FreeInventorySlots(u) <= 0 then
         set TT_BACKPACK_ATTEMPTED[heroIndex] = false
+        set TT_TREE_SWITCH_DIRTY = true
         call TT_LogAppend("event=BACKPACK_WAIT_FULL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId))
         call TT_BackpackLog("event=WAIT_FULL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=0")
         call TT_LogFlushNow()
@@ -586,6 +596,7 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
     endif
     if added and TT_InventoryCount(u, desiredId) > 0 then
         set TT_BACKPACK_ATTEMPTED[heroIndex] = true
+        set TT_TREE_SWITCH_DIRTY = true
         if oldBag != null then
             call RemoveItem(oldBag)
             set oldBag = null
@@ -597,6 +608,7 @@ function TT_EnsureBackpack takes unit u, integer heroIndex returns boolean
         return true
     else
         set TT_BACKPACK_ATTEMPTED[heroIndex] = false
+        set TT_TREE_SWITCH_DIRTY = true
         call TT_LogAppend("event=BACKPACK_FAIL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=" + I2S(TT_FreeInventorySlots(u)))
         call TT_BackpackLog("event=FAIL hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " id=" + I2S(desiredId) + " free=" + I2S(TT_FreeInventorySlots(u)))
         call TT_LogFlushNow()
@@ -1755,6 +1767,7 @@ function TT_PrimaryAttributeCode takes unit u returns integer
     if u == null or GetUnitTypeId(u) == 0 then
         return 0
     endif
+    // upra: 1 = strength, 2 = intelligence, 3 = agility.
     return BlzGetUnitIntegerField(u, ConvertUnitIntegerField('upra'))
 endfunction
 
@@ -2436,10 +2449,29 @@ function TT_TierNodeCode takes integer tier, integer choice returns integer
     return 100 + TT_TierSlot(tier) * 3 + choice
 endfunction
 
+function TT_AgilityTierNodeCode takes integer tier, integer choice returns integer
+    if tier == 2 then
+        if choice == 0 then
+            return 606
+        elseif choice == 1 then
+            return 609
+        endif
+        return 610
+    elseif tier == 3 then
+        if choice == 0 then
+            return 607
+        elseif choice == 1 then
+            return 608
+        endif
+        return 611
+    endif
+    return 600 + tier * 3 + choice
+endfunction
+
 function TT_UnitTierNodeCode takes unit u, integer tier, integer choice returns integer
     local integer heroIndex = TT_RegisteredHeroIndex(u)
     if TT_UnitUsesAgilityTree(u, heroIndex) then
-        return 600 + tier * 3 + choice
+        return TT_AgilityTierNodeCode(tier, choice)
     endif
     if heroIndex >= 0 and TT_UnitUsesDemonHunterTree(u, heroIndex) and tier < 4 then
         return TT_DemonHunterNodeCode(tier * 3 + choice)
@@ -2644,9 +2676,11 @@ function TT_CaptureTalentState takes unit u returns nothing
     local integer weight = 1
     local integer mask = 0
     local integer abilityId = 0
+    local integer previousMask = 0
     if heroIndex < 0 then
         return
     endif
+    set previousMask = TT_TALENT_MASK[heroIndex]
     loop
         exitwhen tier >= 6
         set choice = TT_ReadTierChoice(u, tier)
@@ -2680,6 +2714,65 @@ function TT_CaptureTalentState takes unit u returns nothing
     endif
     call TT_PreserveTalentNodes(u)
     call TT_HideSelectedTalentAbilities(u)
+    if mask != previousMask and TT_AGILITY_TALENT_TREE then
+        call TT_NotifyWarglaiveTreeChanged(u)
+    endif
+endfunction
+
+function TT_CampaignCaptureTalentForStore takes unit u returns nothing
+    local integer heroIndex = -1
+    local integer tier = 0
+    local integer choice = 0
+    local integer weight = 1
+    local integer mask = 0
+    local integer awarded = 0
+    local integer selected = 0
+    local integer earned = 0
+    local integer unspent = 0
+    local integer master = 1
+    if u == null or GetUnitTypeId(u) == 0 or not TT_IsTalentHero(u) then
+        return
+    endif
+    set heroIndex = TT_RegisterHeroCore(u, true)
+    if heroIndex < 0 then
+        return
+    endif
+    set TT_TREE_KIND[heroIndex] = TT_UnitTalentTree(u, heroIndex)
+    set TT_TREE_KIND_SET[heroIndex] = true
+    loop
+        exitwhen tier >= 6
+        set choice = TT_ReadTierChoice(u, tier)
+        if choice == 0 then
+            set choice = TT_SavedTierChoice(heroIndex, tier)
+        endif
+        if choice > 0 then
+            set weight = TT_ChoiceWeight(tier)
+            set mask = mask + choice * weight
+        endif
+        set tier = tier + 1
+    endloop
+    set TT_TALENT_MASK[heroIndex] = mask
+    set awarded = TT_SyncAwardedFromMarkers(u)
+    set selected = TT_SelectedTierCount(u)
+    if selected > awarded then
+        call TT_MarkAwardedToCount(heroIndex, selected)
+    endif
+    set earned = TT_AwardedCount(heroIndex)
+    set unspent = earned - selected
+    if unspent < 0 then
+        set unspent = 0
+    endif
+    set TT_EARNED_POINTS[heroIndex] = earned
+    set TT_SELECTED_TIER_COUNT[heroIndex] = selected
+    set TT_UNSPENT_POINTS[heroIndex] = unspent
+    set master = GetUnitAbilityLevel(u, TT_UnitTalentId(u, heroIndex))
+    if master > TT_TALENT_MASTER_LEVEL[heroIndex] then
+        set TT_TALENT_MASTER_LEVEL[heroIndex] = master
+    elseif TT_TALENT_MASTER_LEVEL[heroIndex] < 1 then
+        set TT_TALENT_MASTER_LEVEL[heroIndex] = 1
+    endif
+    call TT_LogAppend("event=CAMPAIGN_PRESTORE_TALENT_CAPTURED hero=" + GetUnitName(u) + " tree=" + I2S(TT_TREE_KIND[heroIndex]) + " mask=" + I2S(mask) + " awarded=" + I2S(earned) + " selected=" + I2S(selected) + " unspent=" + I2S(unspent))
+    call TT_LogFlush()
 endfunction
 
 function TT_RestoreTalentState takes unit u returns nothing
@@ -2723,6 +2816,9 @@ function TT_RestoreTalentState takes unit u returns nothing
     call TT_HideTalentBooks(u)
     call TT_SyncTalentChildren(u)
     call TT_HideSelectedTalentAbilities(u)
+    if TT_AGILITY_TALENT_TREE then
+        call TT_NotifyWarglaiveTreeChanged(u)
+    endif
 endfunction
 
 function TT_EnsureTalentMaster takes unit u, integer heroIndex returns nothing
@@ -3354,6 +3450,133 @@ function TT_ResetTalents takes unit u returns nothing
     call TT_ResetTalentsForTarget(u, TT_UnitTalentId(u, heroIndex))
 endfunction
 
+function TT_TreeKindAvailableForUnit takes unit u, integer treeKind returns boolean
+    if treeKind == 0 then
+        return true
+    endif
+    if treeKind == 1 then
+        return TT_MELEE_HERO_TALENTS and TT_IsDemonHunter(u)
+    endif
+    if treeKind == 2 then
+        return TT_AGILITY_TALENT_TREE
+    endif
+    return false
+endfunction
+
+function TT_TreeSwitchTargetCount takes unit u returns integer
+    local integer heroIndex = TT_RegisteredHeroIndex(u)
+    local integer currentKind = 0
+    local integer treeKind = 0
+    local integer count = 0
+    if heroIndex < 0 or not TT_IsTalentHero(u) then
+        return 0
+    endif
+    if TT_InventoryCount(u, TT_TalentBackpackId(u, heroIndex)) <= 0 then
+        return 0
+    endif
+    set currentKind = TT_UnitTalentTree(u, heroIndex)
+    loop
+        exitwhen treeKind > 2
+        if treeKind != currentKind and TT_TreeKindAvailableForUnit(u, treeKind) then
+            set count = count + 1
+        endif
+        set treeKind = treeKind + 1
+    endloop
+    return count
+endfunction
+
+function TT_CanSwitchTalentTree takes unit u returns boolean
+    return TT_TreeSwitchTargetCount(u) > 0
+endfunction
+
+function TT_SingleSwitchableSelectedHero takes player p returns unit
+    local group selected = CreateGroup()
+    local unit u
+    local unit found = null
+    local integer eligible = 0
+    local integer heroes = 0
+    call SyncSelections()
+    call GroupEnumUnitsSelected(selected, p, null)
+    loop
+        set u = FirstOfGroup(selected)
+        exitwhen u == null
+        call GroupRemoveUnit(selected, u)
+        if TT_IsTalentHero(u) then
+            set heroes = heroes + 1
+            if TT_CanSwitchTalentTree(u) then
+                set eligible = eligible + 1
+                if eligible == 1 then
+                    set found = u
+                endif
+            endif
+        endif
+    endloop
+    call DestroyGroup(selected)
+    set selected = null
+    set u = null
+    if heroes != 1 or eligible != 1 then
+        set found = null
+    endif
+    return found
+endfunction
+
+function TT_TreeKindShortName takes integer treeKind returns string
+    if treeKind == 1 then
+        return "魔"
+    elseif treeKind == 2 then
+        return "敏"
+    endif
+    return "普"
+endfunction
+
+function TT_RefreshTalentTreeSwitchButtonForPlayer takes player p returns nothing
+    local unit u
+    local integer heroIndex = -1
+    local integer currentKind = 0
+    local boolean ready = false
+    if TT_TREE_SWITCH_FRAME == null then
+        set TT_TREE_SWITCH_DIRTY = false
+        return
+    endif
+    if p == null or p != GetLocalPlayer() then
+        return
+    endif
+    set u = TT_SingleSwitchableSelectedHero(p)
+    if u != null then
+        set heroIndex = TT_RegisteredHeroIndex(u)
+        if heroIndex >= 0 then
+            set currentKind = TT_UnitTalentTree(u, heroIndex)
+            set ready = true
+        endif
+    endif
+    if ready then
+        call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, true)
+        call BlzFrameSetTexture(TT_TREE_SWITCH_ICON, "ReplaceableTextures\\CommandButtons\\BTNbackpack", 0, true)
+        call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 255)
+        call BlzFrameSetText(TT_TREE_SWITCH_LABEL, TT_TreeKindShortName(currentKind))
+    else
+        call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, false)
+        call BlzFrameSetTexture(TT_TREE_SWITCH_ICON, "ReplaceableTextures\\CommandButtons\\BTNbackpack", 0, true)
+        call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 80)
+        call BlzFrameSetText(TT_TREE_SWITCH_LABEL, "")
+    endif
+    set TT_TREE_SWITCH_DIRTY = false
+    set u = null
+endfunction
+
+function TT_RefreshTalentTreeSwitchButton takes nothing returns nothing
+    call TT_RefreshTalentTreeSwitchButtonForPlayer(GetLocalPlayer())
+endfunction
+
+function TT_OnTalentTreeSwitchSelectionChanged takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    if p == null or p != GetLocalPlayer() then
+        return
+    endif
+    set TT_TREE_SWITCH_DIRTY = true
+    call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
+endfunction
+
 function TT_SwitchTalentTree takes unit u, integer treeKind returns boolean
     local integer heroIndex = TT_RegisterHero(u)
     local integer targetTalentId = 0
@@ -3429,6 +3652,8 @@ function TT_SwitchSelectedTalentTree takes player p, integer treeKind returns no
     else
         call DisplayTextToPlayer(p, 0, 0, "|cffff4444[天赋切换]|r 未选中可用英雄。")
     endif
+    set TT_TREE_SWITCH_DIRTY = true
+    call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
     set u = null
     set selected = null
 endfunction
@@ -3446,8 +3671,18 @@ function TT_RenderTalentSwitchDialog takes player p returns nothing
     local integer playerId = GetPlayerId(p)
     local dialog dlg = TT_SWITCH_DIALOG[playerId]
     local string pendingName = "请选择"
+    local unit target = null
+    local integer targetIndex = -1
+    local integer currentKind = -1
     if dlg == null then
         return
+    endif
+    set target = TT_SWITCH_TARGET[playerId]
+    if TT_SWITCH_SINGLE_ONLY[playerId] and target != null then
+        set targetIndex = TT_RegisteredHeroIndex(target)
+        if targetIndex >= 0 then
+            set currentKind = TT_UnitTalentTree(target, targetIndex)
+        endif
     endif
     if TT_SWITCH_PENDING[playerId] >= 0 then
         set pendingName = TT_TreeChoiceName(TT_SWITCH_PENDING[playerId])
@@ -3455,12 +3690,40 @@ function TT_RenderTalentSwitchDialog takes player p returns nothing
     call DialogDisplay(p, dlg, false)
     call DialogClear(dlg)
     call DialogSetMessage(dlg, "天赋切换｜当前选择：" + pendingName + "｜确认后会重置当前天赋并按等级重发天赋点")
-    set TT_SWITCH_BTN_COMMON[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(0), 0)
-    set TT_SWITCH_BTN_ILLIDAN[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(1), 0)
-    set TT_SWITCH_BTN_AGILITY[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(2), 0)
+    set TT_SWITCH_BTN_COMMON[playerId] = null
+    set TT_SWITCH_BTN_ILLIDAN[playerId] = null
+    set TT_SWITCH_BTN_AGILITY[playerId] = null
+    if TT_SWITCH_SINGLE_ONLY[playerId] then
+        if targetIndex >= 0 then
+            if currentKind != 0 and TT_TreeKindAvailableForUnit(target, 0) then
+                set TT_SWITCH_BTN_COMMON[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(0), 0)
+            endif
+            if currentKind != 1 and TT_TreeKindAvailableForUnit(target, 1) then
+                set TT_SWITCH_BTN_ILLIDAN[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(1), 0)
+            endif
+            if currentKind != 2 and TT_TreeKindAvailableForUnit(target, 2) then
+                set TT_SWITCH_BTN_AGILITY[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(2), 0)
+            endif
+        endif
+    else
+        set TT_SWITCH_BTN_COMMON[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(0), 0)
+        if TT_MELEE_HERO_TALENTS then
+            set TT_SWITCH_BTN_ILLIDAN[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(1), 0)
+        endif
+        if TT_AGILITY_TALENT_TREE then
+            set TT_SWITCH_BTN_AGILITY[playerId] = DialogAddButton(dlg, TT_TreeChoiceName(2), 0)
+        endif
+    endif
     set TT_SWITCH_BTN_CONFIRM[playerId] = DialogAddButton(dlg, "确认切换", 0)
     set TT_SWITCH_BTN_CANCEL[playerId] = DialogAddButton(dlg, "取消", 0)
+    set target = null
     set dlg = null
+endfunction
+
+function TT_ClearTalentSwitchDialogState takes integer playerId returns nothing
+    set TT_SWITCH_PENDING[playerId] = -1
+    set TT_SWITCH_SINGLE_ONLY[playerId] = false
+    set TT_SWITCH_TARGET[playerId] = null
 endfunction
 
 function TT_OnTalentSwitchDialog takes nothing returns nothing
@@ -3469,6 +3732,8 @@ function TT_OnTalentSwitchDialog takes nothing returns nothing
     local dialog dlg
     local button clicked = GetClickedButton()
     local integer treeKind
+    local unit target
+    local unit selectedHero
     if playerId < 0 or playerId >= bj_MAX_PLAYERS then
         set p = null
         set clicked = null
@@ -3489,9 +3754,28 @@ function TT_OnTalentSwitchDialog takes nothing returns nothing
     elseif clicked == TT_SWITCH_BTN_CONFIRM[playerId] then
         set treeKind = TT_SWITCH_PENDING[playerId]
         if treeKind >= 0 then
+            if TT_SWITCH_SINGLE_ONLY[playerId] then
+                set target = TT_SWITCH_TARGET[playerId]
+                set selectedHero = TT_SingleSwitchableSelectedHero(p)
+                if target == null or selectedHero != target then
+                    call DisplayTextToPlayer(p, 0, 0, "|cffff4444[天赋切换]|r 选中的英雄已变化，请重新打开切换按钮。")
+                    call DialogDisplay(p, dlg, false)
+                    call TT_ClearTalentSwitchDialogState(playerId)
+                    call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
+                    set selectedHero = null
+                    set target = null
+                    set dlg = null
+                    set clicked = null
+                    set p = null
+                    return
+                endif
+                set selectedHero = null
+                set target = null
+            endif
             call TT_SwitchSelectedTalentTree(p, treeKind)
             call DialogDisplay(p, dlg, false)
-            set TT_SWITCH_PENDING[playerId] = -1
+            call TT_ClearTalentSwitchDialogState(playerId)
+            call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
             set dlg = null
             set clicked = null
             set p = null
@@ -3500,7 +3784,8 @@ function TT_OnTalentSwitchDialog takes nothing returns nothing
         call DisplayTextToPlayer(p, 0, 0, "|cffff4444[天赋切换]|r 请先选择目标天赋树。")
     elseif clicked == TT_SWITCH_BTN_CANCEL[playerId] then
         call DialogDisplay(p, dlg, false)
-        set TT_SWITCH_PENDING[playerId] = -1
+        call TT_ClearTalentSwitchDialogState(playerId)
+        call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
         set dlg = null
         set clicked = null
         set p = null
@@ -3521,6 +3806,8 @@ function TT_ShowTalentSwitchDialog takes player p returns nothing
         return
     endif
     set TT_SWITCH_PENDING[playerId] = -1
+    set TT_SWITCH_SINGLE_ONLY[playerId] = false
+    set TT_SWITCH_TARGET[playerId] = null
     set dlg = TT_SWITCH_DIALOG[playerId]
     if dlg == null then
         set dlg = DialogCreate()
@@ -3535,6 +3822,90 @@ function TT_ShowTalentSwitchDialog takes player p returns nothing
     call DialogDisplay(p, dlg, true)
     set dlg = null
     set p = null
+endfunction
+
+function TT_ShowTalentTreeSwitchButtonDialog takes player p, unit u returns nothing
+    local integer playerId = GetPlayerId(p)
+    local dialog dlg
+    if playerId < 0 or playerId >= bj_MAX_PLAYERS or u == null then
+        set p = null
+        set u = null
+        return
+    endif
+    set TT_SWITCH_PENDING[playerId] = -1
+    set TT_SWITCH_SINGLE_ONLY[playerId] = true
+    set TT_SWITCH_TARGET[playerId] = u
+    set dlg = TT_SWITCH_DIALOG[playerId]
+    if dlg == null then
+        set dlg = DialogCreate()
+        set TT_SWITCH_DIALOG[playerId] = dlg
+        if TT_SWITCH_DIALOG_TRIGGER == null then
+            set TT_SWITCH_DIALOG_TRIGGER = CreateTrigger()
+            call TriggerAddAction(TT_SWITCH_DIALOG_TRIGGER, function TT_OnTalentSwitchDialog)
+        endif
+        call TriggerRegisterDialogEvent(TT_SWITCH_DIALOG_TRIGGER, dlg)
+    endif
+    call TT_RenderTalentSwitchDialog(p)
+    call DialogDisplay(p, dlg, true)
+    set dlg = null
+    set p = null
+    set u = null
+endfunction
+
+function TT_OnTalentTreeSwitchFrameClicked takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    local unit u
+    if p == null or p != GetLocalPlayer() then
+        set p = null
+        return
+    endif
+    call SyncSelections()
+    set u = TT_SingleSwitchableSelectedHero(p)
+    if u == null then
+        call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
+        set p = null
+        return
+    endif
+    call TT_ShowTalentTreeSwitchButtonDialog(p, u)
+    set u = null
+    set p = null
+endfunction
+
+function TT_CreateTalentTreeSwitchButton takes nothing returns nothing
+    local framehandle gameUi
+    local framehandle buttonFrame
+    local framehandle iconFrame
+    local framehandle labelFrame
+    if not TT_MELEE_HERO_TALENTS and not TT_AGILITY_TALENT_TREE then
+        return
+    endif
+    if TT_TREE_SWITCH_FRAME != null then
+        return
+    endif
+    // Reforged 1.33+ displaces the cursor when FRAMEEVENT_CONTROL_CLICK fires on GLUEBUTTON; SIMPLEBUTTON avoids that engine bug.
+    set gameUi = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
+    set buttonFrame = BlzCreateFrameByType("SIMPLEBUTTON", "ALASTalentTreeSwitchFrame", gameUi, "CommandButtonTemplate", 0)
+    set iconFrame = BlzCreateFrameByType("BACKDROP", "ALASTalentTreeSwitchIcon", gameUi, "", 0)
+    set labelFrame = BlzCreateFrameByType("TEXT", "ALASTalentTreeSwitchLabel", gameUi, "", 0)
+    call BlzFrameSetSize(buttonFrame, 0.035, 0.035)
+    call BlzFrameSetAbsPoint(buttonFrame, FRAMEPOINT_CENTER, 0.135, 0.189)
+    call BlzFrameSetAllPoints(iconFrame, buttonFrame)
+    call BlzFrameSetPoint(labelFrame, FRAMEPOINT_TOPLEFT, buttonFrame, FRAMEPOINT_TOPLEFT, 0.001, -0.001)
+    call BlzFrameSetScale(labelFrame, 1.4)
+    set TT_TREE_SWITCH_FRAME = buttonFrame
+    set TT_TREE_SWITCH_ICON = iconFrame
+    set TT_TREE_SWITCH_LABEL = labelFrame
+    call BlzFrameSetEnable(buttonFrame, false)
+    call BlzFrameSetTexture(iconFrame, "ReplaceableTextures\\CommandButtons\\BTNbackpack", 0, true)
+    call BlzFrameSetAlpha(iconFrame, 80)
+    call BlzFrameSetText(labelFrame, "")
+    set TT_TREE_SWITCH_FRAME_TRIGGER = CreateTrigger()
+    call BlzTriggerRegisterFrameEvent(TT_TREE_SWITCH_FRAME_TRIGGER, buttonFrame, FRAMEEVENT_CONTROL_CLICK)
+    call TriggerAddAction(TT_TREE_SWITCH_FRAME_TRIGGER, function TT_OnTalentTreeSwitchFrameClicked)
+    set gameUi = null
+    set buttonFrame = null
+    set iconFrame = null
+    set labelFrame = null
 endfunction
 
 function TT_EligiblePointCount takes integer level returns integer
@@ -3990,6 +4361,9 @@ function TT_ApplyTalentSelectionImmediate takes unit u, string reason returns no
     call TT_HideSelectedTalentAbilities(u)
     call TT_SyncAttributeTalents(u)
     call ExecuteFunc("TT_SyncArtifacts")
+    if TT_AGILITY_TALENT_TREE then
+        call TT_NotifyWarglaiveTreeChanged(u)
+    endif
     call TT_LogAppend("event=TALENT_APPLY_IMMEDIATE hero=" + GetUnitName(u) + " index=" + I2S(heroIndex) + " reason=" + reason + " actual=" + TT_ActualSelectionText(u))
     call TT_LogFlush()
 endfunction
@@ -4516,6 +4890,9 @@ function TT_SyncPlayers takes nothing returns nothing
     call TT_DemonHunterSyncSlows()
     call TT_DemonHunterSyncAfterimages()
     call TT_SyncArtifacts()
+    if TT_TREE_SWITCH_DIRTY then
+        call TT_RefreshTalentTreeSwitchButton()
+    endif
     call TT_LogFlush()
     set u = null
 endfunction
@@ -4606,6 +4983,8 @@ function TT_MarkStartReady takes nothing returns nothing
         call TT_SyncPlayers()
     endif
     call TT_SchedulePrimedTalentUis()
+    set TT_TREE_SWITCH_DIRTY = true
+    call TT_RefreshTalentTreeSwitchButton()
     call TT_LogFlush()
 endfunction
 
@@ -4646,6 +5025,10 @@ function TT_OnSelected takes nothing returns nothing
     if heroIndex >= 0 then
         call TT_LogHeroState(u, heroIndex, "HERO_SELECTED_REGISTERED")
         call TT_LogFlush()
+        if GetTriggerPlayer() == GetLocalPlayer() then
+            set TT_TREE_SWITCH_DIRTY = true
+            call TT_RefreshTalentTreeSwitchButtonForPlayer(GetLocalPlayer())
+        endif
     endif
     set u = null
 endfunction
@@ -5114,6 +5497,13 @@ function TT_Init takes nothing returns nothing
     set TT_SELECT_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_SELECT_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
     call TriggerAddAction(TT_SELECT_TRIGGER, function TT_OnSelected)
+    call TT_CreateTalentTreeSwitchButton()
+    if TT_TREE_SWITCH_FRAME != null then
+        set TT_TREE_SWITCH_SELECTION_TRIGGER = CreateTrigger()
+        call TriggerRegisterAnyUnitEventBJ(TT_TREE_SWITCH_SELECTION_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
+        call TriggerRegisterAnyUnitEventBJ(TT_TREE_SWITCH_SELECTION_TRIGGER, EVENT_PLAYER_UNIT_DESELECTED)
+        call TriggerAddAction(TT_TREE_SWITCH_SELECTION_TRIGGER, function TT_OnTalentTreeSwitchSelectionChanged)
+    endif
     set TT_TRAIN_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_TRAIN_TRIGGER, EVENT_PLAYER_UNIT_TRAIN_FINISH)
     call TriggerAddAction(TT_TRAIN_TRIGGER, function TT_OnTrained)

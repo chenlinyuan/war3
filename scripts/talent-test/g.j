@@ -11,6 +11,11 @@ trigger TT_LEVEL_TRIGGER = null
 trigger TT_SKILL_TRIGGER = null
 trigger TT_PANEL_TRIGGER = null
 trigger TT_SWITCH_DIALOG_TRIGGER = null
+trigger TT_TREE_SWITCH_FRAME_TRIGGER = null
+trigger TT_TREE_SWITCH_SELECTION_TRIGGER = null
+framehandle TT_TREE_SWITCH_FRAME = null
+framehandle TT_TREE_SWITCH_ICON = null
+framehandle TT_TREE_SWITCH_LABEL = null
 dialog array TT_SWITCH_DIALOG
 button array TT_SWITCH_BTN_COMMON
 button array TT_SWITCH_BTN_ILLIDAN
@@ -18,6 +23,9 @@ button array TT_SWITCH_BTN_AGILITY
 button array TT_SWITCH_BTN_CONFIRM
 button array TT_SWITCH_BTN_CANCEL
 integer array TT_SWITCH_PENDING
+boolean array TT_SWITCH_SINGLE_ONLY
+unit array TT_SWITCH_TARGET
+boolean TT_TREE_SWITCH_DIRTY = false
 trigger TT_DEATH_TRIGGER = null
 trigger TT_REVIVE_TRIGGER = null
 trigger TT_ARTIFACT_USE_TRIGGER = null

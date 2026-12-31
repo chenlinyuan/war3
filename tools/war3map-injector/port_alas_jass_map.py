@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import re
 import shutil
@@ -23,7 +24,11 @@ import alas_item_rules as ITEM_RULES  # noqa: E402
 import apply_new_backpack as BACKPACK  # noqa: E402
 import apply_reforged_migration as MIGRATION  # noqa: E402
 import campaign_tech_compat as TECH_COMPAT  # noqa: E402
+import dota_compat as DOTA_COMPAT  # noqa: E402
+import generated_ids as GENERATED  # noqa: E402
 import merge_w3obj as M  # noqa: E402
+import reforged_ability_slk as ABILITY_SLK  # noqa: E402
+import reforged_item_slk as ITEM_SLK  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
 import port_weapon_campaign as WPN  # noqa: E402
 import port_wings as P  # noqa: E402
@@ -202,12 +207,188 @@ def missing_extra_assets(
     return selected
 
 
+def prepare_generated_id_map(
+    source: Path,
+    work: Path,
+    generated_objects: list[Path],
+    provided: dict[str, str] | None = None,
+    *,
+    dynamic_ids: bool = True,
+) -> dict[str, str]:
+    if not dynamic_ids:
+        result = {
+            str(old): str(new)
+            for old, new in (provided or {}).items()
+            if str(old) != str(new)
+        }
+        targets = list(result.values())
+        invalid = [
+            ident
+            for ident in (*result.keys(), *targets)
+            if not GENERATED.ID_RE.fullmatch(ident)
+        ]
+        if invalid:
+            raise SystemExit(
+                "invalid fixed object-ID mapping: "
+                + ", ".join(sorted(invalid))
+            )
+        if len(set(targets)) != len(targets):
+            raise SystemExit(
+                "fixed object-ID mapping targets must be unique"
+            )
+        if result and source.is_file():
+            source_ids: set[str] = set()
+            for extension, data in target_object_files(source).items():
+                if not data:
+                    continue
+                try:
+                    source_ids.update(
+                        GENERATED.used_ids_in_bytes(data, extension)
+                    )
+                except Exception:
+                    continue
+            collisions = sorted(set(targets) & source_ids)
+            if collisions:
+                raise SystemExit(
+                    "fixed object-ID mapping targets are occupied: "
+                    + ", ".join(collisions)
+                )
+        GENERATED.write_id_map(
+            work / "generated-id-map.json",
+            result,
+        )
+        print(
+            "Dota compatibility: dynamic object IDs disabled",
+            flush=True,
+        )
+        return result
+    source_ids: set[str] = set()
+    for extension, data in target_object_files(source).items():
+        if not data:
+            continue
+        source_ids.update(
+            GENERATED.used_ids_in_bytes(data, extension)
+        )
+    try:
+        result = GENERATED.prepare_mapping(
+            source_ids,
+            generated_objects,
+            provided,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    GENERATED.write_id_map(
+        work / "generated-id-map.json",
+        result,
+    )
+    return result
+
+
+def prepare_ability_slk_patch(
+    source: Path,
+    work: Path,
+) -> ABILITY_SLK.AbilitySlkPatch | None:
+    """Migrate an embedded legacy ability table before the single final pack."""
+    patch = ABILITY_SLK.prepare_archive_patch(
+        source,
+        work / "_abilitydata_slk",
+    )
+    if patch is not None:
+        stats = patch.stats
+        print(
+            "abilitydata.slk: %d -> %d columns, %d -> %d rows"
+            % (
+                stats["columns_before"],
+                stats["columns_after"],
+                stats["rows_before"],
+                stats["rows_after"],
+            ),
+            flush=True,
+        )
+    return patch
+
+
+def prepare_item_slk_patch(
+    source: Path,
+    work: Path,
+) -> ITEM_SLK.ItemSlkPatch | None:
+    """Restore native item rows replaced by a map-local ItemData.slk."""
+    patch = ITEM_SLK.prepare_archive_patch(
+        source,
+        work / "_itemdata_slk",
+    )
+    if patch is not None:
+        stats = patch.stats
+        print(
+            "itemdata.slk: %d -> %d columns, %d -> %d rows"
+            % (
+                stats["columns_before"],
+                stats["columns_after"],
+                stats["rows_before"],
+                stats["rows_after"],
+            ),
+            flush=True,
+        )
+    return patch
+
+
+def remap_generated_sources(
+    work: Path,
+    sources: dict[str, list[Path]],
+    id_map: dict[str, str] | None,
+) -> dict[str, list[Path]]:
+    """Copy generated object files and apply one shared dynamic ID map."""
+    generated_dir = work / "_obj_final" / "_generated"
+    generated_dir.mkdir(parents=True, exist_ok=True)
+    remap = id_map or {}
+    prepared: dict[str, list[Path]] = {}
+    for extension, paths in sources.items():
+        copies: list[Path] = []
+        for index, path in enumerate(paths):
+            copy = generated_dir / (
+                "%s-%02d.%s" % (path.stem, index, extension)
+            )
+            copy.write_bytes(path.read_bytes())
+            GENERATED.remap_object_file(copy, extension, remap)
+            copies.append(copy)
+        prepared[extension] = copies
+    return prepared
+
+
+def prepare_mapped_script_dirs(
+    work: Path,
+    script_dirs: list[Path],
+    id_map: dict[str, str] | None,
+    skip_paths: tuple[Path, ...] = (),
+) -> list[Path]:
+    """Copy ALAS-owned scripts and apply one generated-ID mapping."""
+    if not id_map:
+        return [Path(path).resolve() for path in script_dirs]
+    skipped = {Path(path).resolve() for path in skip_paths}
+    target_root = work / "_mapped_scripts"
+    if target_root.exists():
+        shutil.rmtree(target_root)
+    target_root.mkdir(parents=True, exist_ok=True)
+    mapped: list[Path] = []
+    for index, raw_path in enumerate(script_dirs):
+        source = Path(raw_path).resolve()
+        if source in skipped:
+            mapped.append(source)
+            continue
+        target = target_root / ("%02d-%s" % (index, source.name))
+        shutil.copytree(source, target)
+        GENERATED.remap_script_tree(target, id_map)
+        mapped.append(target)
+    return mapped
+
+
 def merge_objects(
     source: Path,
     work: Path,
     wing_sources: dict[str, Path],
     weapon_sources: dict[str, Path],
     extra_sources: dict[str, list[Path]] | None = None,
+    id_map: dict[str, str] | None = None,
 ) -> list[tuple[Path, str]]:
     originals = target_object_files(source)
     object_sources = {
@@ -231,6 +412,9 @@ def merge_objects(
         object_sources.setdefault(extension, []).extend(sources)
     output_dir = work / "_obj_final"
     output_dir.mkdir(parents=True, exist_ok=True)
+    generated_dir = output_dir / "_generated"
+    remap = id_map or {}
+    generated_dir.mkdir(parents=True, exist_ok=True)
     merged_files = []
     for extension, sources in object_sources.items():
         target = output_dir / ("base." + extension)
@@ -242,9 +426,22 @@ def merge_objects(
             else ITEM.OBJ.write_objects_bytes(3, [], with_levels)
         )
         merged = output_dir / ("merged." + extension)
+        prepared_sources = []
+        for index, path in enumerate(sources):
+            copy = generated_dir / (
+                "%s-%02d.%s" % (path.stem, index, extension)
+            )
+            copy.write_bytes(path.read_bytes())
+            GENERATED.remap_object_file(
+                copy,
+                extension,
+                remap,
+            )
+            prepared_sources.append(copy)
         M.merge_files(
             str(merged),
-            [str(target)] + [str(path) for path in sources],
+            [str(target)]
+            + [str(path) for path in prepared_sources],
         )
         if extension in ("w3a", "w3t"):
             ITEM_RULES.patch_file(merged, extension)
@@ -321,6 +518,8 @@ def build_lua_map(
     universal_talents: bool,
     reforged_data: bool,
     agility_backpack_base_id: str | None = None,
+    provided_id_map: dict[str, str] | None = None,
+    dynamic_ids: bool = True,
 ) -> int:
     if output.suffix.lower() != source.suffix.lower():
         raise SystemExit("output extension must match the source map")
@@ -335,67 +534,7 @@ def build_lua_map(
     env["ALAS_REPORT_DIR"] = str(work / "inject-report")
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-    backpack_module: Path | None = None
-    extra_files: dict[str, bytes] = {}
-    if new_backpack:
-        backpack_item, backpack_module = prepare_backpack_bundle(
-            work,
-            backpack_panels,
-            universal_talents,
-            agility_backpack_base_id,
-        )
-        extra_objects = list(extra_objects) + [
-            "w3t=" + str(backpack_item)
-        ]
-        extra_scripts = list(extra_scripts) + [str(backpack_module)]
-    info_path = prepare_reforged_info(
-        source,
-        work,
-        bool(new_backpack or reforged_data),
-    )
-
-    wing_sources = ITEM.prepare_wings(work, config_name)
-    trail_sources = [source]
-    if wing_sources.get("w3u"):
-        trail_sources.append(wing_sources["w3u"])
-    for spec in extra_objects:
-        extension, separator, source_text = spec.partition("=")
-        if separator and extension == "w3u":
-            trail_sources.append(Path(source_text).resolve())
-    weapon_sources = WPN.build_sources(
-        work,
-        object_source,
-        weapon_ids,
-        config.BUFFS["warglaive_charge"],
-        trail_sources=trail_sources,
-    )
-    warglaive_module = WPN.build_warglaive_module(
-        work,
-        weapon_ids["warglaive"],
-        debug_logging=os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1",
-    )
-    ITEM.patch_frostmourne_source(
-        weapon_sources,
-        strength_nova=False,
-    )
-    ITEM.patch_warglaive_sources(weapon_sources)
-    sources: dict[str, list[Path]] = {
-        "w3a": [
-            wing_sources["hand_w3a"],
-            weapon_sources["w3a"],
-            wing_sources["w3a"],
-        ],
-        "w3t": [
-            wing_sources["hand_w3t"],
-            weapon_sources["w3t"],
-            wing_sources["w3t"],
-        ],
-        "w3u": [
-            wing_sources["w3u"],
-            *([weapon_sources["w3u"]] if "w3u" in weapon_sources else []),
-        ],
-        "w3h": [wing_sources["w3h"]],
-    }
+    extra_sources: dict[str, list[Path]] = {}
     for spec in extra_objects:
         extension, separator, source_text = spec.partition("=")
         if not separator or extension not in (
@@ -412,18 +551,97 @@ def build_lua_map(
         path = Path(source_text).resolve()
         if not path.is_file():
             raise SystemExit("extra object file missing: " + str(path))
-        sources[extension].append(path)
+        extra_sources.setdefault(extension, []).append(path)
+    backpack_module: Path | None = None
+    extra_files: dict[str, bytes] = {}
+    if new_backpack:
+        backpack_item, backpack_module = prepare_backpack_bundle(
+            work,
+            backpack_panels,
+            universal_talents,
+            agility_backpack_base_id,
+        )
+        extra_scripts = list(extra_scripts) + [str(backpack_module)]
+        extra_sources.setdefault("w3t", []).append(backpack_item)
+    info_path = prepare_reforged_info(
+        source,
+        work,
+        bool(new_backpack or reforged_data),
+    )
+    ability_slk_patch = (
+        prepare_ability_slk_patch(source, work)
+        if new_backpack
+        else None
+    )
+    item_slk_patch = prepare_item_slk_patch(source, work)
+
+    wing_sources = ITEM.prepare_wings(work, config_name)
+    trail_sources = [source]
+    if wing_sources.get("w3u"):
+        trail_sources.append(wing_sources["w3u"])
+    for path in extra_sources.get("w3u", []):
+        trail_sources.append(path)
+    weapon_sources = WPN.build_sources(
+        work,
+        object_source,
+        weapon_ids,
+        config.BUFFS["warglaive_charge"],
+        trail_sources=trail_sources,
+    )
+    sources: dict[str, list[Path]] = {
+        "w3a": [
+            wing_sources["hand_w3a"],
+            weapon_sources["w3a"],
+            wing_sources["w3a"],
+        ],
+        "w3t": [
+            wing_sources["hand_w3t"],
+            weapon_sources["w3t"],
+            wing_sources["w3t"],
+        ],
+        "w3u": [
+            wing_sources["w3u"],
+            *([weapon_sources["w3u"]] if "w3u" in weapon_sources else []),
+        ],
+        "w3h": [wing_sources["w3h"]],
+        "w3q": [],
+    }
+    for extension, paths in extra_sources.items():
+        sources.setdefault(extension, []).extend(paths)
+    id_map = prepare_generated_id_map(
+        source,
+        work,
+        [path for path in sources["w3a"] if path.is_file()],
+        provided_id_map,
+        dynamic_ids=dynamic_ids,
+    )
+    warglaive_module = WPN.build_warglaive_module(
+        work,
+        weapon_ids["warglaive"],
+        debug_logging=os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1",
+    )
+    ITEM.patch_frostmourne_source(
+        weapon_sources,
+        strength_nova=False,
+    )
+    ITEM.patch_warglaive_sources(weapon_sources)
+    mapped_sources = remap_generated_sources(
+        work / "_obj_item_skill_map",
+        sources,
+        id_map,
+    )
     expected_objects = {
         ext: set().union(
-            *(ITEM.object_ids(path, ext) for path in paths)
+            *(ITEM.object_ids(path, ext) for path in mapped_sources[ext])
         )
-        for ext, paths in sources.items()
+        for ext in mapped_sources
     }
     item_count, skill_count = ITEM.build_tables(
         work,
         source,
         wing_sources,
-        sources,
+        mapped_sources,
+        include_casc_for_embedded=item_slk_patch is not None,
     )
     print("tables: %d items, %d skills" % (item_count, skill_count))
     browser_dir = ITEM.prepare_browser(
@@ -441,9 +659,11 @@ def build_lua_map(
     merged = ITEM.merge_chapter_objects(
         source,
         object_dir,
-        sources,
+        mapped_sources,
         asset_names,
         item_active,
+        hand_ids=config.HAND,
+        ability_id_map=id_map,
     )
     patch_lua_lich_range(source, object_dir, merged)
     patch_lua_shop_stock(source, object_dir, merged)
@@ -456,6 +676,7 @@ def build_lua_map(
         extra_script=extra_script,
         warglaive_dir=warglaive_module,
     )
+    module = GENERATED.remap_script_bytes(module, id_map)
     if extra_script is not None:
         extra_functions = (
             extra_script / "f.j"
@@ -479,6 +700,14 @@ def build_lua_map(
                 raise SystemExit("unit-info Lua init is not guarded")
     if info_path is not None:
         extra_files["war3map.w3i"] = info_path.read_bytes()
+    if ability_slk_patch is not None:
+        extra_files[ability_slk_patch.internal_name] = (
+            ability_slk_patch.local_path.read_bytes()
+        )
+    if item_slk_patch is not None:
+        extra_files[item_slk_patch.internal_name] = (
+            item_slk_patch.local_path.read_bytes()
+        )
     ITEM.inject_chapter(
         source,
         output,
@@ -486,6 +715,7 @@ def build_lua_map(
         merged,
         assets,
         extra_files,
+        store_assets=False,
     )
     ITEM.validate_chapter(
         output,
@@ -499,6 +729,10 @@ def build_lua_map(
             universal_talents,
             agility_backpack_base_id,
         )
+    if ability_slk_patch is not None:
+        ABILITY_SLK.verify_archive(output)
+    if item_slk_patch is not None:
+        ITEM_SLK.verify_archive(output)
     title = output_display_title(output)
     run([PY, HERE / "_patch_hm3w_name.py", output, title])
     print("chapters: 1")
@@ -517,6 +751,27 @@ def build(args: argparse.Namespace) -> int:
     work = args.work.resolve()
     output = args.output.resolve()
     object_source = args.object_source.resolve()
+    dota_profile = bool(
+        args.dota_compat_profile
+        or DOTA_COMPAT.is_dota_source(source)
+    )
+    disable_dynamic_ids = bool(
+        args.disable_dynamic_ids or dota_profile
+    )
+    if disable_dynamic_ids:
+        print(
+            "Dota compatibility: dynamic object IDs disabled",
+            flush=True,
+        )
+    provided_id_map = (
+        DOTA_COMPAT.ability_id_map()
+        if dota_profile
+        else {}
+    ) if disable_dynamic_ids else (
+        json.loads(args.id_map.read_text(encoding="utf-8"))
+        if args.id_map is not None
+        else {}
+    )
     if source.suffix.lower() not in (".w3x", ".w3m"):
         raise SystemExit("single-map mode requires .w3x or .w3m")
     if output.suffix.lower() != source.suffix.lower():
@@ -555,11 +810,21 @@ def build(args: argparse.Namespace) -> int:
             args.universal_talents,
             args.reforged_data,
             args.agility_backpack_base,
+            provided_id_map,
+            not disable_dynamic_ids,
         )
     if not jass:
         raise SystemExit("map has no war3map.j")
     if b"WG_Init" in jass or b"IB_Init" in jass:
         raise SystemExit("source map already contains the ALAS runtime")
+    source_jass = jass
+    jass, ydwe_pickup_fixes = ITEM.patch_ydwe_formula_full_pickup(jass)
+    if ydwe_pickup_fixes:
+        print(
+            "YDWE full-inventory pickup fixes: %d"
+            % ydwe_pickup_fixes,
+            flush=True,
+        )
 
     work.mkdir(parents=True, exist_ok=True)
     backpack_module: Path | None = None
@@ -576,7 +841,14 @@ def build(args: argparse.Namespace) -> int:
         work,
         bool(args.new_backpack or args.reforged_data),
     )
+    ability_slk_patch = (
+        prepare_ability_slk_patch(source, work)
+        if args.new_backpack
+        else None
+    )
+    item_slk_patch = prepare_item_slk_patch(source, work)
     base_script: Path | None = None
+    base_changed = jass != source_jass
     if args.suppress_source_backpack_auto:
         source_call = b"call UnitAddItemByIdSwapped('B30B', u)"
         source_count = jass.count(source_call)
@@ -586,8 +858,11 @@ def build(args: argparse.Namespace) -> int:
                 % source_count
             )
         if source_count == 1:
-            base_script = work / "_base_no_source_backpack.j"
-            base_script.write_bytes(jass.replace(source_call, b""))
+            jass = jass.replace(source_call, b"")
+            base_changed = True
+    if base_changed:
+        base_script = work / "_base_patched.j"
+        base_script.write_bytes(jass)
     config_name = args.config
     config_dir = Path(
         __import__("os").environ.get("ALAS_UNITIDS_DIR", str(HERE))
@@ -639,6 +914,18 @@ def build(args: argparse.Namespace) -> int:
         config.BUFFS["warglaive_charge"],
         trail_sources=trail_sources,
     )
+    id_map = prepare_generated_id_map(
+        source,
+        work,
+        [
+            wing_sources["hand_w3a"],
+            weapon_sources["w3a"],
+            wing_sources["w3a"],
+            *extra_sources.get("w3a", []),
+        ],
+        provided_id_map,
+        dynamic_ids=not disable_dynamic_ids,
+    )
     browser_sources: dict[str, list[Path]] = {
         "w3a": [
             wing_sources["hand_w3a"],
@@ -662,26 +949,36 @@ def build(args: argparse.Namespace) -> int:
     }
     for extension, paths in extra_sources.items():
         browser_sources.setdefault(extension, []).extend(paths)
+    mapped_browser_sources = remap_generated_sources(
+        work / "_obj_browser_map",
+        browser_sources,
+        id_map,
+    )
     browser_object_ids = {
         extension: set().union(
             *(ITEM.object_ids(path, extension) for path in paths)
         )
-        for extension, paths in browser_sources.items()
+        for extension, paths in mapped_browser_sources.items()
     }
     item_count, skill_count = ITEM.build_tables(
         work,
         source,
         wing_sources,
-        browser_sources,
+        mapped_browser_sources,
+        include_casc_for_embedded=item_slk_patch is not None,
     )
     print(
         "browser tables: %d items, %d skills"
         % (item_count, skill_count),
         flush=True,
     )
+    removable_generated = {
+        DOTA_COMPAT.resolve_ability_id(ident, id_map)
+        for ident in ITEM.REMOVABLE_ARTIFACT_ACTIVE_IDS
+    }
     browser = ITEM.prepare_browser(
         work,
-        browser_object_ids["w3a"],
+        browser_object_ids["w3a"] - removable_generated,
         config.HAND["item"],
         weapon_ids["frostmourne"],
         weapon_ids["warglaive"],
@@ -726,10 +1023,18 @@ def build(args: argparse.Namespace) -> int:
         )
     )
     objects = merge_objects(
-        source, work, wing_sources, weapon_sources, extra_sources
+        source,
+        work,
+        wing_sources,
+        weapon_sources,
+        extra_sources,
+        id_map=id_map,
     )
     ITEM.configure_equipment_ownership(
-        work / "_obj_final", item_active
+        work / "_obj_final",
+        item_active,
+        hand_ids=config.HAND,
+        ability_id_map=id_map,
     )
     if SYNTHESIS.is_lost_temple_source(source):
         ITEM.patch_losttemple_lich_attack_range(work / "_obj_final")
@@ -750,6 +1055,20 @@ def build(args: argparse.Namespace) -> int:
             0,
             "AIni,AEqu,ASde," + args.backpack_talent_id,
         )
+    dota_runtime: Path | None = None
+    if dota_profile:
+        DOTA_COMPAT.patch_command_card_actives(
+            work / "_obj_final",
+            config.HAND,
+            ability_map=id_map,
+        )
+        dota_runtime = DOTA_COMPAT.prepare_runtime(
+            work,
+            ability_map=id_map,
+            debug_logging=(
+                os.environ.get("ALAS_RUNTIME_DEBUG_LOGS") == "1"
+            ),
+        )
 
     script_dirs = [
         equipment_wings,
@@ -760,9 +1079,17 @@ def build(args: argparse.Namespace) -> int:
         startup,
         tech_compat,
     ]
+    if dota_runtime is not None:
+        script_dirs.append(dota_runtime)
     if backpack_module is not None:
         script_dirs.append(backpack_module)
     script_dirs.extend(Path(path).resolve() for path in args.extra_script)
+    script_dirs = prepare_mapped_script_dirs(
+        work,
+        script_dirs,
+        id_map,
+        skip_paths=(Path(browser),),
+    )
     P.check_script_clash(str(source), [str(path) for path in script_dirs])
     output.parent.mkdir(parents=True, exist_ok=True)
     force_writable(output)
@@ -779,12 +1106,27 @@ def build(args: argparse.Namespace) -> int:
     for local, internal in objects:
         inject += ["--file", "%s=%s" % (local, internal)]
     for local, internal in assets:
-        inject += [
-            "--file", "%s=%s" % (local, internal),
-            "--store", internal,
-        ]
+        inject += ["--file", "%s=%s" % (local, internal)]
     if info_path is not None:
         inject += ["--file", "%s=war3map.w3i" % info_path]
+    if ability_slk_patch is not None:
+        inject += [
+            "--file",
+            "%s=%s"
+            % (
+                ability_slk_patch.local_path,
+                ability_slk_patch.internal_name,
+            ),
+        ]
+    if item_slk_patch is not None:
+        inject += [
+            "--file",
+            "%s=%s"
+            % (
+                item_slk_patch.local_path,
+                item_slk_patch.internal_name,
+            ),
+        ]
     run(inject, env)
     if args.new_backpack:
         BACKPACK.verify_map(
@@ -793,6 +1135,10 @@ def build(args: argparse.Namespace) -> int:
             args.universal_talents,
             args.agility_backpack_base,
         )
+    if ability_slk_patch is not None:
+        ABILITY_SLK.verify_archive(output)
+    if item_slk_patch is not None:
+        ITEM_SLK.verify_archive(output)
 
     title = output_display_title(output)
     run([PY, HERE / "_patch_hm3w_name.py", output, title])
@@ -818,6 +1164,15 @@ def main() -> int:
     )
     parser.add_argument("--extra-script", action="append", default=[])
     parser.add_argument("--extra-object", action="append", default=[])
+    parser.add_argument("--id-map", type=Path, default=None)
+    parser.add_argument(
+        "--disable-dynamic-ids",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--dota-compat-profile",
+        action="store_true",
+    )
     parser.add_argument("--extra-asset", action="append", default=[])
     parser.add_argument("--reforged-data", action="store_true")
     parser.add_argument("--new-backpack", action="store_true")

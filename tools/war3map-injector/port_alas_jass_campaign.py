@@ -38,12 +38,14 @@ import _campaign_patch_registry as CAMPAIGN_PATCHES  # noqa: E402
 import campaign_plugins as CAMPAIGN_PLUGINS  # noqa: E402
 import campaign_tech_compat as TECH_COMPAT  # noqa: E402
 import campaign_paths as CAMP  # noqa: E402
+import campaign_extended_cache as EXTENDED_CACHE  # noqa: E402
+import generated_ids as GENERATED  # noqa: E402
 import merge_w3obj as M  # noqa: E402
 import mpq_patch as MP  # noqa: E402
 import official_campaign_metadata as OFFICIAL  # noqa: E402
 import port_item_skill_campaign as ITEM  # noqa: E402
 import port_weapon_campaign as WPN  # noqa: E402
-import port_wings_campaign as PC  # noqa: E402
+import port_wings as WING_PORT  # noqa: E402
 import universal_talents as TALENT_BUNDLE  # noqa: E402
 import wild_equipment_drops as WILD_DROPS  # noqa: E402
 import war3mpq as W  # noqa: E402
@@ -333,6 +335,173 @@ def campaign_object_ids(path: Path) -> set[str]:
         return found
     finally:
         archive.close()
+
+
+WING_GENERATED_OBJECTS = {
+    "w3a": "_wing.w3a",
+    "w3t": "_wing_item.w3t",
+    "w3u": "_wing_unit.w3u",
+    "w3h": "_wing_buff.w3h",
+}
+
+
+def collect_campaign_generated_sources(
+    weapon_sources: dict[str, Path],
+    extra_objects: dict[str, list[Path]],
+    campaign_loot,
+) -> dict[str, list[Path]]:
+    """Collect every generated object file merged into target chapters."""
+    result: dict[str, list[Path]] = {}
+    for extension in ("w3a", "w3t", "w3u", "w3h", "w3q"):
+        inputs: list[Path] = []
+        if extension in ("w3a", "w3t") or (
+            extension == "w3u" and extension in weapon_sources
+        ):
+            inputs.append(weapon_sources[extension])
+        wing_name = WING_GENERATED_OBJECTS.get(extension)
+        if wing_name is not None:
+            wing = HERE / wing_name
+            if wing.is_file():
+                inputs.append(wing)
+        if extension in extra_objects:
+            inputs.extend(extra_objects[extension])
+        if (
+            campaign_loot is not None
+            and extension in campaign_loot.object_sources
+        ):
+            inputs.append(campaign_loot.object_sources[extension])
+        if inputs:
+            result[extension] = inputs
+    return result
+
+
+def campaign_root_object_sources(
+    weapon_sources: dict[str, Path],
+) -> dict[str, list[Path]]:
+    """Return the wing/weapon subset traditionally merged at campaign root."""
+    result: dict[str, list[Path]] = {}
+    for extension, wing_name in WING_GENERATED_OBJECTS.items():
+        inputs: list[Path] = []
+        wing = HERE / wing_name
+        if wing.is_file():
+            inputs.append(wing)
+        if extension in ("w3a", "w3t") and extension in weapon_sources:
+            inputs.append(weapon_sources[extension])
+        if inputs:
+            result[extension] = inputs
+    return result
+
+
+def campaign_source_ability_ids(base: Path) -> set[str]:
+    """Scan the campaign root and every extracted chapter for ability IDs."""
+    found: set[str] = set()
+    root = base / "war3campaign.w3a"
+    if root.is_file():
+        found.update(
+            GENERATED.used_ids_in_file(root, "w3a")
+        )
+    chapters = sorted(
+        path
+        for pattern in ("*.w3x", "*.w3m")
+        for path in base.rglob(pattern)
+        if path.is_file()
+    )
+    for chapter in chapters:
+        archive = W.MPQArchive(str(chapter))
+        try:
+            data = archive.read_file("war3map.w3a") or b""
+        finally:
+            archive.close()
+        if data:
+            found.update(
+                GENERATED.used_ids_in_bytes(data, "w3a")
+            )
+    return found
+
+
+def prepare_campaign_generated_id_map(
+    base: Path,
+    work: Path,
+    generated_objects: list[Path],
+    provided: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Allocate one campaign-wide map against root and chapter IDs."""
+    try:
+        result = GENERATED.prepare_mapping(
+            campaign_source_ability_ids(base),
+            generated_objects,
+            provided,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    GENERATED.write_id_map(
+        work / "generated-id-map.json",
+        result,
+    )
+    return result
+
+
+def remap_generated_object_sources(
+    work: Path,
+    label: str,
+    sources: dict[str, list[Path]],
+    id_map: dict[str, str],
+) -> dict[str, list[Path]]:
+    """Copy generated object data and apply the campaign-wide ID map."""
+    stage = work / "_generated_objects" / label
+    stage.mkdir(parents=True, exist_ok=True)
+    prepared: dict[str, list[Path]] = {}
+    for extension, paths in sources.items():
+        copies: list[Path] = []
+        for index, path in enumerate(paths):
+            digest = hashlib.sha1(
+                str(path).encode("utf-8")
+            ).hexdigest()[:8]
+            copy = stage / (
+                "%s-%02d-%s.%s"
+                % (path.stem, index, digest, extension)
+            )
+            copy.write_bytes(path.read_bytes())
+            GENERATED.remap_object_file(copy, extension, id_map)
+            copies.append(copy)
+        prepared[extension] = copies
+    return prepared
+
+
+def merge_campaign_generated_root(
+    base: Path,
+    work: Path,
+    sources: dict[str, list[Path]],
+    id_map: dict[str, str],
+) -> None:
+    """Merge mapped wing/weapon objects into the campaign root."""
+    prepared = remap_generated_object_sources(
+        work,
+        "campaign-root",
+        sources,
+        id_map,
+    )
+    for extension, paths in prepared.items():
+        if not paths:
+            continue
+        target = base / ("war3campaign." + extension)
+        if not target.is_file():
+            if extension not in ("w3a", "w3t"):
+                continue
+            target.write_bytes(
+                ITEM.OBJ.write_objects_bytes(
+                    3,
+                    [],
+                    extension == "w3a",
+                )
+            )
+            print(
+                "created empty campaign object file:",
+                target,
+                flush=True,
+            )
+        for path in paths:
+            WPN.merge_object(target, path, extension)
 
 
 def chapter_script(path: Path) -> tuple[str, bytes]:
@@ -949,6 +1118,7 @@ def validate_chapter(
     path: Path,
     assets: list[tuple[Path, str]],
     config,
+    ability_id_map: dict[str, str] | None = None,
     campaign_loot: bool = False,
     talent_cache_counts: dict[str, int] | None = None,
     campaign_profile: str | None = None,
@@ -1027,6 +1197,7 @@ def validate_chapter(
             )
         if talent_cache_counts is not None:
             for marker in (
+                b"function TT_CampaignCaptureTalentForStore takes unit u",
                 b"function TT_CampaignNormalizeUnitForStore takes unit u",
                 b"function TT_CampaignStoreTalentSnapshot takes unit u, gamecache cache,",
                 b"function TT_CampaignRestoreTalentSnapshot takes unit u, gamecache cache,",
@@ -1041,6 +1212,7 @@ def validate_chapter(
                 b"function TT_CaptureReplacementItems takes unit u",
                 b"function TT_RestoreReplacementItems takes unit u",
                 b"event=CAMPAIGN_NATIVE_NORMALIZE",
+                b"event=CAMPAIGN_PRESTORE_TALENT_CAPTURED",
                 b"event=CAMPAIGN_TALENT_SNAPSHOT_STORE",
                 b"event=CAMPAIGN_TALENT_SNAPSHOT_RESTORE",
                 b"event=CAMPAIGN_TALENT_SNAPSHOT_MISSING",
@@ -1132,7 +1304,11 @@ def validate_chapter(
             )
         ids = campaign_object_ids(path)
         missing_items = required_item_ids(config) - ids
-        missing_abilities = required_ability_ids(config) - ids
+        mapped_required_abilities = {
+            (ability_id_map or {}).get(ident, ident)
+            for ident in required_ability_ids(config)
+        }
+        missing_abilities = mapped_required_abilities - ids
         if missing_items or missing_abilities:
             raise SystemExit(
                 "%s missing item IDs: %s; missing ability IDs: %s"
@@ -1276,6 +1452,11 @@ def build(args: argparse.Namespace) -> int:
     campaign_profile = campaign_profile_for_source(source)
     if campaign_profile:
         print("campaign plugin:", campaign_profile, flush=True)
+    provided_id_map = (
+        json.loads(args.id_map.read_text(encoding="utf-8"))
+        if args.id_map is not None
+        else {}
+    )
 
     run([PY, HERE / "port_wings_campaign.py", "extract", source,
          "--work", work])
@@ -1284,10 +1465,18 @@ def build(args: argparse.Namespace) -> int:
             PY, HERE / "apply_ft_data.py",
             "--input", work / "base",
         ])
-    run([PY, HERE / "port_wings_campaign.py", "objects",
-         "--work", work, "--config", config, "--mounts", "none"], env)
 
     base = work / "base"
+    run([PY, HERE / "build_wings.py"], env)
+    for source_name, internal in WING_PORT.WING_MODELS:
+        model_source = WING_PORT.model_src(source_name)
+        if not os.path.isfile(model_source):
+            print("  ! 缺少模型:", model_source, flush=True)
+            continue
+        target = base / internal.replace("\\", os.sep).replace("/", os.sep)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(Path(model_source).read_bytes())
+
     trail_sources = [source]
     campaign_units = base / "war3campaign.w3u"
     if campaign_units.is_file():
@@ -1302,25 +1491,6 @@ def build(args: argparse.Namespace) -> int:
         config_module.BUFFS["warglaive_charge"],
         trail_sources=trail_sources,
     )
-    for extension in ("w3a", "w3t"):
-        target = base / ("war3campaign." + extension)
-        if not target.is_file():
-            target.write_bytes(
-                ITEM.OBJ.write_objects_bytes(
-                    3, [], extension == "w3a"
-                )
-            )
-            print(
-                "created empty campaign object file:",
-                target,
-                flush=True,
-            )
-        WPN.merge_object(
-            target,
-            weapon_sources[extension],
-            extension,
-        )
-    ITEM_RULES.patch_object_tree(base)
     backpack_item: Path | None = None
     backpack_module: Path | None = None
     campaign_backpack_object: Path | None = None
@@ -1381,6 +1551,68 @@ def build(args: argparse.Namespace) -> int:
         has_campaign_talent_cache(script_dir)
         for script_dir in extra_scripts.values()
     )
+    extended_cache_module = None
+    if EXTENDED_CACHE.enabled_for(
+        campaign_profile,
+        args.new_backpack,
+    ):
+        extended_cache_module = EXTENDED_CACHE.prepare_module(
+            work,
+            campaign_talent_cache,
+        )
+    campaign_loot = None
+    loot_assets: list[tuple[Path, str]] = []
+    if args.campaign_loot_manifest:
+        campaign_loot = WILD_DROPS.load_campaign_manifest(
+            args.campaign_loot_manifest.resolve()
+        )
+        missing_profiles = (
+            set(chapter_keys)
+            - {
+                CAMP.normalize_chapter_name(profile.chapter)
+                for profile in campaign_loot.profiles
+            }
+        )
+        if missing_profiles:
+            raise SystemExit(
+                "campaign loot profiles missing chapters: "
+                + ", ".join(sorted(missing_profiles))
+            )
+        loot_assets = list(campaign_loot.assets)
+
+    generated_sources = collect_campaign_generated_sources(
+        weapon_sources,
+        extra_objects,
+        campaign_loot,
+    )
+    id_map = prepare_campaign_generated_id_map(
+        base,
+        work,
+        generated_sources.get("w3a", []),
+        provided_id_map,
+    )
+    root_sources = campaign_root_object_sources(weapon_sources)
+    merge_campaign_generated_root(
+        base,
+        work,
+        root_sources,
+        id_map,
+    )
+    ITEM_RULES.patch_object_tree(base)
+    if (
+        backpack_item is not None
+        and campaign_backpack_object is not None
+    ):
+        campaign_backpack_object = BACKPACK.merge_item_data(
+            base / "war3campaign.w3t",
+            work / "new-backpack" / "campaign",
+        )
+    mapped_extra_objects = remap_generated_object_sources(
+        work,
+        "browser-extra",
+        extra_objects,
+        id_map,
+    )
 
     ib_command = [
         PY,
@@ -1394,7 +1626,7 @@ def build(args: argparse.Namespace) -> int:
         "none",
     ]
     for extension in ("w3a", "w3t"):
-        for path in extra_objects.get(extension, []):
+        for path in mapped_extra_objects.get(extension, []):
             ib_command.extend([
                 "--browser-object",
                 extension + "=" + str(path),
@@ -1454,25 +1686,6 @@ def build(args: argparse.Namespace) -> int:
         startup_dir,
         tech_compat_dir,
     ]
-    campaign_loot = None
-    loot_assets: list[tuple[Path, str]] = []
-    if args.campaign_loot_manifest:
-        campaign_loot = WILD_DROPS.load_campaign_manifest(
-            args.campaign_loot_manifest.resolve()
-        )
-        missing_profiles = (
-            set(chapter_keys)
-            - {
-                CAMP.normalize_chapter_name(profile.chapter)
-                for profile in campaign_loot.profiles
-            }
-        )
-        if missing_profiles:
-            raise SystemExit(
-                "campaign loot profiles missing chapters: "
-                + ", ".join(sorted(missing_profiles))
-            )
-        loot_assets = list(campaign_loot.assets)
     campaign_shared_assets = merge_shared_assets(
         equipment_assets,
         loot_assets,
@@ -1487,29 +1700,13 @@ def build(args: argparse.Namespace) -> int:
     combined_dir = work / "_combined_objects"
     combined_dir.mkdir(parents=True, exist_ok=True)
     combined_sources = {}
-    for extension in ("w3a", "w3t", "w3u", "w3h", "w3q"):
-        inputs = []
-        if extension in ("w3a", "w3t") or (
-            extension == "w3u" and extension in weapon_sources
-        ):
-            inputs.append(weapon_sources[extension])
-        wing_name = {
-            "w3a": "_wing.w3a",
-            "w3t": "_wing_item.w3t",
-            "w3u": "_wing_unit.w3u",
-            "w3h": "_wing_buff.w3h",
-        }.get(extension)
-        if wing_name is not None:
-            inputs.append(HERE / wing_name)
-        if extension in extra_objects:
-            inputs.extend(extra_objects[extension])
-        if (
-            campaign_loot is not None
-            and extension in campaign_loot.object_sources
-        ):
-            inputs.append(campaign_loot.object_sources[extension])
-        if not inputs:
-            continue
+    mapped_generated_sources = remap_generated_object_sources(
+        work,
+        "combined",
+        generated_sources,
+        id_map,
+    )
+    for extension, inputs in mapped_generated_sources.items():
         combined = combined_dir / ("combined." + extension)
         M.merge_files(
             str(combined), [str(path) for path in inputs]
@@ -1575,7 +1772,10 @@ def build(args: argparse.Namespace) -> int:
                     **chapter_loading_record,
                 })
         ITEM.configure_equipment_ownership(
-            work / "_obj_final" / chapter.stem, item_active
+            work / "_obj_final" / chapter.stem,
+            item_active,
+            hand_ids=config_module.HAND,
+            ability_id_map=id_map,
         )
         archive = W.MPQArchive(str(chapter))
         try:
@@ -1606,6 +1806,11 @@ def build(args: argparse.Namespace) -> int:
             else None
         )
         inject = [PY, HERE / "inject_native.py", chapter, "--no-backup"]
+        if id_map:
+            inject += [
+                "--id-map",
+                str(work / "generated-id-map.json"),
+            ]
         chapter_scripts = list(script_dirs)
         if backpack_module is not None:
             chapter_scripts.append(backpack_module)
@@ -1624,6 +1829,8 @@ def build(args: argparse.Namespace) -> int:
             chapter_scripts.append(extra_script)
         if unit_info_script is not None:
             chapter_scripts.append(unit_info_script)
+        if extended_cache_module is not None:
+            chapter_scripts.append(extended_cache_module)
         for script_dir in chapter_scripts:
             inject += ["--script", script_dir]
         script_internal, source_script = chapter_script(chapter)
@@ -1644,6 +1851,32 @@ def build(args: argparse.Namespace) -> int:
                 ),
                 flush=True,
             )
+        base_script, ydwe_pickup_fixes = ITEM.patch_ydwe_formula_full_pickup(
+            base_script
+        )
+        if ydwe_pickup_fixes:
+            print(
+                "YDWE full-inventory pickup fixes %s: %d"
+                % (chapter.name, ydwe_pickup_fixes),
+                flush=True,
+            )
+        if extended_cache_module is not None:
+            base_script, extended_cache_records = (
+                EXTENDED_CACHE.patch_script(base_script)
+            )
+            if (
+                extended_cache_records["captures"]
+                or extended_cache_records["restores"]
+            ):
+                print(
+                    "campaign extended cache %s: captures=%d restores=%d"
+                    % (
+                        chapter.name,
+                        extended_cache_records["captures"],
+                        extended_cache_records["restores"],
+                    ),
+                    flush=True,
+                )
         talent_cache_counts = None
         if campaign_talent_cache:
             base_script, talent_cache_counts = (
@@ -1763,6 +1996,7 @@ def build(args: argparse.Namespace) -> int:
             chapter,
             chapter_assets,
             config_module,
+            ability_id_map=id_map,
             campaign_loot=chapter_loot is not None,
             talent_cache_counts=talent_cache_counts,
             campaign_profile=campaign_profile,
@@ -1772,6 +2006,14 @@ def build(args: argparse.Namespace) -> int:
         validate_extra_script(chapter, extra_script)
         if unit_info_script is not None:
             validate_unit_info_script(chapter)
+        if extended_cache_module is not None:
+            _internal, cached_script = chapter_script(chapter)
+            cache_problems = EXTENDED_CACHE.verify_script(cached_script)
+            if cache_problems:
+                raise SystemExit(
+                    "%s extended cache verification failed: %s"
+                    % (chapter.name, ", ".join(cache_problems))
+                )
         if args.new_backpack:
             BACKPACK.verify_map(
                 chapter,
@@ -1893,6 +2135,7 @@ def main() -> int:
         "--campaign-loot-manifest",
         type=Path,
     )
+    parser.add_argument("--id-map", type=Path)
     parser.add_argument("--extra-object", action="append", default=[])
     parser.add_argument("--extra-script-manifest", type=Path)
     parser.add_argument("--unit-info-script", type=Path)

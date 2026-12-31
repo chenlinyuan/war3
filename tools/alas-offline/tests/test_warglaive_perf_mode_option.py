@@ -19,13 +19,13 @@ import port_weapon_campaign as WPN  # noqa: E402
 
 
 class WarglaivePerformanceModeOptionTests(unittest.TestCase):
-    def test_builder_defaults_to_high_and_exposes_environment(self) -> None:
+    def test_builder_defaults_to_default_and_exposes_environment(self) -> None:
         builder = offline_core.OfflineBuilder()
 
-        self.assertEqual(builder.warglaive_perf_mode, "high")
+        self.assertEqual(builder.warglaive_perf_mode, "default")
         self.assertEqual(
             builder._env()["ALAS_WARGLAIVE_PERF_MODE"],
-            "high",
+            "default",
         )
 
     def test_builder_accepts_ultra_and_rejects_unknown_modes(self) -> None:

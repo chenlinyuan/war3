@@ -357,6 +357,30 @@ class ReforgedAbilitySlkTests(unittest.TestCase):
             source,
         )
 
+    def test_single_map_builder_applies_the_slk_patch_in_final_pack(
+        self,
+    ) -> None:
+        source = (
+            INJECTOR / "port_alas_jass_map.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertGreaterEqual(
+            source.count("prepare_ability_slk_patch(source, work)"),
+            2,
+        )
+        self.assertIn(
+            "extra_files[ability_slk_patch.internal_name]",
+            source,
+        )
+        self.assertIn(
+            "ability_slk_patch.internal_name",
+            source,
+        )
+        self.assertIn(
+            "ABILITY_SLK.verify_archive(output)",
+            source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -793,12 +793,12 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertIn(
             "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
-            "WGL_HUNTING_NEARBY_TARGET_RADIUS, true)",
+            "huntingRadius, true)",
             hunting_runtime,
         )
         self.assertIn(
             "WGL_HuntingChooseTarget(caster, markedTargets, previousTarget, "
-            "WGL_HUNTING_FALLBACK_TARGET_RADIUS, false)",
+            "fallbackRadius, false)",
             hunting_runtime,
         )
         self.assertIn(

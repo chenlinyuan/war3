@@ -169,6 +169,34 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertIn("BlzFrameSetEnable(buttonFrame, false)", create)
 
+    def test_tree_switch_frame_api_has_pjass_compat_stubs(self) -> None:
+        compat = (
+            INJECTOR / "reforged_compat.j"
+        ).read_text(encoding="utf-8")
+
+        for declaration in (
+            "type framepointtype extends handle",
+            "type frameeventtype extends handle",
+            "constant native ConvertFramePointType takes integer i returns framepointtype",
+            "constant native ConvertFrameEventType takes integer i returns frameeventtype",
+            "constant originframetype ORIGIN_FRAME_GAME_UI = ConvertOriginFrameType(0)",
+            "constant framepointtype FRAMEPOINT_TOPLEFT = ConvertFramePointType(0)",
+            "constant framepointtype FRAMEPOINT_CENTER = ConvertFramePointType(4)",
+            "constant frameeventtype FRAMEEVENT_CONTROL_CLICK = ConvertFrameEventType(1)",
+            "function BlzCreateFrameByType takes string typeName, string name, framehandle owner, string inherits, integer createContext returns framehandle",
+            "function BlzFrameSetPoint takes framehandle frame, framepointtype point, framehandle relative, framepointtype relativePoint, real x, real y returns nothing",
+            "function BlzFrameSetAbsPoint takes framehandle frame, framepointtype point, real x, real y returns nothing",
+            "function BlzFrameSetAllPoints takes framehandle frame, framehandle relative returns nothing",
+            "function BlzFrameSetEnable takes framehandle frame, boolean enabled returns nothing",
+            "function BlzFrameSetAlpha takes framehandle frame, integer alpha returns nothing",
+            "function BlzFrameSetTexture takes framehandle frame, string texFile, integer flag, boolean blend returns nothing",
+            "function BlzFrameSetScale takes framehandle frame, real scale returns nothing",
+            "function BlzFrameSetSize takes framehandle frame, real width, real height returns nothing",
+            "function BlzFrameSetText takes framehandle frame, string text returns nothing",
+            "function BlzTriggerRegisterFrameEvent takes trigger whichTrigger, framehandle frame, frameeventtype eventId returns event",
+        ):
+            self.assertIn(declaration, compat)
+
     def test_tree_switch_button_refreshes_from_selection_and_backpacks(
         self,
     ) -> None:

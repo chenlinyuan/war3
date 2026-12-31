@@ -1,12 +1,16 @@
 // Minimal Reforged stubs used only by the classic pjass syntax check.
 type framehandle extends handle
 type originframetype extends handle
+type framepointtype extends handle
+type frameeventtype extends handle
 constant native ConvertUnitRealField takes integer i returns integer
 constant native ConvertAbilityStringLevelField takes integer i returns integer
 constant native ConvertAbilityIntegerField takes integer i returns integer
 constant native ConvertAbilityStringField takes integer i returns integer
 constant native ConvertAbilityBooleanField takes integer i returns integer
 constant native ConvertOriginFrameType takes integer i returns originframetype
+constant native ConvertFramePointType takes integer i returns framepointtype
+constant native ConvertFrameEventType takes integer i returns frameeventtype
 
 globals
     constant playerunitevent EVENT_PLAYER_UNIT_DAMAGED = ConvertPlayerUnitEvent(308)
@@ -31,7 +35,11 @@ globals
     constant integer ABILITY_ILF_LUMBER_CAPACITY = 2
     constant integer ABILITY_ILF_GOLD_CAPACITY = 3
     constant integer ABILITY_RLF_CAST_RANGE = 0
+    constant originframetype ORIGIN_FRAME_GAME_UI = ConvertOriginFrameType(0)
     constant originframetype ORIGIN_FRAME_COMMAND_BUTTON = ConvertOriginFrameType(1)
+    constant framepointtype FRAMEPOINT_TOPLEFT = ConvertFramePointType(0)
+    constant framepointtype FRAMEPOINT_CENTER = ConvertFramePointType(4)
+    constant frameeventtype FRAMEEVENT_CONTROL_CLICK = ConvertFrameEventType(1)
 endglobals
 
 function ConvertLoadoutSlot takes integer i returns integer
@@ -153,6 +161,41 @@ function BlzGetAbilityIcon takes integer abilCode returns string
 endfunction
 
 function BlzGetOriginFrame takes originframetype frameType, integer index returns framehandle
+    return null
+endfunction
+
+function BlzCreateFrameByType takes string typeName, string name, framehandle owner, string inherits, integer createContext returns framehandle
+    return null
+endfunction
+
+function BlzFrameSetPoint takes framehandle frame, framepointtype point, framehandle relative, framepointtype relativePoint, real x, real y returns nothing
+endfunction
+
+function BlzFrameSetAbsPoint takes framehandle frame, framepointtype point, real x, real y returns nothing
+endfunction
+
+function BlzFrameSetAllPoints takes framehandle frame, framehandle relative returns nothing
+endfunction
+
+function BlzFrameSetEnable takes framehandle frame, boolean enabled returns nothing
+endfunction
+
+function BlzFrameSetAlpha takes framehandle frame, integer alpha returns nothing
+endfunction
+
+function BlzFrameSetTexture takes framehandle frame, string texFile, integer flag, boolean blend returns nothing
+endfunction
+
+function BlzFrameSetScale takes framehandle frame, real scale returns nothing
+endfunction
+
+function BlzFrameSetSize takes framehandle frame, real width, real height returns nothing
+endfunction
+
+function BlzFrameSetText takes framehandle frame, string text returns nothing
+endfunction
+
+function BlzTriggerRegisterFrameEvent takes trigger whichTrigger, framehandle frame, frameeventtype eventId returns event
     return null
 endfunction
 

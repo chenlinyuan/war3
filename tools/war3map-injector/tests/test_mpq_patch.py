@@ -115,7 +115,152 @@ def pair_for(name: str) -> tuple[int, int]:
     )
 
 
+def build_fixed_key_archive(path: Path) -> tuple[int, bytes]:
+    header_size = 32
+    block_size = 3
+    hash_size = 4
+    archive = bytearray(header_size)
+    while len(archive) % 512:
+        archive.append(0)
+    fixed_offset = len(archive)
+    fixed_plain = b"wts-secret!!"
+    fixed_key = (
+        (
+            W._hash_string(
+                "war3map.wts",
+                W.MPQ_HASH_FILE_KEY,
+            )
+            + fixed_offset
+        )
+        ^ len(fixed_plain)
+    ) & 0xFFFFFFFF
+    fixed_raw = W._encrypt(
+        fixed_plain,
+        (fixed_key - 1) & 0xFFFFFFFF,
+    )
+    archive.extend(fixed_raw)
+    blocks = [
+        (
+            fixed_offset,
+            len(fixed_raw),
+            len(fixed_plain),
+            W.MPQ_FILE_EXISTS
+            | W.MPQ_FILE_ENCRYPTED
+            | W.MPQ_FILE_FIX_KEY
+            | W.MPQ_FILE_SINGLE_UNIT,
+        )
+    ]
+    names = [("war3map.wts", 0)]
+    while len(archive) % 512:
+        archive.append(0)
+    normal_offset = len(archive)
+    normal_data = b"normal-data"
+    archive.extend(normal_data)
+    blocks.append(
+        (
+            normal_offset,
+            len(normal_data),
+            len(normal_data),
+            W.MPQ_FILE_EXISTS,
+        )
+    )
+    names.append(("old.bin", 1))
+    while len(archive) % 512:
+        archive.append(0)
+    block_table_pos = len(archive)
+    archive.extend(
+        b"".join(
+            struct.pack("<IIII", *block)
+            for block in blocks
+        )
+    )
+    while len(archive) % 512:
+        archive.append(0)
+    hash_table_pos = len(archive)
+    hash_table = [
+        (W.MPQ_HASH_ENTRY_EMPTY,) * 4
+        for _ in range(hash_size)
+    ]
+    for name, block_index in names:
+        index = (
+            W._hash_string(name, W.MPQ_HASH_TABLE_OFFSET)
+            % hash_size
+        )
+        while hash_table[index][0] != W.MPQ_HASH_ENTRY_EMPTY:
+            index = (index + 1) % hash_size
+        hash_table[index] = (
+            W._hash_string(name, W.MPQ_HASH_NAME_A),
+            W._hash_string(name, W.MPQ_HASH_NAME_B),
+            0,
+            block_index,
+        )
+    archive.extend(
+        b"".join(
+            struct.pack("<IIII", *entry)
+            for entry in hash_table
+        )
+    )
+    archive[:header_size] = struct.pack(
+        "<4sIIHHIIII",
+        b"MPQ\x1a",
+        header_size,
+        len(archive),
+        0,
+        block_size,
+        hash_table_pos,
+        block_table_pos,
+        hash_size,
+        len(blocks),
+    )
+    path.write_bytes(archive)
+    return fixed_offset, fixed_raw
+
+
 class MpqFullHashExpansionTests(unittest.TestCase):
+    def test_compaction_preserves_untouched_fixed_key_block_layout(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "source.w3x"
+            output = Path(temp) / "output.w3x"
+            original_offset, original_raw = build_fixed_key_archive(
+                source
+            )
+
+            MP.patch(
+                str(source),
+                [("new.bin", b"new-data")],
+                str(output),
+                backup=False,
+                compact=True,
+            )
+
+            archive = W.MPQArchive(str(output))
+            try:
+                index = MP.block_index_for_name(
+                    archive,
+                    "war3map.wts",
+                )
+                self.assertIsNotNone(index)
+                offset, _csize, _fsize, _flags = (
+                    archive.block_table[index]
+                )
+                self.assertEqual(offset, original_offset)
+                self.assertEqual(
+                    MP.read_block_raw(archive, index),
+                    original_raw,
+                )
+                self.assertEqual(
+                    archive.read_file("war3map.wts"),
+                    b"wts-secret!!",
+                )
+                self.assertEqual(
+                    archive.read_file("new.bin"),
+                    b"new-data",
+                )
+            finally:
+                archive.close()
+
     def test_compaction_ignores_invalid_declared_header_size(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp) / "source.w3x"

@@ -1860,6 +1860,18 @@ def build(args: argparse.Namespace) -> int:
                 % (chapter.name, ydwe_pickup_fixes),
                 flush=True,
             )
+        base_script, quest_icon_fixes = ITEM.patch_legacy_quest_icons(
+            base_script
+        )
+        if quest_icon_fixes:
+            print(
+                "legacy quest icon fixes %s: %d"
+                % (
+                    chapter.name,
+                    sum(quest_icon_fixes.values()),
+                ),
+                flush=True,
+            )
         if extended_cache_module is not None:
             base_script, extended_cache_records = (
                 EXTENDED_CACHE.patch_script(base_script)

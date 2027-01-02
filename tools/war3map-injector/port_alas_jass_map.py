@@ -825,6 +825,13 @@ def build(args: argparse.Namespace) -> int:
             % ydwe_pickup_fixes,
             flush=True,
         )
+    jass, quest_icon_fixes = ITEM.patch_legacy_quest_icons(jass)
+    if quest_icon_fixes:
+        print(
+            "legacy quest icon fixes: %d"
+            % sum(quest_icon_fixes.values()),
+            flush=True,
+        )
 
     work.mkdir(parents=True, exist_ok=True)
     backpack_module: Path | None = None

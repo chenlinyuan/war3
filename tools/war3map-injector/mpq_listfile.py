@@ -107,6 +107,30 @@ def _archive_block_index(
     return None
 
 
+def _archive_block_indices(
+    archive: W.MPQArchive,
+    name: str,
+) -> set[int]:
+    """Return every block referenced by a name's hash pair.
+
+    Protected archives can contain duplicate hash entries for the same name,
+    including multiple ``(listfile)`` blocks.  Looking up only the first
+    matching entry makes the remaining named blocks look unlisted.
+    """
+    hash_a = W._hash_string(name, W.MPQ_HASH_NAME_A)
+    hash_b = W._hash_string(name, W.MPQ_HASH_NAME_B)
+    indices: set[int] = set()
+    for entry in archive.hash_table:
+        if entry[0] != hash_a or entry[1] != hash_b:
+            continue
+        block_index = entry[3] & 0x0FFFFFFF
+        if block_index >= len(archive.block_table):
+            continue
+        if archive.block_table[block_index][3] & W.MPQ_FILE_EXISTS:
+            indices.add(block_index)
+    return indices
+
+
 def _missing_named_blocks(
     archive: W.MPQArchive,
     names: list[str],
@@ -120,17 +144,16 @@ def _missing_named_blocks(
             & W.MPQ_FILE_EXISTS
         )
     }
-    named_blocks = {
-        index
-        for name in names
-        if (index := _archive_block_index(archive, name)) is not None
-    }
-    named_blocks.update(
-        index
-        for name in ARCHIVE_SPECIAL_NAMES
-        if _archive_has_live_file(archive, name)
-        and (index := _archive_block_index(archive, name)) is not None
-    )
+    named_blocks: set[int] = set()
+    for name in names:
+        named_blocks.update(
+            _archive_block_indices(archive, name)
+        )
+    for name in ARCHIVE_SPECIAL_NAMES:
+        if _archive_has_live_file(archive, name):
+            named_blocks.update(
+                _archive_block_indices(archive, name)
+            )
     return sorted(live_blocks - named_blocks)
 
 
@@ -400,6 +423,7 @@ def preserve_or_sync_listfile(
     mpqadd.add_files(
         str(output),
         [(LISTFILE_NAME, payload)],
+        all_entries=True,
         hero_attributes=False,
         log=lambda _message: None,
     )

@@ -297,6 +297,7 @@ def render_modules_body() -> str:
         <tr><td>神器、四翼与物品浏览器</td><td>完整神器、四翼、搜索与添加命令及对应脚本。</td><td>Reforged 走完整注入；Classic 以物品浏览器路线为主。</td></tr>
         <tr><td>野怪 / 战役装备掉落</td><td>按中立敌对单位和敌方英雄生成装备掉落。</td><td>野怪掉落面向单图，战役掉落按章节处理；可关闭 DE 掉落模型。</td></tr>
         <tr><td>宝库、合成与工程</td><td>六座宝库、部署核心、秘石合成和工程终端链路。</td><td>与通用天赋及源文件兼容检查联动。</td></tr>
+        <tr><td>ALAS 修改指南</td><td>添加一条独立的操作说明任务。</td><td>默认不勾选，避免改变源地图或战役的任务日志。</td></tr>
         <tr><td>压缩、Doctor、存档修复</td><td>成品体积优化、深度检查和存档兼容修复。</td><td>基础压缩与自动修复默认开启；Doctor 与深度压缩按需开启。</td></tr>
       </tbody>
     </table>
@@ -801,6 +802,7 @@ def render_reference_body() -> str:
         <tr><td><code>--resource-mode</code></td><td>选择工程资源经济</td><td>auto / gold_lumber / gold_only。</td></tr>
         <tr><td><code>--wild-equipment-drops</code></td><td>单图野怪掉落</td><td>仅对支持的源文件开放。</td></tr>
         <tr><td><code>--campaign-equipment-drops</code></td><td>战役装备掉落</td><td>按章节规则处理。</td></tr>
+        <tr><td><code>--include-alas-guide</code></td><td>添加 ALAS 修改指南任务</td><td>默认关闭，以保留源文件原有任务日志。</td></tr>
         <tr><td><code>--no-compact</code> / <code>--deep-compact</code></td><td>控制压缩</td><td>默认保留基础压缩；深度压缩按需开启。</td></tr>
         <tr><td><code>--doctor</code> / <code>--no-doctor</code></td><td>控制 Map Doctor</td><td>默认关闭。</td></tr>
         <tr><td><code>--no-repair-saves</code></td><td>关闭自动存档修复</td><td>默认开启修复。</td></tr>

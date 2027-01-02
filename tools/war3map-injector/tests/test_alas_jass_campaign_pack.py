@@ -767,14 +767,15 @@ class AlasJassCampaignPackTests(unittest.TestCase):
             source,
         )
 
-    def test_compact_mode_only_stops_for_unsafe_fixed_blocks(self) -> None:
+    def test_compact_mode_stops_for_untouched_fixed_blocks(self) -> None:
         source = (
             INJECTOR / "mpq_patch.py"
         ).read_text(encoding="utf-8")
 
+        self.assertIn("incoming_names = {", source)
         self.assertIn("index not in block_names", source)
         self.assertIn(
-            "not fixed_block_can_rekey",
+            "block_names[index].lower() not in incoming_names",
             source,
         )
 

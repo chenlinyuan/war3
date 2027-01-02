@@ -4,6 +4,7 @@ rect TT_RECT = null
 trigger TT_ENTER_TRIGGER = null
 trigger TT_SUMMON_SEAL_TRIGGER = null
 trigger TT_SELECT_TRIGGER = null
+trigger TT_LOAD_TRIGGER = null
 trigger TT_TRAIN_TRIGGER = null
 trigger TT_SELL_TRIGGER = null
 trigger TT_DAMAGE_TRIGGER = null
@@ -13,9 +14,11 @@ trigger TT_PANEL_TRIGGER = null
 trigger TT_SWITCH_DIALOG_TRIGGER = null
 trigger TT_TREE_SWITCH_FRAME_TRIGGER = null
 trigger TT_TREE_SWITCH_SELECTION_TRIGGER = null
+timer TT_TREE_SWITCH_VISIBILITY_TIMER = null
 framehandle TT_TREE_SWITCH_FRAME = null
 framehandle TT_TREE_SWITCH_ICON = null
 framehandle TT_TREE_SWITCH_LABEL = null
+framehandle TT_TREE_SWITCH_TOOLTIP_FRAME = null
 dialog array TT_SWITCH_DIALOG
 button array TT_SWITCH_BTN_COMMON
 button array TT_SWITCH_BTN_ILLIDAN
@@ -26,6 +29,8 @@ integer array TT_SWITCH_PENDING
 boolean array TT_SWITCH_SINGLE_ONLY
 unit array TT_SWITCH_TARGET
 boolean TT_TREE_SWITCH_DIRTY = false
+boolean TT_TREE_SWITCH_VISIBLE = true
+boolean TT_LOAD_RECOVERY_PENDING = false
 trigger TT_DEATH_TRIGGER = null
 trigger TT_REVIVE_TRIGGER = null
 trigger TT_ARTIFACT_USE_TRIGGER = null
@@ -155,6 +160,10 @@ boolean TT_ITEM_SYNTHESIS = false
 boolean SYN_INITED = false
 trigger SYN_USE_TRIGGER = null
 trigger SYN_SPELL_TRIGGER = null
+trigger SYN_WORKSHOP_BUTTON_TRIGGER = null
+framehandle SYN_WORKSHOP_BUTTON_FRAME = null
+framehandle SYN_WORKSHOP_BUTTON_ICON = null
+framehandle SYN_WORKSHOP_TOOLTIP_FRAME = null
 hashtable SYN_STATE_TABLE = null
 integer SYN_STONE_ITEM_ID = 'I10F'
 integer SYN_WORKSHOP_CORE_ITEM_ID = 'I1FA'

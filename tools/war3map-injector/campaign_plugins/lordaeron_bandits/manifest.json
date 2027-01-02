@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "lordaeron-bandits",
+  "title": "洛丹伦之匪",
+  "source_sha256": "b1f9338e3d24d7c68d7e0da9260f86f887d6ce614b2f935da877c805650cda4a",
+  "chapters": [
+    "Part 1.w3x",
+    "Part 2.w3x",
+    "Part 3.w3x",
+    "Part 4.w3x",
+    "Part 5.w3x",
+    "Part 6.w3x",
+    "Part 7.w3x",
+    "Part 8.w3x",
+    "Part 9.w3x",
+    "Part 10.w3x",
+    "Part 11.w3x",
+    "Part 12.w3x",
+    "Test.w3x"
+  ],
+  "key_policy": {
+    "default": false,
+    "true": [],
+    "false": []
+  },
+  "lordaeron_garden_fix": {
+    "chapter": "Part 8.w3x",
+    "stale_trigger": "gg_trg_Darley_Def_3",
+    "reason": "The early-stage periodic Darley order must stop when Act 2 starts.",
+    "recovery_command": "skip8",
+    "expected_recovery_rects": {
+      "darley": "gg_rct_Move_038",
+      "nicholas": "gg_rct_Move_039"
+    }
+  },
+  "runtime_tests": [
+    "Enter Part 8 and reach 国王的陨落 Act 2 after both levers are used.",
+    "Confirm Darley continues west with Nicholas and no longer returns to the old city entrance every 30 seconds.",
+    "Reach the garden trigger and confirm the next conversation and combat stage start normally.",
+    "In a save made while Darley is stuck, enter skip8 and confirm Darley and Nicholas move into the next scene."
+  ]
+}

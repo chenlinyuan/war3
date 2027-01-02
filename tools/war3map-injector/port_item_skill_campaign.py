@@ -50,6 +50,20 @@ from doctor.script import lua_ast  # noqa: E402
 
 MARKER = b"-- ALAS_FORSaken_301_ITEM_SKILL_V1\n"
 YDWE_FORMULA_FULL_PICKUP_FIX = b"ALAS_YDWE_FORMULA_FULL_PICKUP_FIX"
+LEGACY_QUEST_ICON_FIXES = (
+    (
+        b"ReplaceableTextures\\\\CommandButtons\\\\"
+        b"BTNTichondrius.tga",
+        b"ReplaceableTextures\\\\CommandButtons\\\\"
+        b"BTNTichondrius.blp",
+    ),
+    (
+        b"ReplaceableTextures\\\\CommandButtons\\\\"
+        b"BTNgryphon.tga",
+        b"ReplaceableTextures\\\\CommandButtons\\\\"
+        b"BTNGryphonRider.blp",
+    ),
+)
 YDWE_FORMULA_CRAFT_FUNCTION_RE = re.compile(
     rb"(?ms)^(?P<indent>[ \t]*)function[ \t]+"
     rb"YDWEStringFormula_+CraftItem[ \t]+takes nothing returns nothing"
@@ -64,6 +78,21 @@ YDWE_FORMULA_FULL_PICKUP_REMOVE_RE = re.compile(
     rb"[ \t]*(?://[^\r\n]*)?(?:\r\n|\n|\r)"
     rb"(?P=indent)endif[ \t]*(?:\r\n|\n|\r|$)"
 )
+
+
+def patch_legacy_quest_icons(
+    script: bytes,
+) -> tuple[bytes, dict[str, int]]:
+    """Replace legacy quest icons missing from Reforged 3.0 data."""
+    output = script
+    records: dict[str, int] = {}
+    for old, new in LEGACY_QUEST_ICON_FIXES:
+        count = output.count(old)
+        if not count:
+            continue
+        output = output.replace(old, new)
+        records[new.decode("ascii")] = count
+    return output, records
 DEFAULT_SOURCE = Path(
     r"C:\Users\Administrator\Documents\Warcraft III\Campaigns"
     r"\被遗忘的王国-3.0.1.24371-缓存修复.w3n"
@@ -798,12 +827,33 @@ def configure_equipment_ownership(
         )
 
 
+def selected_include_alas_guide() -> bool:
+    return os.environ.get(
+        "ALAS_INCLUDE_GUIDE",
+        "",
+    ).strip().lower() in ("1", "true", "yes", "on")
+
+
+def strip_alas_guide_function(text: str) -> str:
+    pattern = re.compile(
+        r"(?ms)^function ALAS_InitGuide takes nothing returns nothing"
+        r"\r?\n.*?^endfunction[ \t]*(?:\r?\n)?"
+    )
+    output, count = pattern.subn("", text, count=1)
+    if count != 1:
+        raise ValueError("ALAS guide function was not found")
+    return output
+
+
 def prepare_alas_startup(
     work: Path,
     *,
     losttemple_test_kit: bool = False,
+    include_alas_guide: bool | None = None,
 ) -> Path:
     """Copy startup scripts and install the manual qt full-map command."""
+    if include_alas_guide is None:
+        include_alas_guide = selected_include_alas_guide()
     source = ROOT / "scripts" / "alas-startup"
     target = work / "_startup"
     if target.exists():
@@ -818,6 +868,10 @@ def prepare_alas_startup(
     )
     functions = target / "f.j"
     text = functions.read_text(encoding="utf-8")
+    changed = False
+    if not include_alas_guide:
+        text = strip_alas_guide_function(text)
+        changed = True
     if "function ALAS_InitQtCommand takes" not in text:
         text += (
             "\nfunction ALAS_KeepFullMap takes nothing returns nothing\n"
@@ -855,14 +909,17 @@ def prepare_alas_startup(
             "    set t = null\n"
             "endfunction\n"
         )
+        changed = True
+    if changed:
         functions.write_text(text, encoding="utf-8")
-    (target / "m.j").write_text(
-        "call ALAS_StartupMessage()\n"
-        "call ALAS_InitGuide()\n"
+    main = "call ALAS_StartupMessage()\n"
+    if include_alas_guide:
+        main += "call ALAS_InitGuide()\n"
+    main += (
         "call ALAS_InitQtCommand()\n"
-        "call ALAS_ScheduleLostTempleTestHero()\n",
-        encoding="utf-8",
+        "call ALAS_ScheduleLostTempleTestHero()\n"
     )
+    (target / "m.j").write_text(main, encoding="utf-8")
     return target
 
 
@@ -2454,7 +2511,10 @@ def build_lua_module(
     extra_script: Path | None = None,
     unit_info_script: Path | None = None,
     warglaive_dir: Path | None = None,
+    include_alas_guide: bool | None = None,
 ) -> bytes:
+    if include_alas_guide is None:
+        include_alas_guide = selected_include_alas_guide()
     wing_globals = (WING_DIR / "g.j").read_text(encoding="utf-8")
     wing_functions = (WING_DIR / "f.j").read_text(encoding="utf-8")
     fr_globals = (FR_DIR / "g.j").read_text(encoding="utf-8")
@@ -2538,6 +2598,10 @@ def build_lua_module(
     startup_functions = (
         ROOT / "scripts" / "alas-startup" / "f.j"
     ).read_text(encoding="utf-8")
+    if not include_alas_guide:
+        startup_functions = strip_alas_guide_function(
+            startup_functions
+        )
 
     source = (
         "globals\n"
@@ -2611,6 +2675,12 @@ TimerStart(__alasInitTimer, 0.20, false, function()
 end)
 end
 """
+    if not include_alas_guide:
+        tail = tail.replace(
+            '  __alasRunInit("GUIDE", ALAS_InitGuide)\n',
+            "",
+            1,
+        )
     init_calls = ""
     if (
         campaign_loot is not None
@@ -3253,6 +3323,16 @@ def inject_chapter(
         raise SystemExit(str(source) + " has no war3map.lua")
     if MARKER in old_lua:
         raise SystemExit(str(source) + " already contains this item/skill module")
+    old_lua, quest_icon_fixes = patch_legacy_quest_icons(old_lua)
+    if quest_icon_fixes:
+        print(
+            "legacy quest icon fixes %s: %d"
+            % (
+                source.name,
+                sum(quest_icon_fixes.values()),
+            ),
+            flush=True,
+        )
     with tempfile.TemporaryDirectory() as temp_name:
         temp = Path(temp_name)
         lua_path = temp / "war3map.lua"

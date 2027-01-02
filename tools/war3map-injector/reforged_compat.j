@@ -3,6 +3,7 @@ type framehandle extends handle
 type originframetype extends handle
 type framepointtype extends handle
 type frameeventtype extends handle
+type textaligntype extends handle
 constant native ConvertUnitRealField takes integer i returns integer
 constant native ConvertAbilityStringLevelField takes integer i returns integer
 constant native ConvertAbilityIntegerField takes integer i returns integer
@@ -11,6 +12,7 @@ constant native ConvertAbilityBooleanField takes integer i returns integer
 constant native ConvertOriginFrameType takes integer i returns originframetype
 constant native ConvertFramePointType takes integer i returns framepointtype
 constant native ConvertFrameEventType takes integer i returns frameeventtype
+constant native ConvertTextAlignType takes integer i returns textaligntype
 
 globals
     constant playerunitevent EVENT_PLAYER_UNIT_DAMAGED = ConvertPlayerUnitEvent(308)
@@ -37,9 +39,20 @@ globals
     constant integer ABILITY_RLF_CAST_RANGE = 0
     constant originframetype ORIGIN_FRAME_GAME_UI = ConvertOriginFrameType(0)
     constant originframetype ORIGIN_FRAME_COMMAND_BUTTON = ConvertOriginFrameType(1)
+    constant originframetype ORIGIN_FRAME_PORTRAIT = ConvertOriginFrameType(16)
     constant framepointtype FRAMEPOINT_TOPLEFT = ConvertFramePointType(0)
+    constant framepointtype FRAMEPOINT_TOP = ConvertFramePointType(1)
+    constant framepointtype FRAMEPOINT_TOPRIGHT = ConvertFramePointType(2)
+    constant framepointtype FRAMEPOINT_LEFT = ConvertFramePointType(3)
     constant framepointtype FRAMEPOINT_CENTER = ConvertFramePointType(4)
+    constant framepointtype FRAMEPOINT_RIGHT = ConvertFramePointType(5)
+    constant framepointtype FRAMEPOINT_BOTTOMLEFT = ConvertFramePointType(6)
+    constant framepointtype FRAMEPOINT_BOTTOM = ConvertFramePointType(7)
     constant frameeventtype FRAMEEVENT_CONTROL_CLICK = ConvertFrameEventType(1)
+    constant frameeventtype FRAMEEVENT_MOUSE_ENTER = ConvertFrameEventType(2)
+    constant frameeventtype FRAMEEVENT_MOUSE_LEAVE = ConvertFrameEventType(3)
+    constant textaligntype TEXT_JUSTIFY_TOP = ConvertTextAlignType(0)
+    constant textaligntype TEXT_JUSTIFY_LEFT = ConvertTextAlignType(3)
 endglobals
 
 function ConvertLoadoutSlot takes integer i returns integer
@@ -189,22 +202,41 @@ endfunction
 function BlzFrameSetScale takes framehandle frame, real scale returns nothing
 endfunction
 
+function BlzFrameSetLevel takes framehandle frame, integer level returns nothing
+endfunction
+
 function BlzFrameSetSize takes framehandle frame, real width, real height returns nothing
 endfunction
 
 function BlzFrameSetText takes framehandle frame, string text returns nothing
 endfunction
 
+function BlzFrameSetTextAlignment takes framehandle frame, textaligntype vert, textaligntype horz returns nothing
+endfunction
+
+function BlzGetTriggerFrameEvent takes nothing returns frameeventtype
+    return null
+endfunction
+
 function BlzTriggerRegisterFrameEvent takes trigger whichTrigger, framehandle frame, frameeventtype eventId returns event
     return null
+endfunction
+
+function BlzFrameSetTooltip takes framehandle frame, framehandle tooltip returns nothing
 endfunction
 
 function BlzFrameIsVisible takes framehandle frame returns boolean
     return false
 endfunction
 
+function BlzFrameSetVisible takes framehandle frame, boolean visible returns nothing
+endfunction
+
 function BlzFrameGetAlpha takes framehandle frame returns integer
     return 0
+endfunction
+
+function BlzDestroyFrame takes framehandle frame returns nothing
 endfunction
 
 function BlzFrameGetName takes framehandle frame returns string
@@ -213,6 +245,10 @@ endfunction
 
 function BlzFrameGetText takes framehandle frame returns string
     return ""
+endfunction
+
+function BlzGetFrameByName takes string name, integer createContext returns framehandle
+    return null
 endfunction
 
 function BlzFrameGetChildrenCount takes framehandle frame returns integer

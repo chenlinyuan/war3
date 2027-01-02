@@ -1557,7 +1557,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                     "acquire": "2000",
                 }
             ),
-            950.0,
+            1200.0,
         )
         self.assertEqual(
             EET.preset_building_acquire_range(
@@ -1568,7 +1568,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                     "acquire": "900",
                 }
             ),
-            950.0,
+            1200.0,
         )
         self.assertEqual(
             EET.preset_building_acquire_range(
@@ -1580,7 +1580,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
                 },
                 5,
             ),
-            1250.0,
+            1500.0,
         )
     def test_object_data_no_longer_writes_global_acquire_ranges(self) -> None:
         source = (
@@ -1637,7 +1637,7 @@ class EngineeringTerminalScriptTests(unittest.TestCase):
         )
         self.assertEqual(
             EET.TOWER_LEVEL_BUILD_TIMES,
-            (45, 15, 22, 32, 45, 60),
+            (22, 7, 11, 16, 22, 30),
         )
 
     def test_talent_visibility_patch_hides_selected_nodes(self) -> None:
@@ -1818,8 +1818,8 @@ class EngineeringObjectDataTests(unittest.TestCase):
             ],
             expected_range_names,
         )
-        self.assertAlmostEqual(range_fields["gba1"], 50.0)
-        self.assertAlmostEqual(range_fields["gmo1"], 50.0)
+        self.assertAlmostEqual(range_fields["gba1"], 100.0)
+        self.assertAlmostEqual(range_fields["gmo1"], 100.0)
         self.assertEqual(
             [
                 range_fields[("greq", level)]
@@ -1827,7 +1827,7 @@ class EngineeringObjectDataTests(unittest.TestCase):
             ],
             [""] * 5,
         )
-        self.assertIn("攻击距离 +250", range_fields[("gub1", 5)])
+        self.assertIn("攻击距离 +500", range_fields[("gub1", 5)])
         rate_fields = by_id[EET.TOWER_RATE_TECH_ID]
         self.assertEqual(rate_fields["glvl"], 5)
         self.assertEqual(rate_fields["gef1"], "rats")
@@ -1852,8 +1852,8 @@ class EngineeringObjectDataTests(unittest.TestCase):
             ],
             expected_rate_names,
         )
-        self.assertAlmostEqual(rate_fields["gba1"], 0.10)
-        self.assertAlmostEqual(rate_fields["gmo1"], 0.10)
+        self.assertAlmostEqual(rate_fields["gba1"], 0.20)
+        self.assertAlmostEqual(rate_fields["gmo1"], 0.20)
         self.assertEqual(
             [
                 rate_fields[("greq", level)]
@@ -1861,7 +1861,7 @@ class EngineeringObjectDataTests(unittest.TestCase):
             ],
             [""] * 5,
         )
-        self.assertIn("攻击速度 +50%", rate_fields[("gub1", 5)])
+        self.assertIn("攻击速度 +100%", rate_fields[("gub1", 5)])
         self.assertNotIn("R0EY", by_id)
         self.assertEqual(by_id["R0EV"]["ginh"], 1)
 
@@ -2546,12 +2546,12 @@ class EngineeringObjectDataTests(unittest.TestCase):
         alpha = by_id[EET.HUB_ID]
         self.assertEqual(alpha["ugol"], 200)
         self.assertEqual(alpha["ulum"], 100)
-        self.assertEqual(alpha["ubld"], 8)
+        self.assertEqual(alpha["ubld"], 4)
 
         excellent = by_id[EET.EXCELLENT_HUB_ID]
         self.assertEqual(excellent["ugol"], 300)
         self.assertEqual(excellent["ulum"], 150)
-        self.assertEqual(excellent["ubld"], 12)
+        self.assertEqual(excellent["ubld"], 6)
 
     def test_managed_refresh_preserves_preexisting_backpack(self) -> None:
         source = (

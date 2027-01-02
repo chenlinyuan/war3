@@ -437,6 +437,142 @@ class LostTempleItemSynthesisTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, self.runtime)
 
+    def test_workshop_quick_button_reuses_planner_entry(self) -> None:
+        start = self.runtime.index(
+            "function SYN_OpenWorkshopForHero takes player owner"
+        )
+        end = self.runtime.index(
+            "function SYN_RecipeCanCraft takes unit u"
+        )
+        helpers = self.runtime[start:end]
+        open_helper = helpers[
+            helpers.index("function SYN_OpenWorkshopForHero takes"):
+            helpers.index("function SYN_OnWorkshopMenu takes")
+        ]
+        spell_entry = helpers[
+            helpers.index("function SYN_OnWorkshopMenu takes"):
+            helpers.index(
+                "function SYN_SingleSelectedWorkshopHero takes"
+            )
+        ]
+        selection = helpers[
+            helpers.index(
+                "function SYN_SingleSelectedWorkshopHero takes"
+            ):
+            helpers.index(
+                "function SYN_RefreshWorkshopQuickButtonForPlayer takes"
+            )
+        ]
+        click = helpers[
+            helpers.index("function SYN_OnWorkshopButtonEvent takes"):
+            helpers.index("function SYN_CreateWorkshopQuickButton takes")
+        ]
+        create = helpers[
+            helpers.index("function SYN_CreateWorkshopQuickButton takes"):
+            helpers.index(
+                "function SYN_RebuildWorkshopQuickButtonAfterLoad takes"
+            )
+        ]
+        rebuild = helpers[
+            helpers.index(
+                "function SYN_RebuildWorkshopQuickButtonAfterLoad takes"
+            ):
+        ]
+        selection_dispatch = helpers[
+            helpers.index(
+                "function TT_OnQuickActionSelectionChanged takes"
+            ):
+        ]
+
+        self.assertIn(
+            "LoadUnitHandle(SYN_STATE_TABLE, GetPlayerId(owner), 0)",
+            open_helper,
+        )
+        self.assertIn(
+            "CreateUnit(owner, SYN_WORKSHOP_PLANNER_UNIT_ID, x, y, "
+            "GetUnitFacing(anchor))",
+            open_helper,
+        )
+        self.assertIn(
+            "SaveUnitHandle(SYN_STATE_TABLE, GetPlayerId(owner), 0, planner)",
+            open_helper,
+        )
+        self.assertIn(
+            "call SelectUnitForPlayerSingle(planner, owner)",
+            open_helper,
+        )
+        self.assertIn(
+            "call SYN_OpenWorkshopForHero(GetOwningPlayer(caster), caster)",
+            spell_entry,
+        )
+        self.assertIn(
+            "if TT_IsLiveHero(u) and GetOwningPlayer(u) == p and "
+            "not IsUnitType(u, UNIT_TYPE_DEAD) and "
+            "GetUnitState(u, UNIT_STATE_LIFE) > 0 then",
+            selection,
+        )
+        self.assertIn("if heroes != 1 then", selection)
+        self.assertIn("call SYN_OpenWorkshopForHero(p, u)", click)
+        self.assertIn(
+            "call TT_RefreshTalentTreeSwitchButtonForPlayer(p)",
+            selection_dispatch,
+        )
+        self.assertIn(
+            "call SYN_RefreshWorkshopQuickButtonForPlayer(p)",
+            selection_dispatch,
+        )
+        for forbidden in (
+            "IssueImmediateOrder",
+            "IssueTargetOrder",
+            "UnitAddItemById",
+            "UnitUseItem",
+            "DisplayTextToPlayer",
+        ):
+            self.assertNotIn(forbidden, click)
+
+        self.assertIn(
+            'BlzCreateFrameByType("SIMPLEBUTTON", '
+            '"ALASWorkshopQuickFrame", gameUi, '
+            '"CommandButtonTemplate", 0)',
+            create,
+        )
+        self.assertIn(
+            "BlzFrameSetPoint(buttonFrame, FRAMEPOINT_CENTER, "
+            "TT_TREE_SWITCH_FRAME, FRAMEPOINT_CENTER, 0.040, 0.0)",
+            create,
+        )
+        self.assertIn(
+            'BlzFrameSetTexture(iconFrame, '
+            '"ReplaceableTextures\\\\CommandButtons\\\\BTNPeasant.blp", '
+            "0, true)",
+            create,
+        )
+        self.assertIn(
+            'TT_CreateQuickActionTooltip("ALASWorkshopButtonTooltip", '
+            'buttonFrame, '
+            '"\u5b9d\u5e93\u5de5\u574a", '
+            '"\u70b9\u51fb\u5728\u5f53\u524d\u82f1\u96c4\u65c1'
+            '\u521b\u5efa\u6216\u9009\u4e2d\u5b9d\u5e93'
+            '\u89c4\u5212\u5e08\u3002")',
+            create,
+        )
+        self.assertIn(
+            "call BlzTriggerRegisterFrameEvent("
+            "SYN_WORKSHOP_BUTTON_TRIGGER, buttonFrame, "
+            "FRAMEEVENT_CONTROL_CLICK)",
+            create,
+        )
+        self.assertIn("FRAMEEVENT_MOUSE_ENTER", create)
+        self.assertIn("FRAMEEVENT_MOUSE_LEAVE", create)
+        self.assertIn("FRAMEEVENT_MOUSE_ENTER", click)
+        self.assertIn("FRAMEEVENT_MOUSE_LEAVE", click)
+        self.assertIn(
+            "call TT_DestroyQuickActionTooltip("
+            '"ALASWorkshopButtonTooltip")',
+            rebuild,
+        )
+        self.assertIn("call SYN_CreateWorkshopQuickButton()", rebuild)
+
     def test_talent_retraining_book_uses_talent_reset_handler(self) -> None:
         self.assertIn(
             "integer TT_TALENT_RETRAIN_ITEM_ID = 'I210'",

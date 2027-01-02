@@ -258,15 +258,10 @@ class LostTempleWarglaiveChargeTests(unittest.TestCase):
             "caster, abilityId, cooldownDuration)",
             finish,
         )
-        self.assertIn(
-            "if WGL_AgilityNode(caster, 'T609') and hitGroup != null then",
-            finish,
-        )
-        self.assertIn(
-            "SetUnitState(caster, UNIT_STATE_MANA",
-            finish,
-        )
-        self.assertIn("BlzEndUnitAbilityCooldown", finish)
+        self.assertIn("call WGL_RemoveRuleForm(caster)", finish)
+        self.assertNotIn("WGL_AgilityNode(caster, 'T609')", finish)
+        self.assertNotIn("SetUnitState(caster, UNIT_STATE_MANA", finish)
+        self.assertNotIn("BlzEndUnitAbilityCooldown", finish)
         self.assertNotIn("BlzSetUnitAbilityCooldownRemaining", finish)
         self.assertNotIn("BlzAdjustUnitAbilityCooldownRemaining", finish)
 
@@ -4257,10 +4252,9 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             module.index("function WGL_SyncUnit takes"):
             module.index("function WGL_DeferredSync takes")
         ]
-        self.assertIn(
-            "if WGL_ITEM_ACTIVE then\n"
-            "        if sealedActive then",
-            sync,
+        self.assertLess(
+            sync.index("if WGL_ITEM_ACTIVE then"),
+            sync.index("if sealedActive then"),
         )
         self.assertIn(
             "call UnitAddAbility(u, WGL_SEALED_AGILITY_ABILITY)",
@@ -5014,6 +5008,348 @@ TriggerAddAction(itemTrigger, WGL_OnItemEvent)
             "not blockedByPathing and not blockedByTree and "
             "traveled >= chargeDistance and WGL_BeginHuntingPursuit(t)",
             charge,
+        )
+
+    def test_hunting_plan_debug_logging_and_plan_markers(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "real WGL_HUNTING_PLAN_MARKER_LIFESPAN = 3.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_PLAN_MARKER_FADEPOINT = 2.2",
+            runtime_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_PLAN_MARKER_SIZE = 0.026",
+            runtime_globals,
+        )
+        self.assertIn(
+            "real WGL_HUNTING_PLAN_MARKER_HEIGHT = 96.0",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_PATH_MARKERS_ENABLED = false",
+            runtime_globals,
+        )
+        self.assertIn("WGL_HUNTING_PLAN_TICK_COUNT = 0", runtime_globals)
+        self.assertIn("WGL_HUNTING_PLAN_BUILDING_SCANS = 0", runtime_globals)
+        self.assertIn("WGL_HUNTING_PLAN_ASTAR_EXPLORED = 0", runtime_globals)
+        self.assertIn(
+            "boolean WGL_HUNTING_PLAN_BUILDING_GRID_READY = false",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean WGL_HUNTING_PLAN_TREE_GRID_READY = false",
+            runtime_globals,
+        )
+        self.assertIn(
+            "boolean WGL_PATH_GRID_PLANNING = false",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer array WGL_PLAN_BUILDING_BLOCK_GRID",
+            runtime_globals,
+        )
+        self.assertIn(
+            "integer array WGL_PLAN_TREE_BLOCK_GRID",
+            runtime_globals,
+        )
+        self.assertIn(
+            "group WGL_HUNTING_PLAN_MARKER_SCAN = null",
+            runtime_globals,
+        )
+
+        begin = runtime[
+            runtime.index("function WGL_HuntingBeginPlanningRound takes"):
+            runtime.index("function WGL_HuntingRangeForUnit takes")
+        ]
+        select = runtime[
+            runtime.index("function WGL_HuntingSelectTarget takes"):
+            runtime.index("function WGL_HuntingInstallPath takes")
+        ]
+        find_path = runtime[
+            runtime.index("function WGL_HuntingFindPath takes"):
+            runtime.index("function WGL_PointSegmentDistanceSquared takes")
+        ]
+        fallback = runtime[
+            runtime.index("function WGL_HuntingTryAStarFallback takes"):
+            runtime.index("function WGL_HuntingFindPath takes")
+        ]
+        markers = runtime[
+            runtime.index("function WGL_HuntingShowPathMarkers takes"):
+            runtime.index("function WGL_HuntingLogPlanSummary takes")
+        ]
+        summary = runtime[
+            runtime.index("function WGL_HuntingLogPlanSummary takes"):
+            runtime.index("function WGL_HuntingShowSegmentMarker takes")
+        ]
+        finalize = runtime[
+            runtime.index("function WGL_HuntingFinalizePlanningRound takes"):
+            runtime.index("function WGL_HuntingPlanTick takes")
+        ]
+        activate = runtime[
+            runtime.index("function WGL_HuntingActivatePrepared takes"):
+            runtime.index("function WGL_HuntingStorePreparedRound takes")
+        ]
+        store = runtime[
+            runtime.index("function WGL_HuntingStorePreparedRound takes"):
+            runtime.index("function WGL_HuntingPlanNext takes")
+        ]
+        plan_tick = runtime[
+            runtime.index("function WGL_HuntingPlanTick takes"):
+            runtime.index("function WGL_HuntingCompleteSegment takes")
+        ]
+
+        self.assertIn("event=HUNTING_PLAN_BEGIN", begin)
+        self.assertIn("event=HUNTING_TARGET_PICK", select)
+        self.assertIn("event=HUNTING_PATH_FOUND kind=direct", find_path)
+        self.assertIn("event=HUNTING_PATH_FOUND kind=singleArc", find_path)
+        self.assertIn("event=HUNTING_PATH_FOUND kind=doubleArc", find_path)
+        self.assertIn(
+            "WGL_HUNTING_PLAN_BUILDING_SCANS = "
+            "WGL_HUNTING_PLAN_BUILDING_SCANS + 1",
+            find_path,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PLAN_TREE_SCANS = "
+            "WGL_HUNTING_PLAN_TREE_SCANS + 1",
+            find_path,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PLAN_ASTAR_RUNS = "
+            "WGL_HUNTING_PLAN_ASTAR_RUNS + 1",
+            fallback,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PLAN_ASTAR_EXPLORED = "
+            "WGL_HUNTING_PLAN_ASTAR_EXPLORED + WGL_ASTAR_EXPLORED",
+            fallback,
+        )
+        for field in (
+            "event=HUNTING_PLAN_SUMMARY",
+            "part=core",
+            "part=work",
+            "part=astar",
+            "part=result",
+            "buildingScans=",
+            "treeScans=",
+            "arcGeom=",
+            "arcCollide=",
+            "astarNodes=",
+            "markerTests=",
+            "maxTick=",
+            "chosenNew=",
+        ):
+            self.assertIn(field, summary)
+
+        self.assertIn(
+            'I2S(pursuit) + "-" + I2S(markerOrder)',
+            markers,
+        )
+        self.assertIn(
+            "SetTextTagColor(marker, 180, 64, 255, 255)",
+            markers,
+        )
+        self.assertIn(
+            "if not WGL_HUNTING_PATH_MARKERS_ENABLED then\n"
+            "        return\n"
+            "    endif",
+            markers,
+        )
+        self.assertIn(
+            "SetTextTagLifespan(marker, "
+            "WGL_HUNTING_PLAN_MARKER_LIFESPAN)",
+            markers,
+        )
+        self.assertNotIn("hitGroup", markers)
+        self.assertNotIn("IsUnitInGroup(victim, hitGroup)", markers)
+        self.assertNotIn("WGL_HUNTING_ROUTE_NEW_HITS", markers)
+        self.assertNotIn("markedTargets", markers)
+        self.assertIn("WGL_IsHuntingTarget(caster, victim)", markers)
+        self.assertIn(
+            "SetTextTagPos(marker, GetUnitX(bestEnemy), "
+            "GetUnitY(bestEnemy), WGL_HUNTING_PLAN_MARKER_HEIGHT)",
+            markers,
+        )
+        self.assertIn("event=HUNTING_PATH_MARKERS", markers)
+        self.assertIn(
+            "call WGL_HuntingShowPathMarkers(timerId, caster, "
+            "completed + 1, WGL_HUNTING_PATH_COUNT, "
+            "WGL_HUNTING_ROUND_ENEMIES)",
+            finalize,
+        )
+        self.assertIn(
+            "call WGL_HuntingShowPathMarkers(timerId, caster, "
+            "completed + 1, pathCount, preparedEnemies)",
+            activate,
+        )
+        self.assertIn(
+            'call WGL_HuntingLogPlanSummary(timerId, caster, "ready")',
+            finalize,
+        )
+        self.assertIn("call WGL_ClearTreeBlocks()", find_path)
+        self.assertIn(
+            "WGL_HUNTING_PLAN_BUILDING_GRID_READY = false",
+            begin,
+        )
+        self.assertIn(
+            "WGL_HUNTING_PLAN_TREE_GRID_READY = false",
+            begin,
+        )
+        self.assertIn(
+            "if not WGL_HUNTING_PLAN_BUILDING_GRID_READY then",
+            find_path,
+        )
+        self.assertIn(
+            "if not WGL_HUNTING_PLAN_TREE_GRID_READY then",
+            find_path,
+        )
+        self.assertIn(
+            "set WGL_PATH_GRID_PLANNING = true",
+            plan_tick,
+        )
+        self.assertIn(
+            "set WGL_PATH_GRID_PLANNING = previousGridPlanning",
+            plan_tick,
+        )
+        self.assertIn(
+            "call SaveGroupHandle(WGL_CHARGE_HT, timerId, 134, "
+            "preparedEnemies)",
+            store,
+        )
+        self.assertIn(
+            "if WGL_HUNTING_PATH_MARKERS_ENABLED then\n"
+            "        set preparedEnemies = CreateGroup()",
+            store,
+        )
+        self.assertIn(
+            "call DestroyGroup(preparedEnemies)",
+            runtime[
+                runtime.index("function WGL_HuntingDiscardPrepared takes"):
+                runtime.index("function WGL_FinishCharge takes")
+            ],
+        )
+
+    def test_hunting_plan_grids_are_isolated_and_reused_per_round(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "warglaive" / "f.j"
+        ).read_text(encoding="utf-8")
+        runtime_globals = (
+            ROOT / "scripts" / "warglaive" / "g.j"
+        ).read_text(encoding="utf-8")
+
+        for declaration in (
+            "boolean WGL_PLAN_BUILDING_BLOCK_ACTIVE = false",
+            "integer WGL_PLAN_BUILDING_GRID_STAMP = 0",
+            "integer WGL_PLAN_BUILDING_GRID_MIN_X = 0",
+            "integer WGL_PLAN_BUILDING_GRID_MIN_Y = 0",
+            "integer WGL_PLAN_BUILDING_GRID_WIDTH = 0",
+            "integer WGL_PLAN_BUILDING_GRID_HEIGHT = 0",
+            "integer array WGL_PLAN_BUILDING_BLOCK_GRID",
+            "boolean WGL_PLAN_TREE_BLOCK_ACTIVE = false",
+            "integer WGL_PLAN_TREE_GRID_STAMP = 0",
+            "integer WGL_PLAN_TREE_GRID_MIN_X = 0",
+            "integer WGL_PLAN_TREE_GRID_MIN_Y = 0",
+            "integer WGL_PLAN_TREE_GRID_WIDTH = 0",
+            "integer WGL_PLAN_TREE_GRID_HEIGHT = 0",
+            "integer array WGL_PLAN_TREE_BLOCK_GRID",
+            "integer WGL_PLAN_TREE_BLOCK_CELLS = 0",
+            "real WGL_PLAN_TREE_LOAD_CLEARANCE = 0.0",
+        ):
+            self.assertIn(declaration, runtime_globals)
+
+        building = runtime[
+            runtime.index("function WGL_MarkBuildingGridCell takes"):
+            runtime.index("function WGL_MarkBuildingFootprint takes")
+        ]
+        building_load = runtime[
+            runtime.index("function WGL_LoadBuildingBlocks takes"):
+            runtime.index("function WGL_BuildingCellBlocked takes")
+        ]
+        building_query = runtime[
+            runtime.index("function WGL_BuildingCellBlocked takes"):
+            runtime.index("function WGL_BuildingPointBlocked takes")
+        ]
+        tree = runtime[
+            runtime.index("function WGL_TreeBlockCallback takes"):
+            runtime.index("function WGL_TreeMoveRatio takes")
+        ]
+        find_path = runtime[
+            runtime.index("function WGL_HuntingFindPath takes"):
+            runtime.index("function WGL_PointSegmentDistanceSquared takes")
+        ]
+
+        self.assertIn("if WGL_PATH_GRID_PLANNING then", building)
+        self.assertIn(
+            "set WGL_PLAN_BUILDING_BLOCK_GRID[index] = "
+            "WGL_PLAN_BUILDING_GRID_STAMP",
+            building,
+        )
+        self.assertIn(
+            "set WGL_BUILDING_BLOCK_GRID[index] = "
+            "WGL_BUILDING_GRID_STAMP",
+            building,
+        )
+        self.assertIn(
+            "if not WGL_HUNTING_PLAN_BUILDING_GRID_READY then",
+            find_path,
+        )
+        self.assertIn(
+            "set WGL_HUNTING_PLAN_BUILDING_GRID_READY = true",
+            find_path,
+        )
+        self.assertIn(
+            "call WGL_LoadBuildingBlocks(startX, startY, "
+            "WGL_HUNTING_MAX_PATH_LENGTH)",
+            find_path,
+        )
+        self.assertLess(
+            find_path.index("if not WGL_HUNTING_PLAN_BUILDING_GRID_READY"),
+            find_path.index(
+                "call WGL_LoadBuildingBlocks(startX, startY, "
+                "WGL_HUNTING_MAX_PATH_LENGTH)"
+            ),
+        )
+        self.assertIn("if WGL_PATH_GRID_PLANNING then", building_load)
+        self.assertIn("set WGL_PLAN_BUILDING_BLOCK_ACTIVE = false", building_load)
+        self.assertIn("set WGL_BUILDING_BLOCK_ACTIVE = false", building_load)
+        self.assertIn("if WGL_PATH_GRID_PLANNING then", building_query)
+        self.assertIn(
+            "return WGL_PLAN_BUILDING_BLOCK_GRID[index] == "
+            "WGL_PLAN_BUILDING_GRID_STAMP",
+            building_query,
+        )
+        self.assertIn(
+            "return WGL_BUILDING_BLOCK_GRID[index] == "
+            "WGL_BUILDING_GRID_STAMP",
+            building_query,
+        )
+
+        self.assertIn("if WGL_PATH_GRID_PLANNING then", tree)
+        self.assertIn(
+            "set WGL_PLAN_TREE_BLOCK_GRID[idx] = "
+            "WGL_PLAN_TREE_GRID_STAMP",
+            tree,
+        )
+        self.assertIn(
+            "set WGL_TREE_BLOCK_GRID[idx] = WGL_TREE_GRID_STAMP",
+            tree,
+        )
+        self.assertIn("call WGL_ClearTreeBlocks()", find_path)
+        self.assertIn(
+            "if not WGL_HUNTING_PLAN_TREE_GRID_READY then",
+            find_path,
+        )
+        self.assertIn(
+            "if not WGL_PLAN_TREE_BLOCK_ACTIVE then",
+            tree,
         )
 
     def test_canonical_warglaive_module_passes_pjass(self) -> None:

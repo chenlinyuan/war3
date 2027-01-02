@@ -746,6 +746,14 @@ def run_cli(argv: list[str]) -> int:
         help="让地图同时允许 SD/HD，画面跟随游戏设置",
     )
     parser.add_argument(
+        "--include-alas-guide",
+        action="store_true",
+        help=(
+            "add the optional ALAS guide quest; disabled by default "
+            "to preserve the source map's quest log"
+        ),
+    )
+    parser.add_argument(
         "--include-cinematic-chapters",
         action="store_true",
         help=(
@@ -828,6 +836,7 @@ def run_cli(argv: list[str]) -> int:
             runtime_debug_logs=args.runtime_debug_logs,
             import_drop_art=args.import_drop_art,
             follow_game_graphics=args.follow_graphics,
+            include_alas_guide=args.include_alas_guide,
             include_cinematic_chapters=(
                 args.include_cinematic_chapters
             ),
@@ -1033,6 +1042,7 @@ class OfflineApp:
         self.runtime_debug_logs_var = tk.BooleanVar(value=False)
         self.import_drop_art_var = tk.BooleanVar(value=True)
         self.follow_graphics_var = tk.BooleanVar(value=False)
+        self.include_alas_guide_var = tk.BooleanVar(value=False)
         self.include_cinematic_chapters_var = tk.BooleanVar(
             value=False
         )
@@ -1064,6 +1074,8 @@ class OfflineApp:
         drop_art_row.pack(fill="x", pady=(4, 0))
         logging_row = ttk.Frame(options)
         logging_row.pack(fill="x", pady=(4, 0))
+        guide_row = ttk.Frame(options)
+        guide_row.pack(fill="x", pady=(4, 0))
         ttk.Label(target_row, text="目标客户端：").pack(side="left")
         self.target_client_combo = ttk.Combobox(
             target_row,
@@ -1351,6 +1363,17 @@ class OfflineApp:
             text="仅在排查问题时开启；会明显增加运行期磁盘写入。",
             foreground="#666666",
         ).pack(side="left", padx=(14, 0))
+        self.include_alas_guide_check = ttk.Checkbutton(
+            guide_row,
+            text="添加 ALAS 修改指南任务",
+            variable=self.include_alas_guide_var,
+        )
+        self.include_alas_guide_check.pack(side="left")
+        ttk.Label(
+            guide_row,
+            text="默认关闭，以保留源地图原有任务日志。",
+            foreground="#666666",
+        ).pack(side="left", padx=(14, 0))
         self.import_drop_art_check = ttk.Checkbutton(
             drop_art_row,
             text="导入决定版掉落模型（默认，增大体积）",
@@ -1555,6 +1578,7 @@ class OfflineApp:
             self.campaign_equipment_drops_check.configure(state="disabled")
             self.import_drop_art_check.configure(state="disabled")
             self.follow_graphics_var.set(False)
+            self.include_alas_guide_var.set(False)
             self.compact_var.set(False)
             self.deep_compact_var.set(False)
             self.include_cinematic_chapters_var.set(False)
@@ -1572,6 +1596,7 @@ class OfflineApp:
                 self.agility_talent_tree_check,
                 self.wild_equipment_drops_check,
                 self.campaign_equipment_drops_check,
+                self.include_alas_guide_check,
             ):
                 widget.configure(state="disabled")
             for widget in self.new_backpack_panel_checks:
@@ -1594,6 +1619,7 @@ class OfflineApp:
             )
             return
         self.deep_compact_check.configure(state="normal")
+        self.include_alas_guide_check.configure(state="normal")
         self.import_drop_art_var.set(True)
         self.import_drop_art_check.configure(state="normal")
         for widget in getattr(self, "artifact_hotkey_entries", ()):
@@ -2389,6 +2415,11 @@ class OfflineApp:
             ),
             import_drop_art=self.import_drop_art_var.get(),
             follow_game_graphics=self.follow_graphics_var.get(),
+            include_alas_guide=(
+                self.include_alas_guide_var.get()
+                if hasattr(self, "include_alas_guide_var")
+                else False
+            ),
             include_cinematic_chapters=(
                 self.include_cinematic_chapters_var.get()
             ),
@@ -2583,6 +2614,11 @@ class OfflineApp:
                 ),
                 import_drop_art=self.import_drop_art_var.get(),
                 follow_game_graphics=self.follow_graphics_var.get(),
+                include_alas_guide=(
+                    self.include_alas_guide_var.get()
+                    if hasattr(self, "include_alas_guide_var")
+                    else False
+                ),
                 include_cinematic_chapters=(
                     self.include_cinematic_chapters_var.get()
                 ),

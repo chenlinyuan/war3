@@ -3529,6 +3529,117 @@ function TT_TreeKindShortName takes integer treeKind returns string
     return "普"
 endfunction
 
+function TT_CreateQuickActionTooltip takes string frameName, framehandle ownerFrame, string titleText, string bodyText returns framehandle
+    local framehandle gameUi = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
+    local framehandle tooltipFrame = BlzCreateFrameByType("FRAME", frameName, gameUi, "", 0)
+    local framehandle backgroundFrame
+    local framehandle topFrame
+    local framehandle bottomFrame
+    local framehandle leftFrame
+    local framehandle rightFrame
+    local framehandle titleFrame
+    local framehandle textFrame
+    if tooltipFrame == null then
+        set gameUi = null
+        return null
+    endif
+    set backgroundFrame = BlzCreateFrameByType("BACKDROP", frameName + "Background", tooltipFrame, "", 0)
+    set topFrame = BlzCreateFrameByType("BACKDROP", frameName + "BorderTop", tooltipFrame, "", 0)
+    set bottomFrame = BlzCreateFrameByType("BACKDROP", frameName + "BorderBottom", tooltipFrame, "", 0)
+    set leftFrame = BlzCreateFrameByType("BACKDROP", frameName + "BorderLeft", tooltipFrame, "", 0)
+    set rightFrame = BlzCreateFrameByType("BACKDROP", frameName + "BorderRight", tooltipFrame, "", 0)
+    set titleFrame = BlzCreateFrameByType("TEXT", frameName + "Title", tooltipFrame, "", 0)
+    set textFrame = BlzCreateFrameByType("TEXT", frameName + "Text", tooltipFrame, "", 0)
+    call BlzFrameSetLevel(tooltipFrame, 100)
+    call BlzFrameSetSize(tooltipFrame, 0.32, 0.042)
+    call BlzFrameSetPoint(tooltipFrame, FRAMEPOINT_LEFT, ownerFrame, FRAMEPOINT_RIGHT, 0.012, 0.0)
+    call BlzFrameSetAllPoints(backgroundFrame, tooltipFrame)
+    call BlzFrameSetTexture(backgroundFrame, "UI\\Widgets\\ToolTips\\Human\\human-tooltip-background.dds", 0, true)
+    call BlzFrameSetTexture(topFrame, "Textures\\white.dds", 0, true)
+    call BlzFrameSetTexture(bottomFrame, "Textures\\white.dds", 0, true)
+    call BlzFrameSetTexture(leftFrame, "Textures\\white.dds", 0, true)
+    call BlzFrameSetTexture(rightFrame, "Textures\\white.dds", 0, true)
+    call BlzFrameSetSize(topFrame, 0.32, 0.0015)
+    call BlzFrameSetPoint(topFrame, FRAMEPOINT_TOPLEFT, tooltipFrame, FRAMEPOINT_TOPLEFT, 0.0, 0.0)
+    call BlzFrameSetSize(bottomFrame, 0.32, 0.0015)
+    call BlzFrameSetPoint(bottomFrame, FRAMEPOINT_BOTTOMLEFT, tooltipFrame, FRAMEPOINT_BOTTOMLEFT, 0.0, 0.0)
+    call BlzFrameSetSize(leftFrame, 0.0015, 0.042)
+    call BlzFrameSetPoint(leftFrame, FRAMEPOINT_TOPLEFT, tooltipFrame, FRAMEPOINT_TOPLEFT, 0.0, 0.0)
+    call BlzFrameSetSize(rightFrame, 0.0015, 0.042)
+    call BlzFrameSetPoint(rightFrame, FRAMEPOINT_TOPRIGHT, tooltipFrame, FRAMEPOINT_TOPRIGHT, 0.0, 0.0)
+    call BlzFrameSetSize(titleFrame, 0.296, 0.016)
+    call BlzFrameSetPoint(titleFrame, FRAMEPOINT_TOPLEFT, tooltipFrame, FRAMEPOINT_TOPLEFT, 0.012, -0.004)
+    call BlzFrameSetTextAlignment(titleFrame, TEXT_JUSTIFY_TOP, TEXT_JUSTIFY_LEFT)
+    call BlzFrameSetText(titleFrame, titleText)
+    call BlzFrameSetSize(textFrame, 0.296, 0.015)
+    call BlzFrameSetPoint(textFrame, FRAMEPOINT_TOPLEFT, tooltipFrame, FRAMEPOINT_TOPLEFT, 0.012, -0.021)
+    call BlzFrameSetTextAlignment(textFrame, TEXT_JUSTIFY_TOP, TEXT_JUSTIFY_LEFT)
+    call BlzFrameSetText(textFrame, bodyText)
+    call BlzFrameSetVisible(tooltipFrame, false)
+    set gameUi = null
+    set backgroundFrame = null
+    set topFrame = null
+    set bottomFrame = null
+    set leftFrame = null
+    set rightFrame = null
+    set titleFrame = null
+    set textFrame = null
+    return tooltipFrame
+endfunction
+
+function TT_PlaceFirstQuickActionButton takes framehandle buttonFrame returns nothing
+    local framehandle portraitFrame = BlzGetOriginFrame(ORIGIN_FRAME_PORTRAIT, 0)
+    if portraitFrame != null then
+        call BlzFrameSetPoint(buttonFrame, FRAMEPOINT_BOTTOM, portraitFrame, FRAMEPOINT_TOP, -0.054, 0.030)
+    else
+        call BlzFrameSetAbsPoint(buttonFrame, FRAMEPOINT_CENTER, 0.135, 0.189)
+    endif
+    set portraitFrame = null
+endfunction
+
+function TT_DestroyQuickActionTooltip takes string frameName returns nothing
+    local framehandle titleFrame = BlzGetFrameByName(frameName + "Title", 0)
+    local framehandle textFrame = BlzGetFrameByName(frameName + "Text", 0)
+    local framehandle backgroundFrame = BlzGetFrameByName(frameName + "Background", 0)
+    local framehandle topFrame = BlzGetFrameByName(frameName + "BorderTop", 0)
+    local framehandle bottomFrame = BlzGetFrameByName(frameName + "BorderBottom", 0)
+    local framehandle leftFrame = BlzGetFrameByName(frameName + "BorderLeft", 0)
+    local framehandle rightFrame = BlzGetFrameByName(frameName + "BorderRight", 0)
+    local framehandle tooltipFrame = BlzGetFrameByName(frameName, 0)
+    if titleFrame != null then
+        call BlzDestroyFrame(titleFrame)
+    endif
+    if textFrame != null then
+        call BlzDestroyFrame(textFrame)
+    endif
+    if backgroundFrame != null then
+        call BlzDestroyFrame(backgroundFrame)
+    endif
+    if topFrame != null then
+        call BlzDestroyFrame(topFrame)
+    endif
+    if bottomFrame != null then
+        call BlzDestroyFrame(bottomFrame)
+    endif
+    if leftFrame != null then
+        call BlzDestroyFrame(leftFrame)
+    endif
+    if rightFrame != null then
+        call BlzDestroyFrame(rightFrame)
+    endif
+    if tooltipFrame != null then
+        call BlzDestroyFrame(tooltipFrame)
+    endif
+    set titleFrame = null
+    set textFrame = null
+    set backgroundFrame = null
+    set topFrame = null
+    set bottomFrame = null
+    set leftFrame = null
+    set rightFrame = null
+    set tooltipFrame = null
+endfunction
+
 function TT_RefreshTalentTreeSwitchButtonForPlayer takes player p returns nothing
     local unit u
     local integer heroIndex = -1
@@ -3555,7 +3666,7 @@ function TT_RefreshTalentTreeSwitchButtonForPlayer takes player p returns nothin
         call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 255)
         call BlzFrameSetText(TT_TREE_SWITCH_LABEL, TT_TreeKindShortName(currentKind))
     else
-        call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, false)
+        call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, true)
         call BlzFrameSetTexture(TT_TREE_SWITCH_ICON, "ReplaceableTextures\\CommandButtons\\BTNbackpack", 0, true)
         call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 80)
         call BlzFrameSetText(TT_TREE_SWITCH_LABEL, "")
@@ -3575,6 +3686,44 @@ function TT_OnTalentTreeSwitchSelectionChanged takes nothing returns nothing
     endif
     set TT_TREE_SWITCH_DIRTY = true
     call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
+endfunction
+
+function TT_SyncTalentTreeSwitchVisibility takes nothing returns nothing
+    local framehandle consoleUi = BlzGetFrameByName("ConsoleUI", 0)
+    local boolean visible = true
+    if consoleUi == null then
+        set consoleUi = BlzGetOriginFrame(ORIGIN_FRAME_COMMAND_BUTTON, 0)
+    endif
+    if consoleUi != null then
+        set visible = BlzFrameIsVisible(consoleUi) and BlzFrameGetAlpha(consoleUi) > 0
+    endif
+    if visible == TT_TREE_SWITCH_VISIBLE then
+        set consoleUi = null
+        return
+    endif
+    set TT_TREE_SWITCH_VISIBLE = visible
+    if TT_TREE_SWITCH_FRAME != null then
+        call BlzFrameSetVisible(TT_TREE_SWITCH_FRAME, visible)
+        call BlzFrameSetVisible(TT_TREE_SWITCH_ICON, visible)
+        call BlzFrameSetVisible(TT_TREE_SWITCH_LABEL, visible)
+    endif
+    if SYN_WORKSHOP_BUTTON_FRAME != null then
+        call BlzFrameSetVisible(SYN_WORKSHOP_BUTTON_FRAME, visible)
+        call BlzFrameSetVisible(SYN_WORKSHOP_BUTTON_ICON, visible)
+    endif
+    if not visible then
+        if TT_TREE_SWITCH_TOOLTIP_FRAME != null then
+            call BlzFrameSetVisible(TT_TREE_SWITCH_TOOLTIP_FRAME, false)
+        endif
+        if SYN_WORKSHOP_TOOLTIP_FRAME != null then
+            call BlzFrameSetVisible(SYN_WORKSHOP_TOOLTIP_FRAME, false)
+        endif
+    endif
+    set consoleUi = null
+endfunction
+
+function TT_OnTalentTreeSwitchVisibilityTimer takes nothing returns nothing
+    call TT_SyncTalentTreeSwitchVisibility()
 endfunction
 
 function TT_SwitchTalentTree takes unit u, integer treeKind returns boolean
@@ -3855,6 +4004,23 @@ endfunction
 function TT_OnTalentTreeSwitchFrameClicked takes nothing returns nothing
     local player p = GetTriggerPlayer()
     local unit u
+    local frameeventtype frameEvent = BlzGetTriggerFrameEvent()
+    if frameEvent == FRAMEEVENT_MOUSE_ENTER then
+        if TT_TREE_SWITCH_TOOLTIP_FRAME != null then
+            call BlzFrameSetVisible(TT_TREE_SWITCH_TOOLTIP_FRAME, true)
+        endif
+        set p = null
+        return
+    elseif frameEvent == FRAMEEVENT_MOUSE_LEAVE then
+        if TT_TREE_SWITCH_TOOLTIP_FRAME != null then
+            call BlzFrameSetVisible(TT_TREE_SWITCH_TOOLTIP_FRAME, false)
+        endif
+        set p = null
+        return
+    endif
+    if TT_TREE_SWITCH_TOOLTIP_FRAME != null then
+        call BlzFrameSetVisible(TT_TREE_SWITCH_TOOLTIP_FRAME, false)
+    endif
     if p == null or p != GetLocalPlayer() then
         set p = null
         return
@@ -3888,24 +4054,66 @@ function TT_CreateTalentTreeSwitchButton takes nothing returns nothing
     set iconFrame = BlzCreateFrameByType("BACKDROP", "ALASTalentTreeSwitchIcon", gameUi, "", 0)
     set labelFrame = BlzCreateFrameByType("TEXT", "ALASTalentTreeSwitchLabel", gameUi, "", 0)
     call BlzFrameSetSize(buttonFrame, 0.035, 0.035)
-    call BlzFrameSetAbsPoint(buttonFrame, FRAMEPOINT_CENTER, 0.135, 0.189)
+    call TT_PlaceFirstQuickActionButton(buttonFrame)
     call BlzFrameSetAllPoints(iconFrame, buttonFrame)
     call BlzFrameSetPoint(labelFrame, FRAMEPOINT_TOPLEFT, buttonFrame, FRAMEPOINT_TOPLEFT, 0.001, -0.001)
     call BlzFrameSetScale(labelFrame, 1.4)
     set TT_TREE_SWITCH_FRAME = buttonFrame
     set TT_TREE_SWITCH_ICON = iconFrame
     set TT_TREE_SWITCH_LABEL = labelFrame
-    call BlzFrameSetEnable(buttonFrame, false)
+    call BlzFrameSetEnable(buttonFrame, true)
     call BlzFrameSetTexture(iconFrame, "ReplaceableTextures\\CommandButtons\\BTNbackpack", 0, true)
     call BlzFrameSetAlpha(iconFrame, 80)
     call BlzFrameSetText(labelFrame, "")
+    set TT_TREE_SWITCH_TOOLTIP_FRAME = TT_CreateQuickActionTooltip("ALASTalentTreeSwitchTooltip", buttonFrame, "天赋切换", "点击为当前选中的英雄切换天赋树。")
     set TT_TREE_SWITCH_FRAME_TRIGGER = CreateTrigger()
     call BlzTriggerRegisterFrameEvent(TT_TREE_SWITCH_FRAME_TRIGGER, buttonFrame, FRAMEEVENT_CONTROL_CLICK)
+    call BlzTriggerRegisterFrameEvent(TT_TREE_SWITCH_FRAME_TRIGGER, buttonFrame, FRAMEEVENT_MOUSE_ENTER)
+    call BlzTriggerRegisterFrameEvent(TT_TREE_SWITCH_FRAME_TRIGGER, buttonFrame, FRAMEEVENT_MOUSE_LEAVE)
     call TriggerAddAction(TT_TREE_SWITCH_FRAME_TRIGGER, function TT_OnTalentTreeSwitchFrameClicked)
+    set TT_TREE_SWITCH_VISIBLE = true
     set gameUi = null
     set buttonFrame = null
     set iconFrame = null
     set labelFrame = null
+endfunction
+
+function TT_RebuildTalentTreeSwitchButtonAfterLoad takes nothing returns nothing
+    local framehandle oldIcon = BlzGetFrameByName("ALASTalentTreeSwitchIcon", 0)
+    local framehandle oldLabel = BlzGetFrameByName("ALASTalentTreeSwitchLabel", 0)
+    local framehandle oldFrame = BlzGetFrameByName("ALASTalentTreeSwitchFrame", 0)
+    if not TT_MELEE_HERO_TALENTS and not TT_AGILITY_TALENT_TREE then
+        set oldIcon = null
+        set oldLabel = null
+        set oldFrame = null
+        return
+    endif
+    call TT_DestroyQuickActionTooltip("ALASTalentTreeSwitchTooltip")
+    if oldIcon != null then
+        call BlzDestroyFrame(oldIcon)
+    endif
+    if oldLabel != null then
+        call BlzDestroyFrame(oldLabel)
+    endif
+    if oldFrame != null then
+        call BlzDestroyFrame(oldFrame)
+    endif
+    set TT_TREE_SWITCH_FRAME = null
+    set TT_TREE_SWITCH_ICON = null
+    set TT_TREE_SWITCH_LABEL = null
+    set TT_TREE_SWITCH_TOOLTIP_FRAME = null
+    set TT_TREE_SWITCH_FRAME_TRIGGER = null
+    call TT_CreateTalentTreeSwitchButton()
+    if TT_TREE_SWITCH_FRAME != null then
+        set TT_TREE_SWITCH_VISIBLE = true
+        set TT_TREE_SWITCH_DIRTY = true
+        call TT_RefreshTalentTreeSwitchButton()
+        call TT_SyncTalentTreeSwitchVisibility()
+        call TT_LogAppend("event=TREE_SWITCH_BUTTON_REBUILT")
+    endif
+    set oldIcon = null
+    set oldLabel = null
+    set oldFrame = null
 endfunction
 
 function TT_EligiblePointCount takes integer level returns integer
@@ -3998,26 +4206,20 @@ function SYN_LoadRecipeData takes nothing returns nothing
 endfunction
 // SYN_RECIPE_DATA_END
 
-function SYN_OnWorkshopMenu takes nothing returns nothing
-    local unit caster
+function SYN_OpenWorkshopForHero takes player owner, unit anchor returns nothing
     local unit planner
-    local player owner
     local real x
     local real y
-    if GetSpellAbilityId() != SYN_WORKSHOP_MENU_OPEN_ABILITY_ID then
+    if owner == null or anchor == null or GetUnitTypeId(anchor) == 0 then
+        set owner = null
+        set anchor = null
         return
     endif
-    set caster = GetTriggerUnit()
-    if caster == null or GetUnitTypeId(caster) == 0 then
-        set caster = null
-        return
-    endif
-    set owner = GetOwningPlayer(caster)
     set planner = LoadUnitHandle(SYN_STATE_TABLE, GetPlayerId(owner), 0)
     if planner == null or GetUnitTypeId(planner) == 0 then
-        set x = GetUnitX(caster) + 64.0
-        set y = GetUnitY(caster)
-        set planner = CreateUnit(owner, SYN_WORKSHOP_PLANNER_UNIT_ID, x, y, GetUnitFacing(caster))
+        set x = GetUnitX(anchor) + 64.0
+        set y = GetUnitY(anchor)
+        set planner = CreateUnit(owner, SYN_WORKSHOP_PLANNER_UNIT_ID, x, y, GetUnitFacing(anchor))
         if planner != null then
             call SaveUnitHandle(SYN_STATE_TABLE, GetPlayerId(owner), 0, planner)
         endif
@@ -4026,7 +4228,183 @@ function SYN_OnWorkshopMenu takes nothing returns nothing
         call SelectUnitForPlayerSingle(planner, owner)
     endif
     set planner = null
+    set owner = null
+    set anchor = null
+endfunction
+
+function SYN_OnWorkshopMenu takes nothing returns nothing
+    local unit caster
+    if GetSpellAbilityId() != SYN_WORKSHOP_MENU_OPEN_ABILITY_ID then
+        return
+    endif
+    set caster = GetTriggerUnit()
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        call SYN_OpenWorkshopForHero(GetOwningPlayer(caster), caster)
+    endif
     set caster = null
+endfunction
+
+function SYN_SingleSelectedWorkshopHero takes player p returns unit
+    local group selected
+    local unit u
+    local unit found = null
+    local integer heroes = 0
+    if p == null then
+        return null
+    endif
+    if GetPlayerController(p) != MAP_CONTROL_USER or GetPlayerSlotState(p) != PLAYER_SLOT_STATE_PLAYING then
+        return null
+    endif
+    set selected = CreateGroup()
+    call SyncSelections()
+    call GroupEnumUnitsSelected(selected, p, null)
+    loop
+        set u = FirstOfGroup(selected)
+        exitwhen u == null
+        call GroupRemoveUnit(selected, u)
+        if TT_IsLiveHero(u) and GetOwningPlayer(u) == p and not IsUnitType(u, UNIT_TYPE_DEAD) and GetUnitState(u, UNIT_STATE_LIFE) > 0 then
+            set heroes = heroes + 1
+            if heroes == 1 then
+                set found = u
+            endif
+        endif
+    endloop
+    call DestroyGroup(selected)
+    set selected = null
+    set u = null
+    if heroes != 1 then
+        set found = null
+    endif
+    return found
+endfunction
+
+function SYN_RefreshWorkshopQuickButtonForPlayer takes player p returns nothing
+    local unit u
+    if SYN_WORKSHOP_BUTTON_FRAME == null then
+        set p = null
+        return
+    endif
+    if p == null or p != GetLocalPlayer() then
+        set p = null
+        return
+    endif
+    set u = SYN_SingleSelectedWorkshopHero(p)
+    if u != null then
+        call BlzFrameSetAlpha(SYN_WORKSHOP_BUTTON_ICON, 255)
+    else
+        call BlzFrameSetAlpha(SYN_WORKSHOP_BUTTON_ICON, 80)
+    endif
+    set u = null
+    set p = null
+endfunction
+
+function SYN_RefreshWorkshopQuickButton takes nothing returns nothing
+    call SYN_RefreshWorkshopQuickButtonForPlayer(GetLocalPlayer())
+endfunction
+
+function SYN_OnWorkshopButtonEvent takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    local unit u
+    local frameeventtype frameEvent = BlzGetTriggerFrameEvent()
+    if frameEvent == FRAMEEVENT_MOUSE_ENTER then
+        if SYN_WORKSHOP_TOOLTIP_FRAME != null then
+            call BlzFrameSetVisible(SYN_WORKSHOP_TOOLTIP_FRAME, true)
+        endif
+        set p = null
+        return
+    elseif frameEvent == FRAMEEVENT_MOUSE_LEAVE then
+        if SYN_WORKSHOP_TOOLTIP_FRAME != null then
+            call BlzFrameSetVisible(SYN_WORKSHOP_TOOLTIP_FRAME, false)
+        endif
+        set p = null
+        return
+    endif
+    if SYN_WORKSHOP_TOOLTIP_FRAME != null then
+        call BlzFrameSetVisible(SYN_WORKSHOP_TOOLTIP_FRAME, false)
+    endif
+    if p == null or p != GetLocalPlayer() then
+        set p = null
+        return
+    endif
+    set u = SYN_SingleSelectedWorkshopHero(p)
+    if u != null then
+        call SYN_OpenWorkshopForHero(p, u)
+    endif
+    set u = null
+    set p = null
+endfunction
+
+function SYN_CreateWorkshopQuickButton takes nothing returns nothing
+    local framehandle gameUi
+    local framehandle buttonFrame
+    local framehandle iconFrame
+    if not TT_ITEM_SYNTHESIS or SYN_WORKSHOP_BUTTON_FRAME != null then
+        return
+    endif
+    set gameUi = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
+    set buttonFrame = BlzCreateFrameByType("SIMPLEBUTTON", "ALASWorkshopQuickFrame", gameUi, "CommandButtonTemplate", 0)
+    set iconFrame = BlzCreateFrameByType("BACKDROP", "ALASWorkshopQuickIcon", gameUi, "", 0)
+    call BlzFrameSetSize(buttonFrame, 0.035, 0.035)
+    if TT_TREE_SWITCH_FRAME != null then
+        call BlzFrameSetPoint(buttonFrame, FRAMEPOINT_CENTER, TT_TREE_SWITCH_FRAME, FRAMEPOINT_CENTER, 0.040, 0.0)
+    else
+        call TT_PlaceFirstQuickActionButton(buttonFrame)
+    endif
+    call BlzFrameSetAllPoints(iconFrame, buttonFrame)
+    set SYN_WORKSHOP_BUTTON_FRAME = buttonFrame
+    set SYN_WORKSHOP_BUTTON_ICON = iconFrame
+    call BlzFrameSetTexture(iconFrame, "ReplaceableTextures\\CommandButtons\\BTNPeasant.blp", 0, true)
+    call BlzFrameSetAlpha(iconFrame, 80)
+    call BlzFrameSetVisible(buttonFrame, TT_TREE_SWITCH_VISIBLE)
+    call BlzFrameSetVisible(iconFrame, TT_TREE_SWITCH_VISIBLE)
+    set SYN_WORKSHOP_TOOLTIP_FRAME = TT_CreateQuickActionTooltip("ALASWorkshopButtonTooltip", buttonFrame, "宝库工坊", "点击在当前英雄旁创建或选中宝库规划师。")
+    set SYN_WORKSHOP_BUTTON_TRIGGER = CreateTrigger()
+    call BlzTriggerRegisterFrameEvent(SYN_WORKSHOP_BUTTON_TRIGGER, buttonFrame, FRAMEEVENT_CONTROL_CLICK)
+    call BlzTriggerRegisterFrameEvent(SYN_WORKSHOP_BUTTON_TRIGGER, buttonFrame, FRAMEEVENT_MOUSE_ENTER)
+    call BlzTriggerRegisterFrameEvent(SYN_WORKSHOP_BUTTON_TRIGGER, buttonFrame, FRAMEEVENT_MOUSE_LEAVE)
+    call TriggerAddAction(SYN_WORKSHOP_BUTTON_TRIGGER, function SYN_OnWorkshopButtonEvent)
+    set gameUi = null
+    set buttonFrame = null
+    set iconFrame = null
+endfunction
+
+function SYN_RebuildWorkshopQuickButtonAfterLoad takes nothing returns nothing
+    local framehandle oldIcon = BlzGetFrameByName("ALASWorkshopQuickIcon", 0)
+    local framehandle oldFrame = BlzGetFrameByName("ALASWorkshopQuickFrame", 0)
+    if not TT_ITEM_SYNTHESIS or not SYN_INITED then
+        set oldIcon = null
+        set oldFrame = null
+        return
+    endif
+    call TT_DestroyQuickActionTooltip("ALASWorkshopButtonTooltip")
+    if oldIcon != null then
+        call BlzDestroyFrame(oldIcon)
+    endif
+    if oldFrame != null then
+        call BlzDestroyFrame(oldFrame)
+    endif
+    set SYN_WORKSHOP_BUTTON_FRAME = null
+    set SYN_WORKSHOP_BUTTON_ICON = null
+    set SYN_WORKSHOP_TOOLTIP_FRAME = null
+    set SYN_WORKSHOP_BUTTON_TRIGGER = null
+    call SYN_CreateWorkshopQuickButton()
+    if SYN_WORKSHOP_BUTTON_FRAME != null then
+        call TT_LogAppend("event=QUICK_ACTION_BUTTONS_REBUILT")
+    endif
+    set oldIcon = null
+    set oldFrame = null
+endfunction
+
+function TT_OnQuickActionSelectionChanged takes nothing returns nothing
+    local player p = GetTriggerPlayer()
+    if p == null or p != GetLocalPlayer() then
+        set p = null
+        return
+    endif
+    set TT_TREE_SWITCH_DIRTY = true
+    call TT_RefreshTalentTreeSwitchButtonForPlayer(p)
+    call SYN_RefreshWorkshopQuickButtonForPlayer(p)
+    set p = null
 endfunction
 
 function SYN_RecipeCanCraft takes unit u, integer recipeIndex returns boolean
@@ -4242,6 +4620,7 @@ function SYN_Init takes nothing returns nothing
     set SYN_SPELL_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(SYN_SPELL_TRIGGER, EVENT_PLAYER_UNIT_SPELL_EFFECT)
     call TriggerAddAction(SYN_SPELL_TRIGGER, function SYN_OnWorkshopMenu)
+    call SYN_CreateWorkshopQuickButton()
     call TT_LogAppend("event=SYNTHESIS_INIT recipes=" + I2S(SYN_RECIPE_COUNT))
     call TT_LogFlush()
 endfunction
@@ -4861,8 +5240,18 @@ endfunction
 function TT_SyncPlayers takes nothing returns nothing
     local integer heroIndex = 0
     local unit u
-    if not TT_START_READY then
+    if not TT_START_READY and not TT_LOAD_RECOVERY_PENDING then
         return
+    endif
+    if TT_LOAD_RECOVERY_PENDING then
+        set TT_LOAD_RECOVERY_PENDING = false
+        set TT_START_READY = true
+        call TT_LogAppend("event=GAME_LOAD_BACKPACK_SYNC")
+        call ExecuteFunc("TT_ScanInitial")
+        call TT_RebuildTalentTreeSwitchButtonAfterLoad()
+        call SYN_RebuildWorkshopQuickButtonAfterLoad()
+        call SYN_RefreshWorkshopQuickButton()
+        set TT_TREE_SWITCH_DIRTY = true
     endif
     call TT_ScanSelectedHeroes()
     loop
@@ -4986,6 +5375,10 @@ function TT_MarkStartReady takes nothing returns nothing
     set TT_TREE_SWITCH_DIRTY = true
     call TT_RefreshTalentTreeSwitchButton()
     call TT_LogFlush()
+endfunction
+
+function TT_HandleGameLoaded takes nothing returns nothing
+    set TT_LOAD_RECOVERY_PENDING = true
 endfunction
 
 function TT_OnEnter takes nothing returns nothing
@@ -5497,13 +5890,10 @@ function TT_Init takes nothing returns nothing
     set TT_SELECT_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_SELECT_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
     call TriggerAddAction(TT_SELECT_TRIGGER, function TT_OnSelected)
+    set TT_LOAD_TRIGGER = CreateTrigger()
+    call TriggerRegisterGameLoadedEventBJ(TT_LOAD_TRIGGER)
+    call TriggerAddAction(TT_LOAD_TRIGGER, function TT_HandleGameLoaded)
     call TT_CreateTalentTreeSwitchButton()
-    if TT_TREE_SWITCH_FRAME != null then
-        set TT_TREE_SWITCH_SELECTION_TRIGGER = CreateTrigger()
-        call TriggerRegisterAnyUnitEventBJ(TT_TREE_SWITCH_SELECTION_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
-        call TriggerRegisterAnyUnitEventBJ(TT_TREE_SWITCH_SELECTION_TRIGGER, EVENT_PLAYER_UNIT_DESELECTED)
-        call TriggerAddAction(TT_TREE_SWITCH_SELECTION_TRIGGER, function TT_OnTalentTreeSwitchSelectionChanged)
-    endif
     set TT_TRAIN_TRIGGER = CreateTrigger()
     call TriggerRegisterAnyUnitEventBJ(TT_TRAIN_TRIGGER, EVENT_PLAYER_UNIT_TRAIN_FINISH)
     call TriggerAddAction(TT_TRAIN_TRIGGER, function TT_OnTrained)
@@ -5549,5 +5939,13 @@ function TT_Init takes nothing returns nothing
     call TimerStart(CreateTimer(), 1.50, false, function TT_MarkStartReady)
     call TimerStart(CreateTimer(), 1.00, true, function TT_SyncPlayers)
     call SYN_Init()
+    if TT_TREE_SWITCH_FRAME != null or SYN_WORKSHOP_BUTTON_FRAME != null then
+        set TT_TREE_SWITCH_SELECTION_TRIGGER = CreateTrigger()
+        call TriggerRegisterAnyUnitEventBJ(TT_TREE_SWITCH_SELECTION_TRIGGER, EVENT_PLAYER_UNIT_SELECTED)
+        call TriggerRegisterAnyUnitEventBJ(TT_TREE_SWITCH_SELECTION_TRIGGER, EVENT_PLAYER_UNIT_DESELECTED)
+        call TriggerAddAction(TT_TREE_SWITCH_SELECTION_TRIGGER, function TT_OnQuickActionSelectionChanged)
+        set TT_TREE_SWITCH_VISIBILITY_TIMER = CreateTimer()
+        call TimerStart(TT_TREE_SWITCH_VISIBILITY_TIMER, 0.05, true, function TT_OnTalentTreeSwitchVisibilityTimer)
+    endif
     set chatTrigger = null
 endfunction

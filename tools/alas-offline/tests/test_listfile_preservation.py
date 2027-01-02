@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import subprocess
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ import mpq_listfile as LISTFILE  # noqa: E402
 import offline_core as CORE  # noqa: E402
 import war3mpq as W  # noqa: E402
 from doctor.mpq import mpq_rebuild  # noqa: E402
+from doctor.mpq import mpqadd  # noqa: E402
 
 
 def _campaign_w3f(chapter: str) -> bytes:
@@ -97,6 +99,97 @@ def _listed_names(path: Path) -> list[str]:
         )
     finally:
         archive.close()
+
+
+def _add_listfile_with_duplicate_entry(
+    path: Path,
+) -> None:
+    archive = W.MPQArchive(str(path))
+    try:
+        junk_block = LISTFILE._archive_block_index(
+            archive,
+            r"unlisted\protected_blob.bin",
+        )
+    finally:
+        archive.close()
+    if junk_block is None:
+        raise AssertionError("test archive has no unlisted block")
+
+    mpqadd.add_files(
+        str(path),
+        [
+            (
+                LISTFILE.LISTFILE_NAME,
+                b"war3map.w3i\r\nwar3map.w3t\r\n",
+            )
+        ],
+        hero_attributes=False,
+        log=lambda _message: None,
+    )
+
+    archive = W.MPQArchive(str(path))
+    try:
+        rows = list(archive.hash_table)
+        hash_a = W._hash_string(
+            LISTFILE.LISTFILE_NAME,
+            W.MPQ_HASH_NAME_A,
+        )
+        hash_b = W._hash_string(
+            LISTFILE.LISTFILE_NAME,
+            W.MPQ_HASH_NAME_B,
+        )
+        junk_hash_a = W._hash_string(
+            r"unlisted\protected_blob.bin",
+            W.MPQ_HASH_NAME_A,
+        )
+        junk_hash_b = W._hash_string(
+            r"unlisted\protected_blob.bin",
+            W.MPQ_HASH_NAME_B,
+        )
+        junk_slot = next(
+            index
+            for index, row in enumerate(rows)
+            if row[0] == junk_hash_a
+            and row[1] == junk_hash_b
+            and (row[3] & 0x0FFFFFFF) == junk_block
+        )
+        rows[junk_slot] = (
+            W.MPQ_HASH_ENTRY_EMPTY,
+            W.MPQ_HASH_ENTRY_EMPTY,
+            0xFFFFFFFF,
+            W.MPQ_HASH_ENTRY_DELETED,
+        )
+        base_slot = next(
+            index
+            for index, row in enumerate(rows)
+            if row[0] == hash_a
+            and row[1] == hash_b
+        )
+        duplicate_slot = next(
+            index
+            for index in range(base_slot + 1, len(rows))
+            if rows[index][0] == W.MPQ_HASH_ENTRY_EMPTY
+        )
+        rows[duplicate_slot] = (
+            hash_a,
+            hash_b,
+            0,
+            junk_block,
+        )
+        payload = W._encrypt(
+            b"".join(struct.pack("<IIII", *row) for row in rows),
+            W._hash_string(
+                "(hash table)",
+                W.MPQ_HASH_FILE_KEY,
+            ),
+        )
+        offset = archive.header_offset + archive.hash_table_pos
+    finally:
+        archive.close()
+
+    with open(path, "r+b") as handle:
+        handle.seek(offset)
+        handle.write(payload)
 
 
 class ListfilePreservationTests(unittest.TestCase):
@@ -359,6 +452,44 @@ class ListfilePreservationTests(unittest.TestCase):
                 set(_listed_names(output)),
                 {"war3map.w3i", "war3map.w3t"},
             )
+
+    def test_duplicate_listfile_hash_entries_are_synchronized(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_name:
+            temp = Path(temp_name)
+            source = temp / "source.w3x"
+            output = temp / "output.w3x"
+            for path in (source, output):
+                _write_archive_with_unlisted_block(
+                    path,
+                    include_junk=True,
+                )
+                _add_listfile_with_duplicate_entry(path)
+
+            report = LISTFILE.preserve_or_sync_listfile(
+                source,
+                output,
+            )
+
+            self.assertTrue(report["readable"])
+            self.assertTrue(report["complete"])
+            self.assertEqual(report["unresolved_blocks"], [])
+            self.assertEqual(
+                set(_listed_names(output)),
+                {"war3map.w3i", "war3map.w3t"},
+            )
+            archive = W.MPQArchive(str(output))
+            try:
+                self.assertEqual(
+                    len(
+                        LISTFILE._archive_block_indices(
+                            archive,
+                            LISTFILE.LISTFILE_NAME,
+                        )
+                    ),
+                    2,
+                )
+            finally:
+                archive.close()
 
     def test_recompressed_inherited_block_is_matched_by_payload(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:

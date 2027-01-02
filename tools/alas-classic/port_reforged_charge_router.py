@@ -128,79 +128,84 @@ def _replace_or_append(
     return output
 
 
+def _classic_building_grid_adapter(blocked: bool) -> str:
+    name = (
+        "AC_RT_BuildingCellBlocked"
+        if blocked
+        else "AC_RT_MarkBuildingGridCell"
+    )
+    result = "boolean" if blocked else "nothing"
+    failure = "return false" if blocked else "return"
+    lines = [
+        f"function {name} takes integer gridX, integer gridY returns {result}",
+        "    local integer index",
+        "    local integer chunk",
+        "    local integer slot",
+    ]
+    prefixes = (
+        ("AC_RT_PLAN_BUILDING_BLOCK_GRID", "AC_RT_PLAN_BUILDING_GRID_STAMP"),
+        ("AC_RT_BUILDING_BLOCK_GRID", "AC_RT_BUILDING_GRID_STAMP"),
+    )
+    for branch_index, (array_prefix, stamp) in enumerate(prefixes):
+        if branch_index == 0:
+            lines.append("    if AC_RT_PATH_GRID_PLANNING then")
+        else:
+            lines.append("    else")
+        indent = "        "
+        if branch_index == 0:
+            active = "AC_RT_PLAN_BUILDING_BLOCK_ACTIVE"
+            min_x = "AC_RT_PLAN_BUILDING_GRID_MIN_X"
+            min_y = "AC_RT_PLAN_BUILDING_GRID_MIN_Y"
+            width = "AC_RT_PLAN_BUILDING_GRID_WIDTH"
+            height = "AC_RT_PLAN_BUILDING_GRID_HEIGHT"
+        else:
+            active = "AC_RT_BUILDING_BLOCK_ACTIVE"
+            min_x = "AC_RT_BUILDING_GRID_MIN_X"
+            min_y = "AC_RT_BUILDING_GRID_MIN_Y"
+            width = "AC_RT_BUILDING_GRID_WIDTH"
+            height = "AC_RT_BUILDING_GRID_HEIGHT"
+        lines.extend(
+            [
+                f"{indent}if not {active} then",
+                f"{indent}    {failure}",
+                f"{indent}endif",
+                f"{indent}if gridX < {min_x} or gridX >= {min_x} + {width} then",
+                f"{indent}    {failure}",
+                f"{indent}endif",
+                f"{indent}if gridY < {min_y} or gridY >= {min_y} + {height} then",
+                f"{indent}    {failure}",
+                f"{indent}endif",
+                f"{indent}set index = (gridY - {min_y}) * {width} + (gridX - {min_x})",
+                f"{indent}set chunk = index / 8192",
+                f"{indent}set slot = index - chunk * 8192",
+            ]
+        )
+        for chunk in range(8):
+            keyword = "if" if chunk == 0 else "elseif"
+            lines.append(f"{indent}{keyword} chunk == {chunk} then")
+            if blocked:
+                lines.append(f"{indent}    return {array_prefix}_{chunk}[slot] == {stamp}")
+            else:
+                lines.append(f"{indent}    set {array_prefix}_{chunk}[slot] = {stamp}")
+        lines.append(f"{indent}endif")
+        if blocked:
+            lines.append(f"{indent}return false")
+    lines.append("    endif")
+    if blocked:
+        lines.append("    return false")
+    lines.append("endfunction")
+    return "\n".join(lines)
+
+
 def _adapters() -> dict[str, str]:
     return {
         "AC_RT_UnitHasItem": """function AC_RT_UnitHasItem takes unit u, integer itemId returns boolean
     return AC_HasItem(u, itemId)
 endfunction""",
-        "AC_RT_MarkBuildingGridCell": """function AC_RT_MarkBuildingGridCell takes integer gridX, integer gridY returns nothing
-    local integer index
-    local integer chunk
-    local integer slot
-    if not AC_RT_BUILDING_BLOCK_ACTIVE then
-        return
-    endif
-    if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
-        return
-    endif
-    if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
-        return
-    endif
-    set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
-    set chunk = index / 8192
-    set slot = index - chunk * 8192
-    if chunk == 0 then
-        set AC_RT_BUILDING_BLOCK_GRID_0[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 1 then
-        set AC_RT_BUILDING_BLOCK_GRID_1[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 2 then
-        set AC_RT_BUILDING_BLOCK_GRID_2[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 3 then
-        set AC_RT_BUILDING_BLOCK_GRID_3[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 4 then
-        set AC_RT_BUILDING_BLOCK_GRID_4[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 5 then
-        set AC_RT_BUILDING_BLOCK_GRID_5[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 6 then
-        set AC_RT_BUILDING_BLOCK_GRID_6[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 7 then
-        set AC_RT_BUILDING_BLOCK_GRID_7[slot] = AC_RT_BUILDING_GRID_STAMP
-    endif
-endfunction""",
-        "AC_RT_BuildingCellBlocked": """function AC_RT_BuildingCellBlocked takes integer gridX, integer gridY returns boolean
-    local integer index
-    local integer chunk
-    local integer slot
-    if not AC_RT_BUILDING_BLOCK_ACTIVE then
-        return false
-    endif
-    if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
-        return false
-    endif
-    if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
-        return false
-    endif
-    set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
-    set chunk = index / 8192
-    set slot = index - chunk * 8192
-    if chunk == 0 then
-        return AC_RT_BUILDING_BLOCK_GRID_0[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 1 then
-        return AC_RT_BUILDING_BLOCK_GRID_1[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 2 then
-        return AC_RT_BUILDING_BLOCK_GRID_2[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 3 then
-        return AC_RT_BUILDING_BLOCK_GRID_3[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 4 then
-        return AC_RT_BUILDING_BLOCK_GRID_4[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 5 then
-        return AC_RT_BUILDING_BLOCK_GRID_5[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 6 then
-        return AC_RT_BUILDING_BLOCK_GRID_6[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 7 then
-        return AC_RT_BUILDING_BLOCK_GRID_7[slot] == AC_RT_BUILDING_GRID_STAMP
-    endif
-    return false
+        "AC_RT_MarkBuildingGridCell": _classic_building_grid_adapter(False),
+        "AC_RT_BuildingCellBlocked": _classic_building_grid_adapter(True),
+        "AC_RT_IsRuleUnitInvulnerable": """function AC_RT_IsRuleUnitInvulnerable takes unit target returns boolean
+    return target != null and GetUnitAbilityLevel(target, 'Avul') > 0
 endfunction""",
         "AC_RT_HasFullWarglaive": """function AC_RT_HasFullWarglaive takes unit u returns boolean
     return u != null and AC_HasItem(u, AC_WARGLAIVE_ITEM)
@@ -609,6 +614,7 @@ function AC_RT_Init takes nothing returns nothing
     set AC_RT_JUDGMENT_HT = InitHashtable()
     set AC_RT_JUDGMENT_CAST_HT = InitHashtable()
     set AC_RT_CAST_REGISTER_HT = InitHashtable()
+    set AC_RT_RULE_HT = InitHashtable()
     set AC_RT_BUILDING_FOOTPRINT_HT = InitHashtable()
     set AC_RT_CHARGE_CANDIDATE_GROUP = CreateGroup()
     set AC_RT_COOLDOWN_CLOCK = CreateTimer()
@@ -661,6 +667,13 @@ def _port_globals() -> str:
         "    integer array AC_RT_BUILDING_BLOCK_GRID",
         "\n".join(
             "    integer array AC_RT_BUILDING_BLOCK_GRID_%d" % chunk
+            for chunk in range(8)
+        ),
+    )
+    globals_text = globals_text.replace(
+        "    integer array AC_RT_PLAN_BUILDING_BLOCK_GRID",
+        "\n".join(
+            "    integer array AC_RT_PLAN_BUILDING_BLOCK_GRID_%d" % chunk
             for chunk in range(8)
         ),
     )

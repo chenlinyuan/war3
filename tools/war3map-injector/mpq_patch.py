@@ -427,6 +427,9 @@ def patch(map_path, patches, out_path=None, backup=True, store=(),
             name = name_by_pair.get((entry[0], entry[1]))
             if name is not None and entry[3] < len(block_tbl):
                 block_names[entry[3]] = name
+        incoming_names = {
+            internal.lower() for internal, _data in patches
+        }
         unsafe_fixed = [
             index for index, entry in enumerate(block_tbl)
             if entry[3] & W.MPQ_FILE_EXISTS
@@ -434,11 +437,7 @@ def patch(map_path, patches, out_path=None, backup=True, store=(),
             and entry[3] & W.MPQ_FILE_FIX_KEY
             and (
                 index not in block_names
-                or not fixed_block_can_rekey(
-                    a,
-                    index,
-                    block_names.get(index, ""),
-                )
+                or block_names[index].lower() not in incoming_names
             )
         ]
         if compact and unsafe_fixed:

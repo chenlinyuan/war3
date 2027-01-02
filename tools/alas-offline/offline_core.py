@@ -597,6 +597,7 @@ class BuildResult:
     runtime_debug_logs: bool
     import_drop_art: bool
     follow_game_graphics: bool
+    include_alas_guide: bool
     include_cinematic_chapters: bool
     script_type: str
     chapters: int
@@ -1422,6 +1423,7 @@ class OfflineBuilder:
         runtime_debug_logs: bool = False,
         import_drop_art: bool = True,
         follow_game_graphics: bool = False,
+        include_alas_guide: bool = False,
         include_cinematic_chapters: bool = False,
         repair_saves: bool = True,
         repair_save_dir: Path | None = None,
@@ -1448,6 +1450,8 @@ class OfflineBuilder:
                 incompatible.append("campaign equipment drops")
             if follow_game_graphics:
                 incompatible.append("follow game graphics")
+            if include_alas_guide:
+                incompatible.append("ALAS guide")
             if incompatible:
                 raise OfflineToolError(
                     "classic target does not support: "
@@ -1513,6 +1517,7 @@ class OfflineBuilder:
         )
         self.runtime_debug_logs = bool(runtime_debug_logs)
         self.import_drop_art = bool(import_drop_art)
+        self.include_alas_guide = bool(include_alas_guide)
         self.include_cinematic_chapters = bool(
             include_cinematic_chapters
         )
@@ -1870,6 +1875,9 @@ class OfflineBuilder:
         )
         env["ALAS_FOLLOW_GAME_GRAPHICS"] = (
             "1" if self.follow_game_graphics else "0"
+        )
+        env["ALAS_INCLUDE_GUIDE"] = (
+            "1" if self.include_alas_guide else "0"
         )
         env["PYTHONPATH"] = os.pathsep.join(
             [
@@ -4353,6 +4361,7 @@ class OfflineBuilder:
             runtime_debug_logs=False,
             import_drop_art=self.import_drop_art,
             follow_game_graphics=False,
+            include_alas_guide=False,
             include_cinematic_chapters=False,
             script_type="jass",
             chapters=1,
@@ -5513,6 +5522,7 @@ class OfflineBuilder:
             runtime_debug_logs=self.runtime_debug_logs,
             import_drop_art=self.import_drop_art,
             follow_game_graphics=self.follow_game_graphics,
+            include_alas_guide=self.include_alas_guide,
             include_cinematic_chapters=(
                 self.include_cinematic_chapters
             ),

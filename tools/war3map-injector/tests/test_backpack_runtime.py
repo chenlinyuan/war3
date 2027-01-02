@@ -455,6 +455,50 @@ class BackpackRuntimeTests(unittest.TestCase):
         self.assertNotIn("TT_EnsureBackpack", sync_body)
         self.assertNotIn("HERO_WAIT_BACKPACK_SYNC", sync_body)
 
+    def test_talent_backpack_retries_once_after_game_load(self) -> None:
+        script = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        globals_text = (
+            INJECTOR.parents[1] / "scripts" / "talent-test" / "g.j"
+        ).read_text(encoding="utf-8")
+        start = script.index(
+            "function TT_HandleGameLoaded takes nothing returns nothing"
+        )
+        end = script.index("function TT_OnEnter takes", start)
+        loaded = script[start:end]
+        init_start = script.index(
+            "function TT_Init takes nothing returns nothing"
+        )
+        init = script[init_start:]
+
+        self.assertIn("trigger TT_LOAD_TRIGGER = null", globals_text)
+        self.assertIn(
+            "set TT_LOAD_RECOVERY_PENDING = true",
+            loaded,
+        )
+        self.assertNotIn("call TT_ScanInitial()", loaded)
+        self.assertNotIn("call TT_Rebuild", loaded)
+        sync_start = script.index(
+            "function TT_SyncPlayers takes nothing returns nothing"
+        )
+        sync = script[
+            sync_start:script.index("function TT_OnDamage takes", sync_start)
+        ]
+        self.assertIn("if TT_LOAD_RECOVERY_PENDING then", sync)
+        self.assertIn('call ExecuteFunc("TT_ScanInitial")', sync)
+        self.assertIn("call TT_RebuildTalentTreeSwitchButtonAfterLoad()", sync)
+        self.assertIn("event=GAME_LOAD_BACKPACK_SYNC", sync)
+        self.assertIn(
+            "call TriggerRegisterGameLoadedEventBJ(TT_LOAD_TRIGGER)",
+            init,
+        )
+        self.assertIn(
+            "call TriggerAddAction(TT_LOAD_TRIGGER, "
+            "function TT_HandleGameLoaded)",
+            init,
+        )
+
     def test_talent_sync_does_not_rewrite_ability_ui_every_second(
         self,
     ) -> None:

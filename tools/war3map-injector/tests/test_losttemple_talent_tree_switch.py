@@ -154,8 +154,30 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         )
         self.assertNotIn("ScoreScreenTabButtonTemplate", create)
         self.assertIn(
-            "BlzFrameSetAbsPoint(buttonFrame, FRAMEPOINT_CENTER, 0.135, 0.189)",
+            "call TT_PlaceFirstQuickActionButton(buttonFrame)",
             create,
+        )
+        placement = runtime[
+            runtime.index(
+                "function TT_PlaceFirstQuickActionButton takes"
+            ):
+            runtime.index(
+                "function TT_DestroyQuickActionTooltip takes"
+            )
+        ]
+        self.assertIn(
+            "BlzGetOriginFrame(ORIGIN_FRAME_PORTRAIT, 0)",
+            placement,
+        )
+        self.assertIn(
+            "BlzFrameSetPoint(buttonFrame, FRAMEPOINT_BOTTOM, "
+            "portraitFrame, FRAMEPOINT_TOP, -0.054, 0.030)",
+            placement,
+        )
+        self.assertIn(
+            "BlzFrameSetAbsPoint(buttonFrame, FRAMEPOINT_CENTER, "
+            "0.135, 0.189)",
+            placement,
         )
         self.assertIn(
             "BlzTriggerRegisterFrameEvent(TT_TREE_SWITCH_FRAME_TRIGGER, "
@@ -167,7 +189,152 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             "BlzFrameSetTexture(buttonFrame,",
             create,
         )
-        self.assertIn("BlzFrameSetEnable(buttonFrame, false)", create)
+        self.assertIn("BlzFrameSetEnable(buttonFrame, true)", create)
+
+    def test_tree_switch_button_has_native_style_hover_tooltip(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        tooltip = runtime[
+            runtime.index("function TT_CreateQuickActionTooltip takes"):
+            runtime.index(
+                "function TT_RefreshTalentTreeSwitchButtonForPlayer takes"
+            )
+        ]
+        self.assertIn(
+            'BlzCreateFrameByType("FRAME", frameName, gameUi, "", 0)',
+            tooltip,
+        )
+        self.assertIn(
+            'BlzCreateFrameByType("BACKDROP", '
+            'frameName + "Background", tooltipFrame, "", 0)',
+            tooltip,
+        )
+        self.assertIn("human-tooltip-background.dds", tooltip)
+        self.assertIn("Textures\\\\white.dds", tooltip)
+        self.assertEqual(tooltip.count("BlzFrameSetTexture("), 5)
+        self.assertIn("call BlzFrameSetSize(topFrame, 0.32, 0.0015)", tooltip)
+        self.assertIn("call BlzFrameSetSize(leftFrame, 0.0015, 0.042)", tooltip)
+        self.assertIn(
+            "BlzFrameSetSize(tooltipFrame, 0.32, 0.042)",
+            tooltip,
+        )
+        self.assertNotIn("BlzFrameSetTooltip", tooltip)
+        self.assertIn(
+            "BlzFrameSetPoint(tooltipFrame, FRAMEPOINT_LEFT, "
+            "ownerFrame, FRAMEPOINT_RIGHT, 0.012, 0.0)",
+            tooltip,
+        )
+        self.assertIn(
+            "TEXT_JUSTIFY_TOP, TEXT_JUSTIFY_LEFT",
+            tooltip,
+        )
+        self.assertIn("BlzFrameSetVisible(tooltipFrame, false)", tooltip)
+
+        create = runtime[
+            runtime.index("function TT_CreateTalentTreeSwitchButton takes"):
+            runtime.index(
+                "function TT_RebuildTalentTreeSwitchButtonAfterLoad takes"
+            )
+        ]
+        self.assertIn(
+            'TT_CreateQuickActionTooltip("ALASTalentTreeSwitchTooltip", '
+            'buttonFrame, '
+            '"\u5929\u8d4b\u5207\u6362", '
+            '"\u70b9\u51fb\u4e3a\u5f53\u524d\u9009\u4e2d\u7684'
+            '\u82f1\u96c4\u5207\u6362\u5929\u8d4b\u6811\u3002")',
+            create,
+        )
+        self.assertIn(
+            "call BlzTriggerRegisterFrameEvent("
+            "TT_TREE_SWITCH_FRAME_TRIGGER, buttonFrame, "
+            "FRAMEEVENT_CONTROL_CLICK)",
+            create,
+        )
+        self.assertIn("FRAMEEVENT_MOUSE_ENTER", create)
+        self.assertIn("FRAMEEVENT_MOUSE_LEAVE", create)
+
+        handler = runtime[
+            runtime.index(
+                "function TT_OnTalentTreeSwitchFrameClicked takes"
+            ):
+            runtime.index(
+                "function TT_CreateTalentTreeSwitchButton takes"
+            )
+        ]
+        self.assertIn("FRAMEEVENT_MOUSE_ENTER", handler)
+        self.assertIn("FRAMEEVENT_MOUSE_LEAVE", handler)
+        self.assertIn(
+            "BlzFrameSetVisible(TT_TREE_SWITCH_TOOLTIP_FRAME, true)",
+            handler,
+        )
+        self.assertIn(
+            "BlzFrameSetVisible(TT_TREE_SWITCH_TOOLTIP_FRAME, false)",
+            handler,
+        )
+
+    def test_tree_switch_button_is_rebuilt_after_game_load(self) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        rebuild = runtime[
+            runtime.index(
+                "function TT_RebuildTalentTreeSwitchButtonAfterLoad takes"
+            ):
+            runtime.index("function TT_EligiblePointCount takes")
+        ]
+        self.assertIn(
+            'BlzGetFrameByName("ALASTalentTreeSwitchIcon", 0)',
+            rebuild,
+        )
+        self.assertIn(
+            'BlzGetFrameByName("ALASTalentTreeSwitchLabel", 0)',
+            rebuild,
+        )
+        self.assertIn(
+            'BlzGetFrameByName("ALASTalentTreeSwitchFrame", 0)',
+            rebuild,
+        )
+        self.assertEqual(
+            rebuild.count("call BlzDestroyFrame(old"),
+            3,
+        )
+        for marker in (
+            "set TT_TREE_SWITCH_FRAME = null",
+            "set TT_TREE_SWITCH_ICON = null",
+            "set TT_TREE_SWITCH_LABEL = null",
+            "set TT_TREE_SWITCH_TOOLTIP_FRAME = null",
+            "set TT_TREE_SWITCH_FRAME_TRIGGER = null",
+            "call TT_DestroyQuickActionTooltip(",
+            "call TT_CreateTalentTreeSwitchButton()",
+            "call TT_RefreshTalentTreeSwitchButton()",
+            "call TT_SyncTalentTreeSwitchVisibility()",
+            "event=TREE_SWITCH_BUTTON_REBUILT",
+        ):
+            self.assertIn(marker, rebuild)
+        loaded = runtime[
+            runtime.index("function TT_HandleGameLoaded takes"):
+            runtime.index("function TT_OnEnter takes")
+        ]
+        self.assertIn("set TT_LOAD_RECOVERY_PENDING = true", loaded)
+        self.assertNotIn("call TT_Rebuild", loaded)
+        sync = runtime[
+            runtime.index("function TT_SyncPlayers takes"):
+            runtime.index("function TT_OnDamage takes")
+        ]
+        self.assertIn(
+            "if TT_LOAD_RECOVERY_PENDING then",
+            sync,
+        )
+        self.assertIn(
+            "call TT_RebuildTalentTreeSwitchButtonAfterLoad()",
+            sync,
+        )
+        self.assertIn(
+            "call SYN_RebuildWorkshopQuickButtonAfterLoad()",
+            sync,
+        )
+        self.assertIn("call SYN_RefreshWorkshopQuickButton()", sync)
 
     def test_tree_switch_frame_api_has_pjass_compat_stubs(self) -> None:
         compat = (
@@ -177,12 +344,25 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         for declaration in (
             "type framepointtype extends handle",
             "type frameeventtype extends handle",
+            "type textaligntype extends handle",
             "constant native ConvertFramePointType takes integer i returns framepointtype",
             "constant native ConvertFrameEventType takes integer i returns frameeventtype",
+            "constant native ConvertTextAlignType takes integer i returns textaligntype",
             "constant originframetype ORIGIN_FRAME_GAME_UI = ConvertOriginFrameType(0)",
+            "constant originframetype ORIGIN_FRAME_PORTRAIT = ConvertOriginFrameType(16)",
             "constant framepointtype FRAMEPOINT_TOPLEFT = ConvertFramePointType(0)",
+            "constant framepointtype FRAMEPOINT_TOP = ConvertFramePointType(1)",
+            "constant framepointtype FRAMEPOINT_TOPRIGHT = ConvertFramePointType(2)",
+            "constant framepointtype FRAMEPOINT_LEFT = ConvertFramePointType(3)",
             "constant framepointtype FRAMEPOINT_CENTER = ConvertFramePointType(4)",
+            "constant framepointtype FRAMEPOINT_RIGHT = ConvertFramePointType(5)",
+            "constant framepointtype FRAMEPOINT_BOTTOMLEFT = ConvertFramePointType(6)",
+            "constant framepointtype FRAMEPOINT_BOTTOM = ConvertFramePointType(7)",
             "constant frameeventtype FRAMEEVENT_CONTROL_CLICK = ConvertFrameEventType(1)",
+            "constant frameeventtype FRAMEEVENT_MOUSE_ENTER = ConvertFrameEventType(2)",
+            "constant frameeventtype FRAMEEVENT_MOUSE_LEAVE = ConvertFrameEventType(3)",
+            "constant textaligntype TEXT_JUSTIFY_TOP = ConvertTextAlignType(0)",
+            "constant textaligntype TEXT_JUSTIFY_LEFT = ConvertTextAlignType(3)",
             "function BlzCreateFrameByType takes string typeName, string name, framehandle owner, string inherits, integer createContext returns framehandle",
             "function BlzFrameSetPoint takes framehandle frame, framepointtype point, framehandle relative, framepointtype relativePoint, real x, real y returns nothing",
             "function BlzFrameSetAbsPoint takes framehandle frame, framepointtype point, real x, real y returns nothing",
@@ -191,9 +371,14 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             "function BlzFrameSetAlpha takes framehandle frame, integer alpha returns nothing",
             "function BlzFrameSetTexture takes framehandle frame, string texFile, integer flag, boolean blend returns nothing",
             "function BlzFrameSetScale takes framehandle frame, real scale returns nothing",
+            "function BlzFrameSetLevel takes framehandle frame, integer level returns nothing",
             "function BlzFrameSetSize takes framehandle frame, real width, real height returns nothing",
             "function BlzFrameSetText takes framehandle frame, string text returns nothing",
+            "function BlzFrameSetTextAlignment takes framehandle frame, textaligntype vert, textaligntype horz returns nothing",
+            "function BlzGetTriggerFrameEvent takes nothing returns frameeventtype",
+            "function BlzDestroyFrame takes framehandle frame returns nothing",
             "function BlzTriggerRegisterFrameEvent takes trigger whichTrigger, framehandle frame, frameeventtype eventId returns event",
+            "function BlzFrameSetTooltip takes framehandle frame, framehandle tooltip returns nothing",
         ):
             self.assertIn(declaration, compat)
 
@@ -227,9 +412,11 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             "call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, true)",
             refresh,
         )
-        self.assertIn(
-            "call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, false)",
-            refresh,
+        self.assertEqual(
+            refresh.count(
+                "call BlzFrameSetEnable(TT_TREE_SWITCH_FRAME, true)"
+            ),
+            2,
         )
         self.assertIn(
             "call BlzFrameSetAlpha(TT_TREE_SWITCH_ICON, 80)",
@@ -292,6 +479,65 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn(
             "call TT_RefreshTalentTreeSwitchButtonForPlayer(p)",
             dialog,
+        )
+
+    def test_tree_switch_button_mirrors_game_ui_visibility(
+        self,
+    ) -> None:
+        runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        sync_start = runtime.index(
+            "function TT_SyncTalentTreeSwitchVisibility takes"
+        )
+        sync = runtime[
+            sync_start:runtime.index("endfunction", sync_start)
+        ]
+        self.assertIn(
+            'BlzGetFrameByName("ConsoleUI", 0)',
+            sync,
+        )
+        self.assertIn(
+            "BlzFrameIsVisible(consoleUi) and "
+            "BlzFrameGetAlpha(consoleUi) > 0",
+            sync,
+        )
+        for frame_name in (
+            "TT_TREE_SWITCH_FRAME",
+            "TT_TREE_SWITCH_ICON",
+            "TT_TREE_SWITCH_LABEL",
+            "SYN_WORKSHOP_BUTTON_FRAME",
+            "SYN_WORKSHOP_BUTTON_ICON",
+        ):
+            self.assertIn(
+                "call BlzFrameSetVisible(%s, visible)" % frame_name,
+                sync,
+            )
+        self.assertIn(
+            "call BlzFrameSetVisible("
+            "TT_TREE_SWITCH_TOOLTIP_FRAME, false)",
+            sync,
+        )
+        self.assertIn(
+            "call BlzFrameSetVisible("
+            "SYN_WORKSHOP_TOOLTIP_FRAME, false)",
+            sync,
+        )
+        self.assertNotIn("CinematicModeBJ", sync)
+        init_start = runtime.index(
+            "function TT_Init takes nothing returns nothing"
+        )
+        init = runtime[
+            init_start:runtime.index("endfunction", init_start)
+        ]
+        self.assertIn(
+            "set TT_TREE_SWITCH_VISIBILITY_TIMER = CreateTimer()",
+            init,
+        )
+        self.assertIn(
+            "call TimerStart(TT_TREE_SWITCH_VISIBILITY_TIMER, "
+            "0.05, true, function TT_OnTalentTreeSwitchVisibilityTimer)",
+            init,
         )
 
     def test_active_tree_is_inferred_from_the_single_master_ability(self) -> None:
@@ -426,7 +672,7 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         for tier in range(BUILDER.TIER_COUNT):
             master = entries[BUILDER.agility_talent_id(0)]
             expected = ",".join(
-                BUILDER.agility_node_id(tier, choice)
+                BUILDER.agility_tier_node_id(tier, choice)
                 for choice in range(BUILDER.CHOICES_PER_TIER)
             )
             self.assertIn(
@@ -436,6 +682,23 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
                     for item in master["mods"]
                 ],
             )
+        self.assertEqual(
+            tuple(
+                ",".join(
+                    BUILDER.agility_tier_node_id(tier, choice)
+                    for choice in range(BUILDER.CHOICES_PER_TIER)
+                )
+                for tier in range(BUILDER.TIER_COUNT)
+            ),
+            (
+                "T600,T601,T602",
+                "T603,T604,T605",
+                "T606,T609,T610",
+                "T607,T608,T611",
+                "T612,T613,T614",
+                "T615,T616,T617",
+            ),
+        )
 
         self.assertEqual(entries["T627"]["old"], "AOws")
         self.assertEqual(entries["T628"]["old"], "AOws")
@@ -458,13 +721,26 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             value("T607", "atp1"),
             "雷影闪身",
         )
-        self.assertIn(
-            "眩晕时间+1秒",
-            value("T606", "aub1"),
+        self.assertEqual(
+            value("T606", "atp1"),
+            "雷鸣法相",
         )
-        self.assertIn(
-            "返还10点魔法",
+        self.assertEqual(
+            value("T606", "aub1"),
+            "冲锋命中半径+60，眩晕时间+1秒。",
+        )
+        self.assertEqual(value("T609", "atp1"), "统治")
+        self.assertEqual(
+            value("T609", "aart"),
+            r"ReplaceableTextures\CommandButtons\BTNCommand.blp",
+        )
+        self.assertEqual(
             value("T609", "aub1"),
+            (
+                "主冲锋停止时，将周围800范围内的敌人牵引至身边，"
+                "随后释放一次雷霆一击，"
+                "对350范围内的敌人造成本次冲锋伤害60%的伤害。"
+            ),
         )
         self.assertEqual(value("T628", "adur"), 2.5)
         self.assertEqual(value("T629", "adur"), 6.0)
@@ -495,21 +771,17 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn("额外增加2次追击", value("T616", "aub1"))
         self.assertNotIn("环绕", value("T610", "aub1"))
         self.assertNotIn("环绕", value("T616", "aub1"))
-        self.assertIn("500范围内评估可到达的追击路线", value("T610", "aub1"))
-        self.assertIn("主冲锋正常结束后", value("T610", "aub1"))
-        self.assertIn("自动追加1次追击冲锋", value("T610", "aub1"))
-        self.assertIn(
-            "优先穿过更多本次尚未命中的敌人",
+        self.assertEqual(
             value("T610", "aub1"),
+            "主冲锋结束后，自动追击1次可到达的敌人。",
         )
-        self.assertIn(
-            "会选择具备转向空间的开阔位置",
-            value("T610", "aub1"),
-        )
-        self.assertNotIn("优先选择本次尚未追击过的敌人", value("T610", "aub1"))
-        self.assertNotIn("距离上限提升至3000", value("T610", "aub1"))
-        self.assertIn("攻击速度+200%", value("T615", "aub1"))
+        self.assertNotIn("|n", value("T610", "aub1"))
+        self.assertIn("攻击速度+300%", value("T615", "aub1"))
         self.assertIn("法术免疫", value("T615", "aub1"))
+        self.assertIn(
+            "选择统治时，牵引结束后额外释放两次雷霆一击。",
+            value("T615", "aub1"),
+        )
         self.assertEqual(
             BUILDER.ICON_TRUE_MAN,
             r"ReplaceableTextures\CommandButtons\BTNAvatarOn.blp",
@@ -519,7 +791,21 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             BUILDER.ICON_TRUE_MAN,
         )
         self.assertEqual(entries["T619"]["old"], "AOae")
-        self.assertEqual(value("T619", "Oae2"), 2.0)
+        self.assertEqual(value("T619", "Oae2"), 3.0)
+        self.assertEqual(entries["T639"]["old"], "Ablo")
+        self.assertEqual(value("T639", "Blo1"), 0.0)
+        self.assertEqual(value("T639", "Blo2"), 0.0)
+        self.assertEqual(value("T639", "Blo3"), 0.2)
+        self.assertEqual(value("T639", "adur"), 10.0)
+        self.assertEqual(value("T639", "ahdu"), 10.0)
+        self.assertEqual(value("T639", "abuf"), "B661")
+        self.assertEqual(value("T639", "areq"), "")
+        self.assertEqual(value("T639", "arqa"), 0)
+        self.assertEqual(
+            value("T639", "atar"),
+            "air,ground,friend,organic,mechanical,self,neutral,vuln,invu",
+        )
+        self.assertEqual(value("T639", "arac"), "other")
         self.assertEqual(value("T619", "aart"), BUILDER.ICON_TRUE_MAN)
         self.assertEqual(value("T619", "arar"), BUILDER.ICON_TRUE_MAN)
         self.assertEqual(
@@ -534,6 +820,8 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             for entry in BUILDER.agility_finish_buff_entries()
         }
         self.assertIn(BUILDER.AGILITY_FINISH_BUFF_ID, finish_buffs)
+        self.assertIn("B661", finish_buffs)
+        self.assertEqual(finish_buffs["B661"]["old"], "Bblo")
         finish_buff_mods = {
             mod[0]: mod[4]
             for mod in finish_buffs[BUILDER.AGILITY_FINISH_BUFF_ID]["mods"]
@@ -546,7 +834,7 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertEqual(finish_buff_mods["ftip"], "真男人")
         self.assertEqual(
             finish_buff_mods["fube"],
-            "攻击速度+200%，法术免疫。",
+            "攻击速度+300%，法术免疫。",
         )
         self.assertNotIn("不能", value("T610", "aub1"))
         self.assertNotIn("不能", value("T616", "aub1"))
@@ -590,15 +878,41 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
             "set chargeDamage = chargeDamage + I2R(GetHeroAgi(caster, true)) * 2.0",
             warglaive,
         )
-        self.assertIn(
+        self.assertNotIn(
             "GetUnitState(caster, UNIT_STATE_MANA) + I2R(hitCount) * 10.0",
             warglaive,
         )
-        self.assertIn(
+        self.assertNotIn(
             "cooldownRemaining - I2R(hitCount)",
             warglaive,
         )
         self.assertNotIn("if hitCount > 4 then", warglaive)
+        for marker in (
+            "hashtable WGL_RULE_HT = null",
+            "real WGL_RULE_PULL_RADIUS = 800.0",
+            "real WGL_RULE_PULL_DURATION = 0.5",
+            "integer WGL_RULE_PULL_TICKS = 17",
+            "real WGL_RULE_KNOCKBACK_DELAY = 0.35",
+            "real WGL_RULE_THUNDER_INTERVAL = 0.40",
+            "real WGL_RULE_THUNDER_RADIUS = 350.0",
+            "real WGL_RULE_THUNDER_DAMAGE_RATIO = 0.60",
+            "integer WGL_RULE_FORM_ABILITY = 'T639'",
+            "integer WGL_RULE_FORM_BUFF = 'B661'",
+        ):
+            self.assertIn(marker, warglaive_globals)
+        for marker in (
+            "function WGL_IsRuleTarget takes",
+            "function WGL_DestroyRuleTargets takes",
+            "function WGL_MoveRuleTarget takes",
+            "function WGL_StrikeRuleDamage takes",
+            "function WGL_RulePullTick takes",
+            "function WGL_RulePulseTick takes",
+            "function WGL_TriggerRuleAtStop takes",
+            "call WGL_TriggerRuleAtStop(t, caster, x, y)",
+            "if WGL_AgilityNode(caster, 'T615') then",
+            "set WGL_RULE_HT = InitHashtable()",
+        ):
+            self.assertIn(marker, warglaive)
         self.assertIn(
             "WGL_CHARGE_BASE_DISTANCE + 200.0",
             warglaive,
@@ -1342,7 +1656,7 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn("event=CHARGE_EXPLODE", warglaive)
         explosion = warglaive[
             warglaive.index("function WGL_ExplodeChargeKill takes"):
-            warglaive.index("function WGL_ChargeTick takes")
+            warglaive.index("function WGL_IsRuleUnitInvulnerable takes")
         ]
         self.assertIn(
             "GroupEnumUnitsInRange(WGL_EXPLOSION_GROUP, x, y, "
@@ -1431,6 +1745,198 @@ class LostTempleTalentTreeSwitchTests(unittest.TestCase):
         self.assertIn("call UnitRemoveAbility(u, 'B660')", finish_window)
         self.assertIn("call UnitRemoveAbility(u, 'T625')", finish_window)
         self.assertIn("call TimerStart(t, 3.0, false", finish_window)
+
+    def test_rule_talent_pull_and_thunder_contract(self) -> None:
+        warglaive = (ROOT / "scripts" / "warglaive" / "f.j").read_text(
+            encoding="utf-8"
+        )
+
+        rule = warglaive[
+            warglaive.index("function WGL_IsRuleUnitInvulnerable takes"):
+            warglaive.index("function WGL_ChargeTick takes")
+        ]
+        trigger = warglaive[
+            warglaive.index("function WGL_TriggerRuleAtStop takes"):
+            warglaive.index("function WGL_ChargeTick takes")
+        ]
+        pull_tick = warglaive[
+            warglaive.index("function WGL_RulePullTick takes"):
+            warglaive.index("function WGL_RuleStartPullTick takes")
+        ]
+        pulse_tick = warglaive[
+            warglaive.index("function WGL_RulePulseTick takes"):
+            warglaive.index("function WGL_RulePullTick takes")
+        ]
+        finish_charge = warglaive[
+            warglaive.index("function WGL_FinishCharge takes"):
+            warglaive.index("function WGL_CancelChargeForUnit takes")
+        ]
+        charge_tick = warglaive[
+            warglaive.index("function WGL_ChargeTick takes"):
+            warglaive.index("function WGL_BeginChargeMove takes")
+        ]
+
+        self.assertIn(
+            "function WGL_IsRuleUnitInvulnerable takes unit target "
+            "returns boolean",
+            rule,
+        )
+        self.assertIn("BlzIsUnitInvulnerable(target)", rule)
+        self.assertIn(
+            "function WGL_TriggerRuleAtStop takes timer chargeTimer, "
+            "unit caster, real centerX, real centerY returns nothing",
+            rule,
+        )
+        self.assertIn(
+            "LoadInteger(WGL_CHARGE_HT, chargeTimerId, 11) != 0",
+            trigger,
+        )
+        self.assertIn(
+            "LoadInteger(WGL_CHARGE_HT, chargeTimerId, 60) != 0",
+            trigger,
+        )
+        self.assertIn("not WGL_AgilityNode(caster, 'T609')", trigger)
+        self.assertIn("if WGL_AgilityNode(caster, 'T615') then", trigger)
+        self.assertIn("set extraPulses = 2", trigger)
+        self.assertIn("if WGL_AgilityNode(caster, 'T616') then", trigger)
+        self.assertIn("set delay = WGL_RULE_KNOCKBACK_DELAY", trigger)
+        self.assertIn(
+            "call TimerStart(t, delay, false, "
+            "function WGL_RuleStartPullTick)",
+            trigger,
+        )
+        self.assertIn("WGL_RULE_PULL_RADIUS", rule)
+        self.assertIn(
+            "set targetX = centerX",
+            rule,
+        )
+        self.assertIn("set targetY = centerY", rule)
+        self.assertIn(
+            "set initialMove = 2.0 * distance * "
+            "WGL_RULE_PULL_INTERVAL / WGL_RULE_PULL_DURATION",
+            rule,
+        )
+        self.assertIn("DeathandDecayTarget.mdl", rule)
+        self.assertIn("WGL_TerrainPointClear(nextX, nextY)", rule)
+        self.assertIn("not IsUnitEnemy(target, GetOwningPlayer(caster))", rule)
+        self.assertIn("UNIT_TYPE_STRUCTURE", rule)
+        self.assertIn("IsUnitHidden(target)", rule)
+        self.assertIn(
+            "call ForGroup(targets, function WGL_MoveRuleTarget)",
+            pull_tick,
+        )
+        self.assertIn("WGL_RULE_PULL_TICKS", pull_tick)
+        self.assertIn(
+            "call WGL_DestroyRuleTargets(castId, targets)",
+            pull_tick,
+        )
+        self.assertIn(
+            "call WGL_StrikeRuleDamage(caster, GetUnitX(caster), "
+            "GetUnitY(caster), damage)",
+            pull_tick,
+        )
+        self.assertIn("WGL_RULE_THUNDER_INTERVAL", pull_tick)
+        self.assertIn(
+            "function WGL_RulePulseTick takes nothing returns nothing",
+            pulse_tick,
+        )
+        self.assertIn(
+            "call WGL_StrikeRuleDamage(caster, GetUnitX(caster), "
+            "GetUnitY(caster), damage)",
+            pulse_tick,
+        )
+        self.assertIn("ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC", rule)
+        self.assertNotIn("T609", finish_charge)
+        self.assertNotIn("SetUnitState(caster, UNIT_STATE_MANA", finish_charge)
+        self.assertNotIn("BlzEndUnitAbilityCooldown", finish_charge)
+        self.assertIn(
+            "call WGL_TriggerRuleAtStop(t, caster, x, y)",
+            charge_tick,
+        )
+        self.assertIn(
+            "call WGL_TriggerRuleAtStop(t, caster, previousX, previousY)",
+            charge_tick,
+        )
+        self.assertIn(
+            "WGL_APPLYING_JUDGMENT_DAMAGE or WGL_APPLYING_RULE_DAMAGE",
+            warglaive,
+        )
+
+        form_remove = warglaive[
+            warglaive.index("function WGL_RemoveRuleForm takes"):
+            warglaive.index("function WGL_ApplyRuleForm takes")
+        ]
+        form_apply = warglaive[
+            warglaive.index("function WGL_ApplyRuleForm takes"):
+            warglaive.index("function WGL_SyncRuleForm takes")
+        ]
+        form_sync = warglaive[
+            warglaive.index("function WGL_SyncRuleForm takes"):
+            warglaive.index("function WGL_SyncUnit takes")
+        ]
+        on_charge_point = warglaive[
+            warglaive.index("function WGL_OnChargePoint takes"):
+            warglaive.index("function WGL_OnChargeOrder takes")
+        ]
+        begin_charge_move = warglaive[
+            warglaive.index("function WGL_BeginChargeMove takes"):
+            warglaive.index("function WGL_CanBeginCharge takes")
+        ]
+        hunting_pursuit = warglaive[
+            warglaive.index("function WGL_BeginHuntingPursuit takes"):
+            warglaive.index("function WGL_FinishKnockback takes")
+        ]
+        sync_unit = warglaive[
+            warglaive.index("function WGL_SyncUnit takes"):
+            warglaive.index("function WGL_DeferredSync takes")
+        ]
+
+        self.assertIn("if not WGL_AgilityNode(u, 'T606') then", form_apply)
+        self.assertIn(
+            "if GetUnitAbilityLevel(u, WGL_RULE_FORM_BUFF) > 0 then",
+            form_apply,
+        )
+        self.assertIn(
+            'call IssueTargetOrder(dummy, "bloodlust", u)',
+            form_apply,
+        )
+        self.assertIn(
+            "call SetUnitVertexColor(dummy, 255, 255, 255, 0)",
+            form_apply,
+        )
+        self.assertIn("call SetUnitScale(dummy, 0.01, 0.01, 0.01)", form_apply)
+        self.assertIn(
+            "call UnitRemoveAbility(u, WGL_RULE_FORM_BUFF)",
+            form_remove,
+        )
+        self.assertNotIn("IssueTargetOrder", form_sync)
+        self.assertIn("call WGL_RemoveRuleForm(u)", form_sync)
+        self.assertIn(
+            "call SaveTimerHandle(WGL_CASTER_HT, unitId, 0, t)\n"
+            "    call WGL_ApplyRuleForm(caster)\n"
+            "    call PauseUnit(caster, true)",
+            on_charge_point,
+        )
+        self.assertNotIn("call WGL_ApplyRuleForm(caster)", begin_charge_move)
+        self.assertIn("call WGL_RemoveRuleForm(caster)", finish_charge)
+        self.assertIn("call WGL_RemoveRuleForm(caster)", hunting_pursuit)
+        self.assertIn("call WGL_SyncRuleForm(u)", sync_unit)
+
+        talent_runtime = (
+            ROOT / "scripts" / "talent-test" / "f.j"
+        ).read_text(encoding="utf-8")
+        restore = talent_runtime[
+            talent_runtime.index("function TT_RestoreTalentState takes"):
+            talent_runtime.index("function TT_EnsureTalentMaster takes")
+        ]
+        apply = talent_runtime[
+            talent_runtime.index(
+                "function TT_ApplyTalentSelectionImmediate takes"
+            ):
+            talent_runtime.index("function TT_OnHeroSkill takes")
+        ]
+        self.assertIn("call TT_NotifyWarglaiveTreeChanged(u)", restore)
+        self.assertIn("call TT_NotifyWarglaiveTreeChanged(u)", apply)
 
 
 if __name__ == "__main__":

@@ -2233,6 +2233,7 @@ function AC_RT_Init takes nothing returns nothing
     set AC_RT_JUDGMENT_HT = InitHashtable()
     set AC_RT_JUDGMENT_CAST_HT = InitHashtable()
     set AC_RT_CAST_REGISTER_HT = InitHashtable()
+    set AC_RT_RULE_HT = InitHashtable()
     set AC_RT_BUILDING_FOOTPRINT_HT = InitHashtable()
     set AC_RT_CHARGE_CANDIDATE_GROUP = CreateGroup()
     set AC_RT_COOLDOWN_CLOCK = CreateTimer()
@@ -2285,6 +2286,39 @@ endfunction
 
 function AC_RT_GetChargeCooldown takes unit caster, integer abilityId, boolean sealedCharge returns real
     return AC_RT_CHARGE_COOLDOWN
+endfunction
+
+function AC_RT_RemoveRuleForm takes unit u returns nothing
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    if GetUnitAbilityLevel(u, AC_RT_RULE_FORM_BUFF) > 0 then
+        call UnitRemoveAbility(u, AC_RT_RULE_FORM_BUFF)
+    endif
+endfunction
+
+function AC_RT_ApplyRuleForm takes unit u returns nothing
+    local unit dummy
+    if u == null or GetUnitTypeId(u) == 0 then
+        return
+    endif
+    if not AC_RT_AgilityNode(u, 'T606') then
+        return
+    endif
+    if GetUnitAbilityLevel(u, AC_RT_RULE_FORM_BUFF) > 0 then
+        return
+    endif
+    set dummy = CreateUnit(GetOwningPlayer(u), AC_RT_STUN_DUMMY_TYPE, GetUnitX(u), GetUnitY(u), 0.0)
+    if dummy != null then
+        call UnitAddAbility(dummy, 'Aloc')
+        call SetUnitScale(dummy, 0.01, 0.01, 0.01)
+        call SetUnitVertexColor(dummy, 255, 255, 255, 0)
+        call UnitAddAbility(dummy, AC_RT_RULE_FORM_ABILITY)
+        call SetUnitAbilityLevel(dummy, AC_RT_RULE_FORM_ABILITY, 1)
+        call IssueTargetOrder(dummy, "bloodlust", u)
+        call UnitApplyTimedLife(dummy, 'BTLF', 1.0)
+        set dummy = null
+    endif
 endfunction
 
 function AC_RT_ExpireAgilityFinish takes nothing returns nothing
@@ -2507,34 +2541,66 @@ function AC_RT_MarkBuildingGridCell takes integer gridX, integer gridY returns n
     local integer index
     local integer chunk
     local integer slot
-    if not AC_RT_BUILDING_BLOCK_ACTIVE then
-        return
-    endif
-    if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
-        return
-    endif
-    if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
-        return
-    endif
-    set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
-    set chunk = index / 8192
-    set slot = index - chunk * 8192
-    if chunk == 0 then
-        set AC_RT_BUILDING_BLOCK_GRID_0[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 1 then
-        set AC_RT_BUILDING_BLOCK_GRID_1[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 2 then
-        set AC_RT_BUILDING_BLOCK_GRID_2[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 3 then
-        set AC_RT_BUILDING_BLOCK_GRID_3[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 4 then
-        set AC_RT_BUILDING_BLOCK_GRID_4[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 5 then
-        set AC_RT_BUILDING_BLOCK_GRID_5[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 6 then
-        set AC_RT_BUILDING_BLOCK_GRID_6[slot] = AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 7 then
-        set AC_RT_BUILDING_BLOCK_GRID_7[slot] = AC_RT_BUILDING_GRID_STAMP
+    if AC_RT_PATH_GRID_PLANNING then
+        if not AC_RT_PLAN_BUILDING_BLOCK_ACTIVE then
+            return
+        endif
+        if gridX < AC_RT_PLAN_BUILDING_GRID_MIN_X or gridX >= AC_RT_PLAN_BUILDING_GRID_MIN_X + AC_RT_PLAN_BUILDING_GRID_WIDTH then
+            return
+        endif
+        if gridY < AC_RT_PLAN_BUILDING_GRID_MIN_Y or gridY >= AC_RT_PLAN_BUILDING_GRID_MIN_Y + AC_RT_PLAN_BUILDING_GRID_HEIGHT then
+            return
+        endif
+        set index = (gridY - AC_RT_PLAN_BUILDING_GRID_MIN_Y) * AC_RT_PLAN_BUILDING_GRID_WIDTH + (gridX - AC_RT_PLAN_BUILDING_GRID_MIN_X)
+        set chunk = index / 8192
+        set slot = index - chunk * 8192
+        if chunk == 0 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_0[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 1 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_1[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 2 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_2[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 3 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_3[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 4 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_4[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 5 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_5[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 6 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_6[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 7 then
+            set AC_RT_PLAN_BUILDING_BLOCK_GRID_7[slot] = AC_RT_PLAN_BUILDING_GRID_STAMP
+        endif
+    else
+        if not AC_RT_BUILDING_BLOCK_ACTIVE then
+            return
+        endif
+        if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
+            return
+        endif
+        if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
+            return
+        endif
+        set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
+        set chunk = index / 8192
+        set slot = index - chunk * 8192
+        if chunk == 0 then
+            set AC_RT_BUILDING_BLOCK_GRID_0[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 1 then
+            set AC_RT_BUILDING_BLOCK_GRID_1[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 2 then
+            set AC_RT_BUILDING_BLOCK_GRID_2[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 3 then
+            set AC_RT_BUILDING_BLOCK_GRID_3[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 4 then
+            set AC_RT_BUILDING_BLOCK_GRID_4[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 5 then
+            set AC_RT_BUILDING_BLOCK_GRID_5[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 6 then
+            set AC_RT_BUILDING_BLOCK_GRID_6[slot] = AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 7 then
+            set AC_RT_BUILDING_BLOCK_GRID_7[slot] = AC_RT_BUILDING_GRID_STAMP
+        endif
     endif
 endfunction
 
@@ -2635,9 +2701,15 @@ function AC_RT_LoadBuildingBlocks takes real startX, real startY, real travelRad
     local group structures
     local boolexpr condition
     local rect area
-    set AC_RT_BUILDING_BLOCK_ACTIVE = false
-    set AC_RT_BUILDING_GRID_WIDTH = 0
-    set AC_RT_BUILDING_GRID_HEIGHT = 0
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_BUILDING_BLOCK_ACTIVE = false
+        set AC_RT_PLAN_BUILDING_GRID_WIDTH = 0
+        set AC_RT_PLAN_BUILDING_GRID_HEIGHT = 0
+    else
+        set AC_RT_BUILDING_BLOCK_ACTIVE = false
+        set AC_RT_BUILDING_GRID_WIDTH = 0
+        set AC_RT_BUILDING_GRID_HEIGHT = 0
+    endif
     if travelRadius <= 0.5 or AC_RT_BUILDING_FOOTPRINT_HT == null then
         return
     endif
@@ -2646,21 +2718,42 @@ function AC_RT_LoadBuildingBlocks takes real startX, real startY, real travelRad
     set maxWorldX = startX + searchRadius
     set minWorldY = startY - searchRadius
     set maxWorldY = startY + searchRadius
-    set AC_RT_BUILDING_GRID_MIN_X = AC_RT_PathFloor(minWorldX / I2R(AC_RT_PATH_CELL_SIZE))
-    set AC_RT_BUILDING_GRID_MIN_Y = AC_RT_PathFloor(minWorldY / I2R(AC_RT_PATH_CELL_SIZE))
-    set AC_RT_BUILDING_GRID_WIDTH = AC_RT_PathFloor(maxWorldX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_BUILDING_GRID_MIN_X + 1
-    set AC_RT_BUILDING_GRID_HEIGHT = AC_RT_PathFloor(maxWorldY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_BUILDING_GRID_MIN_Y + 1
-    set cellCount = AC_RT_BUILDING_GRID_WIDTH * AC_RT_BUILDING_GRID_HEIGHT
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_BUILDING_GRID_MIN_X = AC_RT_PathFloor(minWorldX / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_PLAN_BUILDING_GRID_MIN_Y = AC_RT_PathFloor(minWorldY / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_PLAN_BUILDING_GRID_WIDTH = AC_RT_PathFloor(maxWorldX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_PLAN_BUILDING_GRID_MIN_X + 1
+        set AC_RT_PLAN_BUILDING_GRID_HEIGHT = AC_RT_PathFloor(maxWorldY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_PLAN_BUILDING_GRID_MIN_Y + 1
+        set cellCount = AC_RT_PLAN_BUILDING_GRID_WIDTH * AC_RT_PLAN_BUILDING_GRID_HEIGHT
+    else
+        set AC_RT_BUILDING_GRID_MIN_X = AC_RT_PathFloor(minWorldX / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_BUILDING_GRID_MIN_Y = AC_RT_PathFloor(minWorldY / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_BUILDING_GRID_WIDTH = AC_RT_PathFloor(maxWorldX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_BUILDING_GRID_MIN_X + 1
+        set AC_RT_BUILDING_GRID_HEIGHT = AC_RT_PathFloor(maxWorldY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_BUILDING_GRID_MIN_Y + 1
+        set cellCount = AC_RT_BUILDING_GRID_WIDTH * AC_RT_BUILDING_GRID_HEIGHT
+    endif
     if cellCount <= 0 or cellCount > AC_RT_BUILDING_GRID_MAX_CELLS then
-        set AC_RT_BUILDING_GRID_WIDTH = 0
-        set AC_RT_BUILDING_GRID_HEIGHT = 0
+        if AC_RT_PATH_GRID_PLANNING then
+            set AC_RT_PLAN_BUILDING_GRID_WIDTH = 0
+            set AC_RT_PLAN_BUILDING_GRID_HEIGHT = 0
+        else
+            set AC_RT_BUILDING_GRID_WIDTH = 0
+            set AC_RT_BUILDING_GRID_HEIGHT = 0
+        endif
         return
     endif
-    set AC_RT_BUILDING_GRID_STAMP = AC_RT_BUILDING_GRID_STAMP + 1
-    if AC_RT_BUILDING_GRID_STAMP <= 0 then
-        set AC_RT_BUILDING_GRID_STAMP = 1
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_BUILDING_GRID_STAMP = AC_RT_PLAN_BUILDING_GRID_STAMP + 1
+        if AC_RT_PLAN_BUILDING_GRID_STAMP <= 0 then
+            set AC_RT_PLAN_BUILDING_GRID_STAMP = 1
+        endif
+        set AC_RT_PLAN_BUILDING_BLOCK_ACTIVE = true
+    else
+        set AC_RT_BUILDING_GRID_STAMP = AC_RT_BUILDING_GRID_STAMP + 1
+        if AC_RT_BUILDING_GRID_STAMP <= 0 then
+            set AC_RT_BUILDING_GRID_STAMP = 1
+        endif
+        set AC_RT_BUILDING_BLOCK_ACTIVE = true
     endif
-    set AC_RT_BUILDING_BLOCK_ACTIVE = true
     set structures = CreateGroup()
     set condition = Filter(function AC_RT_StructureFilter)
     set area = Rect(minWorldX, minWorldY, maxWorldX, maxWorldY)
@@ -2678,34 +2771,68 @@ function AC_RT_BuildingCellBlocked takes integer gridX, integer gridY returns bo
     local integer index
     local integer chunk
     local integer slot
-    if not AC_RT_BUILDING_BLOCK_ACTIVE then
+    if AC_RT_PATH_GRID_PLANNING then
+        if not AC_RT_PLAN_BUILDING_BLOCK_ACTIVE then
+            return false
+        endif
+        if gridX < AC_RT_PLAN_BUILDING_GRID_MIN_X or gridX >= AC_RT_PLAN_BUILDING_GRID_MIN_X + AC_RT_PLAN_BUILDING_GRID_WIDTH then
+            return false
+        endif
+        if gridY < AC_RT_PLAN_BUILDING_GRID_MIN_Y or gridY >= AC_RT_PLAN_BUILDING_GRID_MIN_Y + AC_RT_PLAN_BUILDING_GRID_HEIGHT then
+            return false
+        endif
+        set index = (gridY - AC_RT_PLAN_BUILDING_GRID_MIN_Y) * AC_RT_PLAN_BUILDING_GRID_WIDTH + (gridX - AC_RT_PLAN_BUILDING_GRID_MIN_X)
+        set chunk = index / 8192
+        set slot = index - chunk * 8192
+        if chunk == 0 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_0[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 1 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_1[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 2 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_2[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 3 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_3[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 4 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_4[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 5 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_5[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 6 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_6[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        elseif chunk == 7 then
+            return AC_RT_PLAN_BUILDING_BLOCK_GRID_7[slot] == AC_RT_PLAN_BUILDING_GRID_STAMP
+        endif
         return false
-    endif
-    if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
+    else
+        if not AC_RT_BUILDING_BLOCK_ACTIVE then
+            return false
+        endif
+        if gridX < AC_RT_BUILDING_GRID_MIN_X or gridX >= AC_RT_BUILDING_GRID_MIN_X + AC_RT_BUILDING_GRID_WIDTH then
+            return false
+        endif
+        if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
+            return false
+        endif
+        set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
+        set chunk = index / 8192
+        set slot = index - chunk * 8192
+        if chunk == 0 then
+            return AC_RT_BUILDING_BLOCK_GRID_0[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 1 then
+            return AC_RT_BUILDING_BLOCK_GRID_1[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 2 then
+            return AC_RT_BUILDING_BLOCK_GRID_2[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 3 then
+            return AC_RT_BUILDING_BLOCK_GRID_3[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 4 then
+            return AC_RT_BUILDING_BLOCK_GRID_4[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 5 then
+            return AC_RT_BUILDING_BLOCK_GRID_5[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 6 then
+            return AC_RT_BUILDING_BLOCK_GRID_6[slot] == AC_RT_BUILDING_GRID_STAMP
+        elseif chunk == 7 then
+            return AC_RT_BUILDING_BLOCK_GRID_7[slot] == AC_RT_BUILDING_GRID_STAMP
+        endif
         return false
-    endif
-    if gridY < AC_RT_BUILDING_GRID_MIN_Y or gridY >= AC_RT_BUILDING_GRID_MIN_Y + AC_RT_BUILDING_GRID_HEIGHT then
-        return false
-    endif
-    set index = (gridY - AC_RT_BUILDING_GRID_MIN_Y) * AC_RT_BUILDING_GRID_WIDTH + (gridX - AC_RT_BUILDING_GRID_MIN_X)
-    set chunk = index / 8192
-    set slot = index - chunk * 8192
-    if chunk == 0 then
-        return AC_RT_BUILDING_BLOCK_GRID_0[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 1 then
-        return AC_RT_BUILDING_BLOCK_GRID_1[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 2 then
-        return AC_RT_BUILDING_BLOCK_GRID_2[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 3 then
-        return AC_RT_BUILDING_BLOCK_GRID_3[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 4 then
-        return AC_RT_BUILDING_BLOCK_GRID_4[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 5 then
-        return AC_RT_BUILDING_BLOCK_GRID_5[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 6 then
-        return AC_RT_BUILDING_BLOCK_GRID_6[slot] == AC_RT_BUILDING_GRID_STAMP
-    elseif chunk == 7 then
-        return AC_RT_BUILDING_BLOCK_GRID_7[slot] == AC_RT_BUILDING_GRID_STAMP
     endif
     return false
 endfunction
@@ -2895,23 +3022,42 @@ function AC_RT_TreeBlockCallback takes nothing returns nothing
     endif
     set x = GetDestructableX(d)
     set y = GetDestructableY(d)
-    set clearance = AC_RT_TREE_LOAD_CLEARANCE
+    if AC_RT_PATH_GRID_PLANNING then
+        set clearance = AC_RT_PLAN_TREE_LOAD_CLEARANCE
+    else
+        set clearance = AC_RT_TREE_LOAD_CLEARANCE
+    endif
     set clearanceSquared = clearance * clearance
     set minGridX = AC_RT_PathFloor((x - clearance) / I2R(AC_RT_PATH_CELL_SIZE))
     set maxGridX = AC_RT_PathFloor((x + clearance) / I2R(AC_RT_PATH_CELL_SIZE))
     set minGridY = AC_RT_PathFloor((y - clearance) / I2R(AC_RT_PATH_CELL_SIZE))
     set maxGridY = AC_RT_PathFloor((y + clearance) / I2R(AC_RT_PATH_CELL_SIZE))
-    if minGridX < AC_RT_TREE_GRID_MIN_X then
-        set minGridX = AC_RT_TREE_GRID_MIN_X
-    endif
-    if maxGridX >= AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH then
-        set maxGridX = AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH - 1
-    endif
-    if minGridY < AC_RT_TREE_GRID_MIN_Y then
-        set minGridY = AC_RT_TREE_GRID_MIN_Y
-    endif
-    if maxGridY >= AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT then
-        set maxGridY = AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT - 1
+    if AC_RT_PATH_GRID_PLANNING then
+        if minGridX < AC_RT_PLAN_TREE_GRID_MIN_X then
+            set minGridX = AC_RT_PLAN_TREE_GRID_MIN_X
+        endif
+        if maxGridX >= AC_RT_PLAN_TREE_GRID_MIN_X + AC_RT_PLAN_TREE_GRID_WIDTH then
+            set maxGridX = AC_RT_PLAN_TREE_GRID_MIN_X + AC_RT_PLAN_TREE_GRID_WIDTH - 1
+        endif
+        if minGridY < AC_RT_PLAN_TREE_GRID_MIN_Y then
+            set minGridY = AC_RT_PLAN_TREE_GRID_MIN_Y
+        endif
+        if maxGridY >= AC_RT_PLAN_TREE_GRID_MIN_Y + AC_RT_PLAN_TREE_GRID_HEIGHT then
+            set maxGridY = AC_RT_PLAN_TREE_GRID_MIN_Y + AC_RT_PLAN_TREE_GRID_HEIGHT - 1
+        endif
+    else
+        if minGridX < AC_RT_TREE_GRID_MIN_X then
+            set minGridX = AC_RT_TREE_GRID_MIN_X
+        endif
+        if maxGridX >= AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH then
+            set maxGridX = AC_RT_TREE_GRID_MIN_X + AC_RT_TREE_GRID_WIDTH - 1
+        endif
+        if minGridY < AC_RT_TREE_GRID_MIN_Y then
+            set minGridY = AC_RT_TREE_GRID_MIN_Y
+        endif
+        if maxGridY >= AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT then
+            set maxGridY = AC_RT_TREE_GRID_MIN_Y + AC_RT_TREE_GRID_HEIGHT - 1
+        endif
     endif
     set gridY = minGridY
     loop
@@ -2924,10 +3070,18 @@ function AC_RT_TreeBlockCallback takes nothing returns nothing
             set dx = cellX - x
             set dy = cellY - y
             if dx * dx + dy * dy <= clearanceSquared then
-                set idx = (gridY - AC_RT_TREE_GRID_MIN_Y) * AC_RT_TREE_GRID_WIDTH + (gridX - AC_RT_TREE_GRID_MIN_X)
-                if AC_RT_TREE_BLOCK_GRID[idx] != AC_RT_TREE_GRID_STAMP then
-                    set AC_RT_TREE_BLOCK_GRID[idx] = AC_RT_TREE_GRID_STAMP
-                    set AC_RT_TREE_BLOCK_CELLS = AC_RT_TREE_BLOCK_CELLS + 1
+                if AC_RT_PATH_GRID_PLANNING then
+                    set idx = (gridY - AC_RT_PLAN_TREE_GRID_MIN_Y) * AC_RT_PLAN_TREE_GRID_WIDTH + (gridX - AC_RT_PLAN_TREE_GRID_MIN_X)
+                    if AC_RT_PLAN_TREE_BLOCK_GRID[idx] != AC_RT_PLAN_TREE_GRID_STAMP then
+                        set AC_RT_PLAN_TREE_BLOCK_GRID[idx] = AC_RT_PLAN_TREE_GRID_STAMP
+                        set AC_RT_PLAN_TREE_BLOCK_CELLS = AC_RT_PLAN_TREE_BLOCK_CELLS + 1
+                    endif
+                else
+                    set idx = (gridY - AC_RT_TREE_GRID_MIN_Y) * AC_RT_TREE_GRID_WIDTH + (gridX - AC_RT_TREE_GRID_MIN_X)
+                    if AC_RT_TREE_BLOCK_GRID[idx] != AC_RT_TREE_GRID_STAMP then
+                        set AC_RT_TREE_BLOCK_GRID[idx] = AC_RT_TREE_GRID_STAMP
+                        set AC_RT_TREE_BLOCK_CELLS = AC_RT_TREE_BLOCK_CELLS + 1
+                    endif
                 endif
             endif
             set gridX = gridX + 1
@@ -2951,33 +3105,58 @@ function AC_RT_LoadTreeBlocks takes unit caster, real startX, real startY, real 
     local real tileMaxX
     local real tileMaxY
     local integer cellCount
-    set AC_RT_TREE_BLOCK_CELLS = 0
-    set AC_RT_TREE_BLOCK_ACTIVE = false
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_TREE_BLOCK_CELLS = 0
+        set AC_RT_PLAN_TREE_BLOCK_ACTIVE = false
+    else
+        set AC_RT_TREE_BLOCK_CELLS = 0
+        set AC_RT_TREE_BLOCK_ACTIVE = false
+    endif
     if travelRadius <= 0.5 then
         return
     endif
     if caster != null and GetUnitTypeId(caster) != 0 then
         set clearance = clearance + 32.0
     endif
-    set AC_RT_TREE_LOAD_CLEARANCE = clearance
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_TREE_LOAD_CLEARANCE = clearance
+    else
+        set AC_RT_TREE_LOAD_CLEARANCE = clearance
+    endif
     set searchRadius = travelRadius + clearance
     set minX = startX - searchRadius
     set maxX = startX + searchRadius
     set minY = startY - searchRadius
     set maxY = startY + searchRadius
-    set AC_RT_TREE_GRID_MIN_X = AC_RT_PathFloor(minX / I2R(AC_RT_PATH_CELL_SIZE))
-    set AC_RT_TREE_GRID_MIN_Y = AC_RT_PathFloor(minY / I2R(AC_RT_PATH_CELL_SIZE))
-    set AC_RT_TREE_GRID_WIDTH = AC_RT_PathFloor(maxX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_TREE_GRID_MIN_X + 1
-    set AC_RT_TREE_GRID_HEIGHT = AC_RT_PathFloor(maxY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_TREE_GRID_MIN_Y + 1
-    set cellCount = AC_RT_TREE_GRID_WIDTH * AC_RT_TREE_GRID_HEIGHT
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_TREE_GRID_MIN_X = AC_RT_PathFloor(minX / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_PLAN_TREE_GRID_MIN_Y = AC_RT_PathFloor(minY / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_PLAN_TREE_GRID_WIDTH = AC_RT_PathFloor(maxX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_PLAN_TREE_GRID_MIN_X + 1
+        set AC_RT_PLAN_TREE_GRID_HEIGHT = AC_RT_PathFloor(maxY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_PLAN_TREE_GRID_MIN_Y + 1
+        set cellCount = AC_RT_PLAN_TREE_GRID_WIDTH * AC_RT_PLAN_TREE_GRID_HEIGHT
+    else
+        set AC_RT_TREE_GRID_MIN_X = AC_RT_PathFloor(minX / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_TREE_GRID_MIN_Y = AC_RT_PathFloor(minY / I2R(AC_RT_PATH_CELL_SIZE))
+        set AC_RT_TREE_GRID_WIDTH = AC_RT_PathFloor(maxX / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_TREE_GRID_MIN_X + 1
+        set AC_RT_TREE_GRID_HEIGHT = AC_RT_PathFloor(maxY / I2R(AC_RT_PATH_CELL_SIZE)) - AC_RT_TREE_GRID_MIN_Y + 1
+        set cellCount = AC_RT_TREE_GRID_WIDTH * AC_RT_TREE_GRID_HEIGHT
+    endif
     if cellCount <= 0 or cellCount > AC_RT_TREE_GRID_MAX_CELLS then
         return
     endif
-    set AC_RT_TREE_GRID_STAMP = AC_RT_TREE_GRID_STAMP + 1
-    if AC_RT_TREE_GRID_STAMP <= 0 then
-        set AC_RT_TREE_GRID_STAMP = 1
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_TREE_GRID_STAMP = AC_RT_PLAN_TREE_GRID_STAMP + 1
+        if AC_RT_PLAN_TREE_GRID_STAMP <= 0 then
+            set AC_RT_PLAN_TREE_GRID_STAMP = 1
+        endif
+        set AC_RT_PLAN_TREE_BLOCK_ACTIVE = true
+    else
+        set AC_RT_TREE_GRID_STAMP = AC_RT_TREE_GRID_STAMP + 1
+        if AC_RT_TREE_GRID_STAMP <= 0 then
+            set AC_RT_TREE_GRID_STAMP = 1
+        endif
+        set AC_RT_TREE_BLOCK_ACTIVE = true
     endif
-    set AC_RT_TREE_BLOCK_ACTIVE = true
     set condition = Filter(function AC_RT_EnumFilter)
     set cursorX = minX
     loop
@@ -2999,8 +3178,31 @@ function AC_RT_LoadTreeBlocks takes unit caster, real startX, real startY, real 
     set condition = null
 endfunction
 
+function AC_RT_ClearTreeBlocks takes nothing returns nothing
+    if AC_RT_PATH_GRID_PLANNING then
+        set AC_RT_PLAN_TREE_BLOCK_ACTIVE = false
+        set AC_RT_PLAN_TREE_BLOCK_CELLS = 0
+    else
+        set AC_RT_TREE_BLOCK_ACTIVE = false
+        set AC_RT_TREE_BLOCK_CELLS = 0
+    endif
+endfunction
+
 function AC_RT_TreeCellBlocked takes integer gridX, integer gridY returns boolean
     local integer idx
+    if AC_RT_PATH_GRID_PLANNING then
+        if not AC_RT_PLAN_TREE_BLOCK_ACTIVE then
+            return false
+        endif
+        if gridX < AC_RT_PLAN_TREE_GRID_MIN_X or gridX >= AC_RT_PLAN_TREE_GRID_MIN_X + AC_RT_PLAN_TREE_GRID_WIDTH then
+            return false
+        endif
+        if gridY < AC_RT_PLAN_TREE_GRID_MIN_Y or gridY >= AC_RT_PLAN_TREE_GRID_MIN_Y + AC_RT_PLAN_TREE_GRID_HEIGHT then
+            return false
+        endif
+        set idx = (gridY - AC_RT_PLAN_TREE_GRID_MIN_Y) * AC_RT_PLAN_TREE_GRID_WIDTH + (gridX - AC_RT_PLAN_TREE_GRID_MIN_X)
+        return AC_RT_PLAN_TREE_BLOCK_GRID[idx] == AC_RT_PLAN_TREE_GRID_STAMP
+    endif
     if not AC_RT_TREE_BLOCK_ACTIVE then
         return false
     endif
@@ -3034,8 +3236,14 @@ function AC_RT_TreeSegmentClear takes real x1, real y1, real x2, real y2 returns
     local real tMaxY = 1000000.0
     local real tDeltaX = 1000000.0
     local real tDeltaY = 1000000.0
-    if not AC_RT_TREE_BLOCK_ACTIVE then
-        return true
+    if AC_RT_PATH_GRID_PLANNING then
+        if not AC_RT_PLAN_TREE_BLOCK_ACTIVE then
+            return true
+        endif
+    else
+        if not AC_RT_TREE_BLOCK_ACTIVE then
+            return true
+        endif
     endif
     set gridX = AC_RT_PathFloor(x1 / cellSize)
     set gridY = AC_RT_PathFloor(y1 / cellSize)
@@ -3794,6 +4002,10 @@ function AC_RT_HuntingReleasePlanning takes integer timerId returns nothing
 endfunction
 
 function AC_RT_HuntingDiscardPrepared takes integer timerId returns nothing
+    local group preparedEnemies = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 134)
+    if preparedEnemies != null then
+        call DestroyGroup(preparedEnemies)
+    endif
     call RemoveSavedInteger(AC_RT_CHARGE_HT, timerId, 124)
     call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 125)
     call RemoveSavedInteger(AC_RT_CHARGE_HT, timerId, 126)
@@ -3804,6 +4016,8 @@ function AC_RT_HuntingDiscardPrepared takes integer timerId returns nothing
     call RemoveSavedReal(AC_RT_CHARGE_HT, timerId, 131)
     call RemoveSavedReal(AC_RT_CHARGE_HT, timerId, 132)
     call RemoveSavedInteger(AC_RT_CHARGE_HT, timerId, 123)
+    call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 134)
+    set preparedEnemies = null
 endfunction
 
 function AC_RT_FinishCharge takes timer t returns nothing
@@ -5898,6 +6112,9 @@ function AC_RT_HuntingTryDirectPath takes real startX, real startY, real startAn
     local real dy = targetY - startY
     local real distance = SquareRoot(dx * dx + dy * dy)
     local real targetAngle
+    if AC_RT_ROUTE_DEBUG then
+        set AC_RT_HUNTING_PLAN_DIRECT_CHECKS = AC_RT_HUNTING_PLAN_DIRECT_CHECKS + 1
+    endif
     set AC_RT_HUNTING_PATH_COUNT = 0
     set AC_RT_HUNTING_PATH_LENGTH = 0.0
     if distance <= AC_RT_HUNTING_STEP * 2.0 or distance > AC_RT_HUNTING_MAX_PATH_LENGTH then
@@ -5943,6 +6160,13 @@ function AC_RT_HuntingTryArcPath takes real startX, real startY, real startAngle
     local real previousY
     local real nextX
     local real nextY
+    if AC_RT_ROUTE_DEBUG then
+        if checkCollision then
+            set AC_RT_HUNTING_PLAN_ARC_COLLISIONS = AC_RT_HUNTING_PLAN_ARC_COLLISIONS + 1
+        else
+            set AC_RT_HUNTING_PLAN_ARC_GEOMETRIES = AC_RT_HUNTING_PLAN_ARC_GEOMETRIES + 1
+        endif
+    endif
     set AC_RT_HUNTING_PATH_COUNT = 0
     set AC_RT_HUNTING_PATH_LENGTH = 0.0
     if centerDistance <= turnRadius + 0.5 then
@@ -6055,6 +6279,13 @@ function AC_RT_HuntingTryDoubleArcPath takes real startX, real startY, real star
     local integer solution = 1
     local boolean failedSolution
     local real bestLength = 999999.0
+    if AC_RT_ROUTE_DEBUG then
+        if checkCollision then
+            set AC_RT_HUNTING_PLAN_ARC_COLLISIONS = AC_RT_HUNTING_PLAN_ARC_COLLISIONS + 1
+        else
+            set AC_RT_HUNTING_PLAN_ARC_GEOMETRIES = AC_RT_HUNTING_PLAN_ARC_GEOMETRIES + 1
+        endif
+    endif
     set AC_RT_HUNTING_PATH_COUNT = 0
     set AC_RT_HUNTING_PATH_LENGTH = 0.0
     if leadDistance <= 0.5 then
@@ -6535,11 +6766,17 @@ function AC_RT_HuntingTryAStarFallback takes real startX, real startY, real star
         return false
     endif
     call AC_RT_AStarBeginExact(startX, startY, targetX, targetY, AC_RT_PATH_BOUND_MARGIN, 0, AC_RT_HUNTING_ASTAR_MAX_NODES)
+    if AC_RT_ROUTE_DEBUG then
+        set AC_RT_HUNTING_PLAN_ASTAR_RUNS = AC_RT_HUNTING_PLAN_ASTAR_RUNS + 1
+    endif
     set status = AC_RT_ASTAR_STATUS
     loop
         exitwhen status != 0
         set status = AC_RT_AStarStepExact(AC_RT_HUNTING_ASTAR_SLICE_NODES)
     endloop
+    if AC_RT_ROUTE_DEBUG then
+        set AC_RT_HUNTING_PLAN_ASTAR_EXPLORED = AC_RT_HUNTING_PLAN_ASTAR_EXPLORED + AC_RT_ASTAR_EXPLORED
+    endif
     if status == 3 then
         set waypointCount = AC_RT_HuntingBuildAStarGuides(startX, startY, targetX, targetY)
         set AC_RT_ASTAR_STATUS = 1
@@ -6625,24 +6862,44 @@ endfunction
 function AC_RT_HuntingFindPath takes unit caster, real startX, real startY, real startAngle, real targetX, real targetY, boolean treeBreaking, real releaseDistance, boolean allowAStar returns boolean
     local real directLength
     set AC_RT_HUNTING_PATH_NEEDS_PIVOT = false
-    call AC_RT_LoadBuildingBlocks(startX, startY, AC_RT_HUNTING_MAX_PATH_LENGTH)
+    if not AC_RT_HUNTING_PLAN_BUILDING_GRID_READY then
+        if AC_RT_ROUTE_DEBUG then
+            set AC_RT_HUNTING_PLAN_BUILDING_SCANS = AC_RT_HUNTING_PLAN_BUILDING_SCANS + 1
+        endif
+        call AC_RT_LoadBuildingBlocks(startX, startY, AC_RT_HUNTING_MAX_PATH_LENGTH)
+        set AC_RT_HUNTING_PLAN_BUILDING_GRID_READY = true
+    endif
     if treeBreaking then
-        set AC_RT_TREE_BLOCK_ACTIVE = false
-        set AC_RT_TREE_BLOCK_CELLS = 0
+        call AC_RT_ClearTreeBlocks()
     else
-        call AC_RT_LoadTreeBlocks(caster, startX, startY, AC_RT_HUNTING_MAX_PATH_LENGTH)
+        if not AC_RT_HUNTING_PLAN_TREE_GRID_READY then
+            if AC_RT_ROUTE_DEBUG then
+                set AC_RT_HUNTING_PLAN_TREE_SCANS = AC_RT_HUNTING_PLAN_TREE_SCANS + 1
+            endif
+            call AC_RT_LoadTreeBlocks(caster, startX, startY, AC_RT_HUNTING_MAX_PATH_LENGTH)
+            set AC_RT_HUNTING_PLAN_TREE_GRID_READY = true
+        endif
     endif
     set directLength = AC_RT_HuntingTryDirectPath(startX, startY, startAngle, targetX, targetY, treeBreaking)
     if directLength > 0.0 and (releaseDistance <= 0.0 or AC_RT_HuntingPathReleasesTarget(targetX, targetY, releaseDistance)) then
+        if AC_RT_ROUTE_DEBUG then
+            call AC_RT_LogRoute("event=HUNTING_PATH_FOUND kind=direct length=" + R2S(AC_RT_HUNTING_PATH_LENGTH) + " points=" + I2S(AC_RT_HUNTING_PATH_COUNT))
+        endif
         return true
     endif
     if AC_RT_HuntingCatalogPathKind(startX, startY, startAngle, targetX, targetY, treeBreaking, 1) > 0 then
         if AC_RT_HuntingResolvePathCandidates(startX, startY, startAngle, targetX, targetY, treeBreaking, releaseDistance) then
+            if AC_RT_ROUTE_DEBUG then
+                call AC_RT_LogRoute("event=HUNTING_PATH_FOUND kind=singleArc length=" + R2S(AC_RT_HUNTING_PATH_LENGTH) + " points=" + I2S(AC_RT_HUNTING_PATH_COUNT))
+            endif
             return true
         endif
     endif
     if AC_RT_HuntingCatalogPathKind(startX, startY, startAngle, targetX, targetY, treeBreaking, 2) > 0 then
         if AC_RT_HuntingResolvePathCandidates(startX, startY, startAngle, targetX, targetY, treeBreaking, releaseDistance) then
+            if AC_RT_ROUTE_DEBUG then
+                call AC_RT_LogRoute("event=HUNTING_PATH_FOUND kind=doubleArc length=" + R2S(AC_RT_HUNTING_PATH_LENGTH) + " points=" + I2S(AC_RT_HUNTING_PATH_COUNT))
+            endif
             return true
         endif
     endif
@@ -7109,6 +7366,20 @@ function AC_RT_HuntingBeginPlanningRound takes integer timerId, unit caster retu
     local real planX
     local real planY
     local real planAngle
+    local integer enemyCount
+    set AC_RT_HUNTING_PLAN_TICK_COUNT = 0
+    set AC_RT_HUNTING_PLAN_MAX_TICK = 0.0
+    set AC_RT_HUNTING_PLAN_BUILDING_SCANS = 0
+    set AC_RT_HUNTING_PLAN_TREE_SCANS = 0
+    set AC_RT_HUNTING_PLAN_DIRECT_CHECKS = 0
+    set AC_RT_HUNTING_PLAN_ARC_GEOMETRIES = 0
+    set AC_RT_HUNTING_PLAN_ARC_COLLISIONS = 0
+    set AC_RT_HUNTING_PLAN_ASTAR_RUNS = 0
+    set AC_RT_HUNTING_PLAN_ASTAR_EXPLORED = 0
+    set AC_RT_HUNTING_PLAN_MARKER_TESTS = 0
+    set AC_RT_HUNTING_PLAN_MARKER_COUNT = 0
+    set AC_RT_HUNTING_PLAN_BUILDING_GRID_READY = false
+    set AC_RT_HUNTING_PLAN_TREE_GRID_READY = false
     if preplan then
         set planX = LoadReal(AC_RT_CHARGE_HT, timerId, 120)
         set planY = LoadReal(AC_RT_CHARGE_HT, timerId, 121)
@@ -7164,7 +7435,11 @@ function AC_RT_HuntingBeginPlanningRound takes integer timerId, unit caster retu
         call GroupClear(routeEnemies)
     endif
     call GroupEnumUnitsInRange(routeEnemies, planX, planY, scanRadius, null)
+    set enemyCount = CountUnitsInGroup(routeEnemies)
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 100, AC_RT_HUNTING_STATE_ACTIVE)
+    if AC_RT_ROUTE_DEBUG then
+        call AC_RT_LogRoute("event=HUNTING_PLAN_BEGIN pursuit=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 133)) + " preplan=" + AC_RT_DebugBool(preplan) + " start=" + R2S(planX) + "," + R2S(planY) + " angle=" + R2S(planAngle) + " scan=" + R2S(scanRadius) + " enemies=" + I2S(enemyCount) + " treeBreak=" + AC_RT_DebugBool(AC_RT_AgilityNode(caster, 'T616')))
+    endif
     set routeEnemies = null
 endfunction
 
@@ -7205,6 +7480,7 @@ function AC_RT_HuntingSelectTarget takes integer timerId, unit caster, group mar
     local real candidateTargetRadius
     local real targetX
     local real targetY
+    local real targetDistance
     local real releaseDistance = 0.0
     local boolean treeBreaking = AC_RT_AgilityNode(caster, 'T616')
     local boolean pathPrepared
@@ -7213,6 +7489,7 @@ function AC_RT_HuntingSelectTarget takes integer timerId, unit caster, group mar
     local boolean relaxedRoute
     local boolean finalPursuit = LoadInteger(AC_RT_CHARGE_HT, timerId, 133) >= AC_RT_HuntingRequiredPursuits(caster)
     local boolean stopAfterRoute
+    local boolean targetMarked
     local integer routeTurnCount
     if AC_RT_HUNTING_ROUND_OUTER_ONLY or AC_RT_HUNTING_ROUND_ASTAR_ATTEMPTS >= AC_RT_HUNTING_ASTAR_MAX_ATTEMPTS then
         set AC_RT_HUNTING_ROUND_OUTER_ONLY = true
@@ -7237,6 +7514,14 @@ function AC_RT_HuntingSelectTarget takes integer timerId, unit caster, group mar
     set AC_RT_HUNTING_ROUND_CANDIDATES = AC_RT_HUNTING_ROUND_CANDIDATES + 1
     set targetX = GetUnitX(target)
     set targetY = GetUnitY(target)
+    set targetDistance = SquareRoot((targetX - startX) * (targetX - startX) + (targetY - startY) * (targetY - startY))
+    set targetMarked = false
+    if markedTargets != null then
+        set targetMarked = IsUnitInGroup(target, markedTargets)
+    endif
+    if AC_RT_ROUTE_DEBUG then
+        call AC_RT_LogRoute("event=HUNTING_TARGET_PICK candidate=" + I2S(AC_RT_HUNTING_ROUND_CANDIDATES) + " radius=" + R2S(AC_RT_HUNTING_ROUND_TARGET_RADIUS) + " target=" + I2S(GetUnitTypeId(target)) + " handle=" + I2S(GetHandleId(target)) + " distance=" + R2S(targetDistance) + " prev=" + AC_RT_DebugBool(target == previousTarget) + " marked=" + AC_RT_DebugBool(targetMarked))
+    endif
     if AC_RT_HuntingTargetWithinReleaseDistance(caster, target, damageRadius, startX, startY) then
         set releaseDistance = AC_RT_HuntingContactRadius(caster, target, damageRadius) + AC_RT_HUNTING_CONTACT_RELEASE_MARGIN
     endif
@@ -7350,6 +7635,165 @@ function AC_RT_HuntingInstalledFinalAngle takes integer timerId returns real
         endif
     endloop
     return LoadReal(AC_RT_CHARGE_HT, timerId, 26)
+endfunction
+
+function AC_RT_HuntingClockNow takes nothing returns real
+    local real elapsed = 0.0
+    if AC_RT_COOLDOWN_CLOCK != null then
+        set elapsed = TimerGetElapsed(AC_RT_COOLDOWN_CLOCK)
+    endif
+    return elapsed
+endfunction
+
+function AC_RT_HuntingRecordPlanTick takes real elapsed returns nothing
+    if elapsed < 0.0 then
+        set elapsed = 0.0
+    endif
+    set AC_RT_HUNTING_PLAN_TICK_COUNT = AC_RT_HUNTING_PLAN_TICK_COUNT + 1
+    if elapsed > AC_RT_HUNTING_PLAN_MAX_TICK then
+        set AC_RT_HUNTING_PLAN_MAX_TICK = elapsed
+    endif
+endfunction
+
+function AC_RT_HuntingShowPathMarkers takes integer timerId, unit caster, integer pursuit, integer pathCount, group enemies returns nothing
+    local integer segmentIndex = 1
+    local integer markerOrder = 0
+    local integer testCount = 0
+    local unit victim
+    local unit bestEnemy
+    local group scan = AC_RT_HUNTING_PLAN_MARKER_SCAN
+    local group seen = AC_RT_HUNTING_PLAN_MARKER_SEEN
+    local real damageRadius = LoadReal(AC_RT_CHARGE_HT, timerId, 49)
+    local real startX
+    local real startY
+    local real dx
+    local real dy
+    local real lengthSquared
+    local real victimX
+    local real victimY
+    local real contactRadius
+    local real distanceSquared
+    local real projection
+    local real bestProjection
+    local texttag marker
+    if not AC_RT_HUNTING_PATH_MARKERS_ENABLED then
+        return
+    endif
+    if caster == null or GetUnitTypeId(caster) == 0 or pathCount < 2 then
+        return
+    endif
+    if enemies == null or CountUnitsInGroup(enemies) <= 0 then
+        return
+    endif
+    if scan == null then
+        set scan = CreateGroup()
+        set AC_RT_HUNTING_PLAN_MARKER_SCAN = scan
+    else
+        call GroupClear(scan)
+    endif
+    if seen == null then
+        set seen = CreateGroup()
+        set AC_RT_HUNTING_PLAN_MARKER_SEEN = seen
+    else
+        call GroupClear(seen)
+    endif
+    loop
+        exitwhen segmentIndex >= pathCount
+        set startX = AC_RT_HUNTING_PATH_X[segmentIndex - 1]
+        set startY = AC_RT_HUNTING_PATH_Y[segmentIndex - 1]
+        set dx = AC_RT_HUNTING_PATH_X[segmentIndex] - startX
+        set dy = AC_RT_HUNTING_PATH_Y[segmentIndex] - startY
+        set lengthSquared = dx * dx + dy * dy
+        loop
+            set bestEnemy = null
+            set bestProjection = 999999999.0
+            call GroupAddGroup(enemies, scan)
+            loop
+                set victim = FirstOfGroup(scan)
+                exitwhen victim == null
+                call GroupRemoveUnit(scan, victim)
+                if AC_RT_IsHuntingTarget(caster, victim) and not IsUnitInGroup(victim, seen) then
+                    set testCount = testCount + 1
+                    set contactRadius = AC_RT_HuntingContactRadius(caster, victim, damageRadius)
+                    set victimX = GetUnitX(victim)
+                    set victimY = GetUnitY(victim)
+                    set distanceSquared = AC_RT_PointSegmentDistanceSquared(victimX, victimY, startX, startY, AC_RT_HUNTING_PATH_X[segmentIndex], AC_RT_HUNTING_PATH_Y[segmentIndex])
+                    if distanceSquared <= contactRadius * contactRadius then
+                        if lengthSquared <= 0.0001 then
+                            set projection = 0.0
+                        else
+                            set projection = ((victimX - startX) * dx + (victimY - startY) * dy) / lengthSquared
+                            if projection < 0.0 then
+                                set projection = 0.0
+                            elseif projection > 1.0 then
+                                set projection = 1.0
+                            endif
+                        endif
+                        if projection < bestProjection then
+                            set bestProjection = projection
+                            set bestEnemy = victim
+                        endif
+                    endif
+                endif
+            endloop
+            exitwhen bestEnemy == null
+            call GroupAddUnit(seen, bestEnemy)
+            set markerOrder = markerOrder + 1
+            set marker = CreateTextTag()
+            call SetTextTagText(marker, I2S(pursuit) + "-" + I2S(markerOrder), AC_RT_HUNTING_PLAN_MARKER_SIZE)
+            call SetTextTagPos(marker, GetUnitX(bestEnemy), GetUnitY(bestEnemy), AC_RT_HUNTING_PLAN_MARKER_HEIGHT)
+            call SetTextTagColor(marker, 180, 64, 255, 255)
+            call SetTextTagVelocity(marker, 0.0, 0.0)
+            call SetTextTagPermanent(marker, false)
+            call SetTextTagLifespan(marker, AC_RT_HUNTING_PLAN_MARKER_LIFESPAN)
+            call SetTextTagFadepoint(marker, AC_RT_HUNTING_PLAN_MARKER_FADEPOINT)
+            call SetTextTagVisibility(marker, GetLocalPlayer() == GetOwningPlayer(caster))
+            set marker = null
+        endloop
+        set segmentIndex = segmentIndex + 1
+    endloop
+    call GroupClear(scan)
+    call GroupClear(seen)
+    set AC_RT_HUNTING_PLAN_MARKER_TESTS = AC_RT_HUNTING_PLAN_MARKER_TESTS + testCount
+    set AC_RT_HUNTING_PLAN_MARKER_COUNT = AC_RT_HUNTING_PLAN_MARKER_COUNT + markerOrder
+    if AC_RT_ROUTE_DEBUG then
+        call AC_RT_LogRoute("event=HUNTING_PATH_MARKERS pursuit=" + I2S(pursuit) + " count=" + I2S(markerOrder) + " tests=" + I2S(testCount))
+    endif
+    set victim = null
+    set bestEnemy = null
+    set scan = null
+    set seen = null
+    set marker = null
+endfunction
+
+function AC_RT_HuntingLogPlanSummary takes integer timerId, unit caster, string stage returns nothing
+    local integer enemyCount = 0
+    local integer targetTypeId = 0
+    local integer targetHandle = 0
+    local real elapsed
+    local real huntingRadius
+    local real fallbackRadius
+    local boolean treeBreaking = false
+    if not AC_RT_ROUTE_DEBUG then
+        return
+    endif
+    if AC_RT_HUNTING_ROUND_ENEMIES != null then
+        set enemyCount = CountUnitsInGroup(AC_RT_HUNTING_ROUND_ENEMIES)
+    endif
+    if AC_RT_HUNTING_BEST_TARGET != null then
+        set targetTypeId = GetUnitTypeId(AC_RT_HUNTING_BEST_TARGET)
+        set targetHandle = GetHandleId(AC_RT_HUNTING_BEST_TARGET)
+    endif
+    if caster != null and GetUnitTypeId(caster) != 0 then
+        set treeBreaking = AC_RT_AgilityNode(caster, 'T616')
+    endif
+    set elapsed = AC_RT_HuntingRoundElapsed()
+    set huntingRadius = AC_RT_HuntingRangeForUnit(caster)
+    set fallbackRadius = AC_RT_HuntingFallbackRangeForUnit(caster)
+    call AC_RT_LogRoute("event=HUNTING_PLAN_SUMMARY part=core stage=" + stage + " pursuit=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 133)) + " preplan=" + AC_RT_DebugBool(LoadInteger(AC_RT_CHARGE_HT, timerId, 123) != 0) + " elapsed=" + R2S(elapsed) + " ticks=" + I2S(AC_RT_HUNTING_PLAN_TICK_COUNT) + " maxTick=" + R2S(AC_RT_HUNTING_PLAN_MAX_TICK) + " enemies=" + I2S(enemyCount) + " radius=" + R2S(huntingRadius) + "/" + R2S(fallbackRadius) + " treeBreak=" + AC_RT_DebugBool(treeBreaking))
+    call AC_RT_LogRoute("event=HUNTING_PLAN_SUMMARY part=work stage=" + stage + " pursuit=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 133)) + " candidates=" + I2S(AC_RT_HUNTING_ROUND_CANDIDATES) + " routes=" + I2S(AC_RT_HUNTING_ROUND_ROUTE_CANDIDATES) + " outer=" + I2S(AC_RT_HUNTING_ROUND_OUTER_CANDIDATES) + " buildingScans=" + I2S(AC_RT_HUNTING_PLAN_BUILDING_SCANS) + " treeScans=" + I2S(AC_RT_HUNTING_PLAN_TREE_SCANS) + " direct=" + I2S(AC_RT_HUNTING_PLAN_DIRECT_CHECKS) + " arcGeom=" + I2S(AC_RT_HUNTING_PLAN_ARC_GEOMETRIES) + " arcCollide=" + I2S(AC_RT_HUNTING_PLAN_ARC_COLLISIONS))
+    call AC_RT_LogRoute("event=HUNTING_PLAN_SUMMARY part=astar stage=" + stage + " pursuit=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 133)) + " astarRuns=" + I2S(AC_RT_HUNTING_PLAN_ASTAR_RUNS) + "/" + I2S(AC_RT_HUNTING_ROUND_ASTAR_ATTEMPTS) + " astarNodes=" + I2S(AC_RT_HUNTING_PLAN_ASTAR_EXPLORED))
+    call AC_RT_LogRoute("event=HUNTING_PLAN_SUMMARY part=result stage=" + stage + " pursuit=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 133)) + " markerTests=" + I2S(AC_RT_HUNTING_PLAN_MARKER_TESTS) + " markers=" + I2S(AC_RT_HUNTING_PLAN_MARKER_COUNT) + " chosenNew=" + I2S(AC_RT_HUNTING_BEST_ROUTE_NEW_HITS) + " chosenTotal=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TOTAL_HITS) + " chosenLength=" + R2S(AC_RT_HUNTING_BEST_PATH_LENGTH) + " chosenTurns=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TURN_COUNT) + " target=" + I2S(targetTypeId) + " handle=" + I2S(targetHandle))
 endfunction
 
 function AC_RT_HuntingShowSegmentMarker takes integer timerId, unit caster, integer pursuit, integer totalPursuits returns nothing
@@ -7471,12 +7915,14 @@ function AC_RT_HuntingActivatePrepared takes timer t returns boolean
     local real targetRadius = LoadReal(AC_RT_CHARGE_HT, timerId, 132)
     local real damageRadius = LoadReal(AC_RT_CHARGE_HT, timerId, 49)
     local integer index = 0
+    local group preparedEnemies = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 134)
     if LoadInteger(AC_RT_CHARGE_HT, timerId, 124) == 0 or caster == null or target == null or markedTargets == null or not AC_RT_IsHuntingTarget(caster, target) then
         call AC_RT_HuntingDiscardPrepared(timerId)
         set caster = null
         set markedTargets = null
         set segmentHits = null
         set target = null
+        set preparedEnemies = null
         return false
     endif
     set AC_RT_HUNTING_PATH_COUNT = pathCount
@@ -7491,6 +7937,7 @@ function AC_RT_HuntingActivatePrepared takes timer t returns boolean
     endloop
     set AC_RT_HUNTING_ROUND_TARGET_RADIUS = targetRadius
     call AC_RT_HuntingInstallPath(timerId)
+    call AC_RT_HuntingShowPathMarkers(timerId, caster, completed + 1, pathCount, preparedEnemies)
     if segmentHits == null then
         set segmentHits = CreateGroup()
         call SaveGroupHandle(AC_RT_CHARGE_HT, timerId, 78, segmentHits)
@@ -7524,13 +7971,16 @@ function AC_RT_HuntingActivatePrepared takes timer t returns boolean
     set markedTargets = null
     set segmentHits = null
     set target = null
+    set preparedEnemies = null
     return true
 endfunction
 
 function AC_RT_HuntingStorePreparedRound takes timer t returns nothing
     local integer timerId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 0)
     local unit target = AC_RT_HUNTING_BEST_TARGET
     local integer index = 0
+    local group preparedEnemies
     if target == null and AC_RT_HUNTING_FALLBACK_TARGET != null then
         set target = AC_RT_HUNTING_FALLBACK_TARGET
         set AC_RT_HUNTING_BEST_ROUTE_NEW_HITS = AC_RT_HUNTING_FALLBACK_ROUTE_NEW_HITS
@@ -7551,12 +8001,21 @@ function AC_RT_HuntingStorePreparedRound takes timer t returns nothing
         endloop
     endif
     if target == null then
+        call AC_RT_HuntingLogPlanSummary(timerId, caster, "empty")
         call AC_RT_HuntingDiscardPrepared(timerId)
         call AC_RT_HuntingReleasePlanning(timerId)
+        set caster = null
         set target = null
         return
     endif
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 124, 1)
+    if AC_RT_HUNTING_PATH_MARKERS_ENABLED then
+        set preparedEnemies = CreateGroup()
+        if AC_RT_HUNTING_ROUND_ENEMIES != null then
+            call GroupAddGroup(AC_RT_HUNTING_ROUND_ENEMIES, preparedEnemies)
+        endif
+        call SaveGroupHandle(AC_RT_CHARGE_HT, timerId, 134, preparedEnemies)
+    endif
     call SaveUnitHandle(AC_RT_CHARGE_HT, timerId, 125, target)
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 126, AC_RT_HUNTING_BEST_PATH_COUNT)
     call SaveReal(AC_RT_CHARGE_HT, timerId, 127, AC_RT_HUNTING_BEST_PATH_LENGTH)
@@ -7586,8 +8045,11 @@ function AC_RT_HuntingStorePreparedRound takes timer t returns nothing
     endloop
     call AC_RT_LogRoute("event=HUNTING_ROUTE_SELECT routes=" + I2S(AC_RT_HUNTING_ROUND_ROUTE_CANDIDATES) + " new=" + I2S(AC_RT_HUNTING_BEST_ROUTE_NEW_HITS) + " total=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TOTAL_HITS) + " length=" + R2S(AC_RT_HUNTING_BEST_PATH_LENGTH) + " turns=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TURN_COUNT) + " target=" + I2S(GetUnitTypeId(target)) + " radius=" + R2S(AC_RT_HUNTING_BEST_TARGET_RADIUS) + " preplanned=1")
     call AC_RT_LogRoute("event=HUNTING_PREPLAN_READY new=" + I2S(AC_RT_HUNTING_BEST_ROUTE_NEW_HITS) + " total=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TOTAL_HITS) + " length=" + R2S(AC_RT_HUNTING_BEST_PATH_LENGTH))
+    call AC_RT_HuntingLogPlanSummary(timerId, caster, "preplan")
     call AC_RT_HuntingReleasePlanning(timerId)
+    set caster = null
     set target = null
+    set preparedEnemies = null
 endfunction
 
 function AC_RT_HuntingPlanNext takes timer t returns boolean
@@ -7640,6 +8102,7 @@ function AC_RT_HuntingFinalizePlanningRound takes timer t returns boolean
         endloop
     endif
     if target == null then
+        call AC_RT_HuntingLogPlanSummary(timerId, caster, "empty")
         call AC_RT_LogRoute("event=HUNTING_SKIP reason=NO_TARGET radius=" + R2S(AC_RT_HUNTING_ROUND_TARGET_RADIUS) + " primary=" + R2S(AC_RT_HuntingRangeForUnit(caster)) + " fallback=" + R2S(AC_RT_HuntingFallbackRangeForUnit(caster)) + " completed=" + I2S(completed))
         call AC_RT_HuntingReleasePlanning(timerId)
         set caster = null
@@ -7661,6 +8124,7 @@ function AC_RT_HuntingFinalizePlanningRound takes timer t returns boolean
         set index = index + 1
     endloop
     call AC_RT_HuntingInstallPath(timerId)
+    call AC_RT_HuntingShowPathMarkers(timerId, caster, completed + 1, AC_RT_HUNTING_PATH_COUNT, AC_RT_HUNTING_ROUND_ENEMIES)
     if segmentHits == null then
         set segmentHits = CreateGroup()
         call SaveGroupHandle(AC_RT_CHARGE_HT, timerId, 78, segmentHits)
@@ -7690,6 +8154,7 @@ function AC_RT_HuntingFinalizePlanningRound takes timer t returns boolean
     call AC_RT_HuntingShowSegmentMarker(timerId, caster, completed + 1, AC_RT_HuntingRequiredPursuits(caster))
     call AC_RT_LogRoute("event=HUNTING_ROUTE_SELECT routes=" + I2S(AC_RT_HUNTING_ROUND_ROUTE_CANDIDATES) + " new=" + I2S(AC_RT_HUNTING_BEST_ROUTE_NEW_HITS) + " total=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TOTAL_HITS) + " length=" + R2S(AC_RT_HUNTING_BEST_PATH_LENGTH) + " turns=" + I2S(AC_RT_HUNTING_BEST_ROUTE_TURN_COUNT) + " target=" + I2S(GetUnitTypeId(target)) + " radius=" + R2S(AC_RT_HUNTING_ROUND_TARGET_RADIUS))
     call AC_RT_LogRoute("event=HUNTING_START pursuit=" + I2S(completed + 1) + " radius=" + R2S(AC_RT_HUNTING_ROUND_TARGET_RADIUS) + " pivot=" + AC_RT_DebugBool(AC_RT_HUNTING_PATH_NEEDS_PIVOT) + " target=" + I2S(GetUnitTypeId(target)) + " handle=" + I2S(GetHandleId(target)) + " pathLength=" + R2S(AC_RT_HUNTING_PATH_LENGTH) + " points=" + I2S(AC_RT_HUNTING_PATH_COUNT) + " marked=" + I2S(CountUnitsInGroup(markedTargets)) + " contactReleased=" + I2S(LoadInteger(AC_RT_CHARGE_HT, timerId, 79)) + " releaseFallback=" + AC_RT_DebugBool(releaseFallback))
+    call AC_RT_HuntingLogPlanSummary(timerId, caster, "ready")
     call AC_RT_HuntingReleasePlanning(timerId)
     set caster = null
     set markedTargets = null
@@ -7706,6 +8171,7 @@ function AC_RT_HuntingPlanTick takes timer t returns nothing
     local unit previousTarget = LoadUnitHandle(AC_RT_CHARGE_HT, timerId, 77)
     local unit attemptedTarget
     local boolean preplan = LoadInteger(AC_RT_CHARGE_HT, timerId, 123) != 0
+    local boolean previousGridPlanning = AC_RT_PATH_GRID_PLANNING
     if caster == null or GetUnitTypeId(caster) == 0 then
         call AC_RT_HuntingReleasePlanning(timerId)
         set caster = null
@@ -7733,7 +8199,9 @@ function AC_RT_HuntingPlanTick takes timer t returns nothing
         set previousTarget = null
         return
     endif
+    set AC_RT_PATH_GRID_PLANNING = true
     set attemptedTarget = AC_RT_HuntingSelectTarget(timerId, caster, markedTargets, previousTarget)
+    set AC_RT_PATH_GRID_PLANNING = previousGridPlanning
     if attemptedTarget == null or AC_RT_HUNTING_ROUND_ROUTE_CANDIDATES >= AC_RT_HUNTING_MAX_ROUTE_CANDIDATES or (AC_RT_HUNTING_ROUND_OUTER_ONLY and AC_RT_HUNTING_ROUND_OUTER_CANDIDATES >= AC_RT_HUNTING_FALLBACK_MAX_LOCAL_CANDIDATES) then
         if preplan then
             call AC_RT_HuntingStorePreparedRound(t)
@@ -7977,6 +8445,7 @@ function AC_RT_HuntingTick takes nothing returns nothing
     local boolean treeBreaking = AC_RT_AgilityNode(caster, 'T616')
     local boolean preplanning
     local integer sideStepResult
+    local real planTickStarted = 0.0
     if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
         call AC_RT_FinishCharge(t)
         set caster = null
@@ -7997,7 +8466,13 @@ function AC_RT_HuntingTick takes nothing returns nothing
     endif
     if LoadInteger(AC_RT_CHARGE_HT, timerId, 100) != 0 then
         set preplanning = LoadInteger(AC_RT_CHARGE_HT, timerId, 123) != 0
+        if AC_RT_ROUTE_DEBUG then
+            set planTickStarted = AC_RT_HuntingClockNow()
+        endif
         call AC_RT_HuntingPlanTick(t)
+        if AC_RT_ROUTE_DEBUG then
+            call AC_RT_HuntingRecordPlanTick(AC_RT_HuntingClockNow() - planTickStarted)
+        endif
         if not preplanning then
             set caster = null
             set hitGroup = null
@@ -8150,6 +8625,7 @@ function AC_RT_BeginHuntingPursuit takes timer t returns boolean
         set caster = null
         return false
     endif
+    call AC_RT_RemoveRuleForm(caster)
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 60, 1)
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 71, 0)
     call RemoveSavedHandle(AC_RT_CHARGE_HT, timerId, 76)
@@ -8411,6 +8887,310 @@ function AC_RT_ExplodeChargeKill takes integer chargeTimerId, unit caster, unit 
     endloop
 endfunction
 
+function AC_RT_IsRuleUnitInvulnerable takes unit target returns boolean
+    return target != null and GetUnitAbilityLevel(target, 'Avul') > 0
+endfunction
+
+function AC_RT_IsRuleTarget takes unit caster, unit target returns boolean
+    if caster == null or target == null then
+        return false
+    endif
+    if GetUnitTypeId(caster) == 0 or GetUnitTypeId(target) == 0 then
+        return false
+    endif
+    if target == caster or GetWidgetLife(target) <= 0.405 then
+        return false
+    endif
+    if not IsUnitEnemy(target, GetOwningPlayer(caster)) then
+        return false
+    endif
+    if IsUnitType(target, UNIT_TYPE_STRUCTURE) or AC_RT_IsRuleUnitInvulnerable(target) then
+        return false
+    endif
+    if IsUnitHidden(target) then
+        return false
+    endif
+    return true
+endfunction
+
+function AC_RT_DestroyRuleTargets takes integer castId, group targets returns nothing
+    local unit target
+    local integer unitId
+    local integer childKey
+    if targets == null then
+        return
+    endif
+    loop
+        set target = FirstOfGroup(targets)
+        exitwhen target == null
+        call GroupRemoveUnit(targets, target)
+        set unitId = GetHandleId(target)
+        set childKey = unitId * 4
+        call RemoveSavedReal(AC_RT_RULE_HT, castId, childKey)
+        call RemoveSavedReal(AC_RT_RULE_HT, castId, childKey + 1)
+        call RemoveSavedReal(AC_RT_RULE_HT, castId, childKey + 2)
+        call RemoveSavedReal(AC_RT_RULE_HT, castId, childKey + 3)
+        if LoadInteger(AC_RT_RULE_HT, 0, unitId) == castId then
+            call RemoveSavedInteger(AC_RT_RULE_HT, 0, unitId)
+        endif
+        set target = null
+    endloop
+    call DestroyGroup(targets)
+endfunction
+
+function AC_RT_BuildRuleTargets takes integer castId, unit caster, real centerX, real centerY returns group
+    local group scan = CreateGroup()
+    local group targets = CreateGroup()
+    local unit target
+    local integer unitId
+    local integer childKey
+    local real dx
+    local real dy
+    local real distance
+    local real targetX
+    local real targetY
+    call GroupEnumUnitsInRange(scan, centerX, centerY, AC_RT_RULE_PULL_RADIUS, null)
+    loop
+        set target = FirstOfGroup(scan)
+        exitwhen target == null
+        call GroupRemoveUnit(scan, target)
+        if AC_RT_IsRuleTarget(caster, target) then
+            set dx = GetUnitX(target) - centerX
+            set dy = GetUnitY(target) - centerY
+            set distance = SquareRoot(dx * dx + dy * dy)
+            if distance > 0.5 then
+                set targetX = centerX
+                set targetY = centerY
+                set unitId = GetHandleId(target)
+                set childKey = unitId * 4
+                call SaveReal(AC_RT_RULE_HT, castId, childKey, GetUnitX(target))
+                call SaveReal(AC_RT_RULE_HT, castId, childKey + 1, GetUnitY(target))
+                call SaveReal(AC_RT_RULE_HT, castId, childKey + 2, targetX)
+                call SaveReal(AC_RT_RULE_HT, castId, childKey + 3, targetY)
+                call SaveInteger(AC_RT_RULE_HT, 0, unitId, castId)
+                call GroupAddUnit(targets, target)
+            endif
+        endif
+        set target = null
+    endloop
+    call DestroyGroup(scan)
+    set scan = null
+    return targets
+endfunction
+
+function AC_RT_MoveRuleTarget takes nothing returns nothing
+    local unit target = GetEnumUnit()
+    local integer castId = AC_RT_RULE_ACTIVE_CAST
+    local unit caster = LoadUnitHandle(AC_RT_RULE_HT, castId, 0)
+    local integer unitId = GetHandleId(target)
+    local integer childKey = unitId * 4
+    local real startX
+    local real startY
+    local real targetX
+    local real targetY
+    local real distance
+    local real initialMove
+    local real moveDecay
+    local real movedDistance
+    local real ratio
+    local real nextX
+    local real nextY
+    if not AC_RT_IsRuleTarget(caster, target) then
+        set caster = null
+        set target = null
+        return
+    endif
+    if LoadInteger(AC_RT_RULE_HT, 0, unitId) != castId then
+        set caster = null
+        set target = null
+        return
+    endif
+    set startX = LoadReal(AC_RT_RULE_HT, castId, childKey)
+    set startY = LoadReal(AC_RT_RULE_HT, castId, childKey + 1)
+    set targetX = LoadReal(AC_RT_RULE_HT, castId, childKey + 2)
+    set targetY = LoadReal(AC_RT_RULE_HT, castId, childKey + 3)
+    set distance = SquareRoot((targetX - startX) * (targetX - startX) + (targetY - startY) * (targetY - startY))
+    set initialMove = 2.0 * distance * AC_RT_RULE_PULL_INTERVAL / AC_RT_RULE_PULL_DURATION
+    set moveDecay = initialMove * AC_RT_RULE_PULL_INTERVAL / AC_RT_RULE_PULL_DURATION
+    set movedDistance = I2R(AC_RT_RULE_ACTIVE_TICK) * initialMove - moveDecay * I2R(AC_RT_RULE_ACTIVE_TICK) * I2R(AC_RT_RULE_ACTIVE_TICK - 1) * 0.5
+    set ratio = movedDistance / distance
+    set nextX = startX + (targetX - startX) * ratio
+    set nextY = startY + (targetY - startY) * ratio
+    if not AC_RT_TerrainPointClear(nextX, nextY) then
+        call SaveInteger(AC_RT_RULE_HT, 0, unitId, 0)
+        set caster = null
+        set target = null
+        return
+    endif
+    call SetUnitX(target, nextX)
+    call SetUnitY(target, nextY)
+    if ModuloInteger(AC_RT_RULE_ACTIVE_TICK - 1, 2) == 0 then
+        call DestroyEffect(AddSpecialEffect("Abilities\\Spells\\Undead\\DeathandDecay\\DeathandDecayTarget.mdl", nextX, nextY))
+    endif
+    set caster = null
+    set target = null
+endfunction
+
+function AC_RT_StrikeRuleDamage takes unit caster, real centerX, real centerY, real damage returns nothing
+    local group scan
+    local unit target
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        return
+    endif
+    call AC_RT_ShowTimedEffect("Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.mdl", centerX, centerY, 1.2)
+    if damage <= 0.0 then
+        return
+    endif
+    set scan = CreateGroup()
+    call GroupEnumUnitsInRange(scan, centerX, centerY, AC_RT_RULE_THUNDER_RADIUS, null)
+    set AC_RT_APPLYING_RULE_DAMAGE = true
+    loop
+        set target = FirstOfGroup(scan)
+        exitwhen target == null
+        call GroupRemoveUnit(scan, target)
+        if AC_RT_IsRuleTarget(caster, target) then
+            call UnitDamageTarget(caster, target, damage, false, false, ATTACK_TYPE_MAGIC, DAMAGE_TYPE_MAGIC, WEAPON_TYPE_WHOKNOWS)
+        endif
+        set target = null
+    endloop
+    set AC_RT_APPLYING_RULE_DAMAGE = false
+    call DestroyGroup(scan)
+    set scan = null
+endfunction
+
+function AC_RT_FinishRuleCast takes timer t returns nothing
+    local integer castId = GetHandleId(t)
+    local group targets = LoadGroupHandle(AC_RT_RULE_HT, castId, 1)
+    if targets != null then
+        call AC_RT_DestroyRuleTargets(castId, targets)
+    endif
+    call FlushChildHashtable(AC_RT_RULE_HT, castId)
+    call DestroyTimer(t)
+    set targets = null
+    set t = null
+endfunction
+
+function AC_RT_RulePulseTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer castId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_RULE_HT, castId, 0)
+    local real damage = LoadReal(AC_RT_RULE_HT, castId, 4)
+    local integer remainingPulses
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call AC_RT_FinishRuleCast(t)
+        set caster = null
+        set t = null
+        return
+    endif
+    call AC_RT_StrikeRuleDamage(caster, GetUnitX(caster), GetUnitY(caster), damage)
+    set remainingPulses = LoadInteger(AC_RT_RULE_HT, castId, 5)
+    if remainingPulses <= 1 then
+        call AC_RT_FinishRuleCast(t)
+    else
+        call SaveInteger(AC_RT_RULE_HT, castId, 5, remainingPulses - 1)
+    endif
+    set caster = null
+    set t = null
+endfunction
+
+function AC_RT_RulePullTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer castId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_RULE_HT, castId, 0)
+    local group targets = LoadGroupHandle(AC_RT_RULE_HT, castId, 1)
+    local real damage = LoadReal(AC_RT_RULE_HT, castId, 4)
+    local integer tick = LoadInteger(AC_RT_RULE_HT, castId, 7) + 1
+    local integer remainingPulses
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call AC_RT_FinishRuleCast(t)
+        set caster = null
+        set targets = null
+        set t = null
+        return
+    endif
+    set AC_RT_RULE_ACTIVE_CAST = castId
+    set AC_RT_RULE_ACTIVE_TICK = tick
+    call ForGroup(targets, function AC_RT_MoveRuleTarget)
+    set AC_RT_RULE_ACTIVE_CAST = 0
+    set AC_RT_RULE_ACTIVE_TICK = 0
+    if tick < AC_RT_RULE_PULL_TICKS then
+        call SaveInteger(AC_RT_RULE_HT, castId, 7, tick)
+    else
+        call RemoveSavedHandle(AC_RT_RULE_HT, castId, 1)
+        call AC_RT_DestroyRuleTargets(castId, targets)
+        set targets = null
+        call AC_RT_StrikeRuleDamage(caster, GetUnitX(caster), GetUnitY(caster), damage)
+        set remainingPulses = LoadInteger(AC_RT_RULE_HT, castId, 5)
+        if remainingPulses > 0 then
+            call TimerStart(t, AC_RT_RULE_THUNDER_INTERVAL, true, function AC_RT_RulePulseTick)
+        else
+            call AC_RT_FinishRuleCast(t)
+        endif
+    endif
+    set caster = null
+    set targets = null
+    set t = null
+endfunction
+
+function AC_RT_RuleStartPullTick takes nothing returns nothing
+    local timer t = GetExpiredTimer()
+    local integer castId = GetHandleId(t)
+    local unit caster = LoadUnitHandle(AC_RT_RULE_HT, castId, 0)
+    local real centerX = LoadReal(AC_RT_RULE_HT, castId, 2)
+    local real centerY = LoadReal(AC_RT_RULE_HT, castId, 3)
+    local group targets
+    if caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        call AC_RT_FinishRuleCast(t)
+        set caster = null
+        set t = null
+        return
+    endif
+    set targets = AC_RT_BuildRuleTargets(castId, caster, centerX, centerY)
+    call SaveGroupHandle(AC_RT_RULE_HT, castId, 1, targets)
+    call TimerStart(t, AC_RT_RULE_PULL_INTERVAL, true, function AC_RT_RulePullTick)
+    set caster = null
+    set targets = null
+    set t = null
+endfunction
+
+function AC_RT_TriggerRuleAtStop takes timer chargeTimer, unit caster, real centerX, real centerY returns nothing
+    local integer chargeTimerId = GetHandleId(chargeTimer)
+    local timer t
+    local integer castId
+    local integer extraPulses = 0
+    local real damage
+    local real delay = 0.0
+    if AC_RT_RULE_HT == null or caster == null or GetUnitTypeId(caster) == 0 or GetWidgetLife(caster) <= 0.405 then
+        return
+    endif
+    if LoadInteger(AC_RT_CHARGE_HT, chargeTimerId, 11) != 0 or LoadInteger(AC_RT_CHARGE_HT, chargeTimerId, 60) != 0 then
+        return
+    endif
+    if not AC_RT_AgilityNode(caster, 'T609') then
+        return
+    endif
+    if HaveSavedInteger(AC_RT_CHARGE_HT, chargeTimerId, 200) then
+        return
+    endif
+    call SaveInteger(AC_RT_CHARGE_HT, chargeTimerId, 200, 1)
+    set damage = LoadReal(AC_RT_CHARGE_HT, chargeTimerId, 6) * AC_RT_RULE_THUNDER_DAMAGE_RATIO
+    if AC_RT_AgilityNode(caster, 'T615') then
+        set extraPulses = 2
+    endif
+    if AC_RT_AgilityNode(caster, 'T616') then
+        set delay = AC_RT_RULE_KNOCKBACK_DELAY
+    endif
+    set t = CreateTimer()
+    set castId = GetHandleId(t)
+    call SaveUnitHandle(AC_RT_RULE_HT, castId, 0, caster)
+    call SaveReal(AC_RT_RULE_HT, castId, 2, centerX)
+    call SaveReal(AC_RT_RULE_HT, castId, 3, centerY)
+    call SaveReal(AC_RT_RULE_HT, castId, 4, damage)
+    call SaveInteger(AC_RT_RULE_HT, castId, 5, extraPulses)
+    call TimerStart(t, delay, false, function AC_RT_RuleStartPullTick)
+    set t = null
+endfunction
+
 function AC_RT_ChargeTick takes nothing returns nothing
     local timer t = GetExpiredTimer()
     local integer timerId = GetHandleId(t)
@@ -8510,6 +9290,7 @@ function AC_RT_ChargeTick takes nothing returns nothing
             set waypointIndex = waypointIndex + 1
         endloop
         if waypointIndex >= waypointCount then
+            call AC_RT_TriggerRuleAtStop(t, caster, previousX, previousY)
             if AC_RT_BeginHuntingPursuit(t) then
                 set caster = null
                 set hitGroup = null
@@ -8526,6 +9307,7 @@ function AC_RT_ChargeTick takes nothing returns nothing
         set movedDistance = LoadReal(AC_RT_CHARGE_HT, timerId, 19)
         set remaining = chargeDistance - movedDistance
         if remaining <= 0.001 then
+            call AC_RT_TriggerRuleAtStop(t, caster, previousX, previousY)
             call AC_RT_LogRouteStop(t, "DISTANCE_BUDGET", previousX, previousY)
             call AC_RT_FinishCharge(t)
             set caster = null
@@ -8666,6 +9448,7 @@ function AC_RT_ChargeTick takes nothing returns nothing
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 2, step)
     if AC_RT_IsRouteMode(terrainMode) then
         if routeFinished then
+            call AC_RT_TriggerRuleAtStop(t, caster, x, y)
             if not blockedByTree and not blockedByPathing and (waypointIndex >= waypointCount or movedDistance >= chargeDistance - 0.001) and AC_RT_BeginHuntingPursuit(t) then
                 set victim = null
                 set caster = null
@@ -8685,6 +9468,7 @@ function AC_RT_ChargeTick takes nothing returns nothing
             call AC_RT_FinishCharge(t)
         endif
     elseif traveled >= chargeDistance or blockedByPathing or blockedByTree then
+        call AC_RT_TriggerRuleAtStop(t, caster, x, y)
         if not blockedByPathing and not blockedByTree and traveled >= chargeDistance and AC_RT_BeginHuntingPursuit(t) then
             set victim = null
             set caster = null
@@ -8786,6 +9570,7 @@ function AC_RT_RouteJobDiscard takes timer job returns nothing
     local group hitGroup = LoadGroupHandle(AC_RT_CHARGE_HT, timerId, 1)
     local integer unitId = LoadInteger(AC_RT_CHARGE_HT, timerId, 10)
     call AC_RT_CancelChargePlanWatchdog(timerId)
+    call AC_RT_RemoveRuleForm(caster)
     if hitGroup != null then
         call DestroyGroup(hitGroup)
     endif
@@ -9531,6 +10316,7 @@ function AC_RT_OnChargePoint takes unit caster, real targetX, real targetY, bool
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 42, AC_RT_CHARGE_STATE_CASTING)
     call AC_RT_SetChargeState(caster, AC_RT_CHARGE_STATE_CASTING)
     call SaveTimerHandle(AC_RT_CASTER_HT, unitId, 0, t)
+    call AC_RT_ApplyRuleForm(caster)
     call PauseUnit(caster, true)
     call SaveInteger(AC_RT_CHARGE_HT, timerId, 44, 1)
     call SetUnitPathing(caster, false)
